@@ -43,6 +43,10 @@ const DEFAULTS = {
     warnExt: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'xz', 'bz2', 'cab', 'iso', 'img', 'dmg'],
     hashBlocked: true,
     newMemberArchiveHours: 72,
+    trustedFree: true, // güvenilir kişiler (bot sahibi, sunucu sahibi, /ayar guvenilir) her dosyayı atabilir
+    allowExt: [], // sunucuda herkese serbest uzantılar (ör. jar, sh)
+    allowRoles: [], // bu rollerdeki üyeler engelli dosya türlerini atabilir (ör. Developer)
+    allowChannels: [], // bu kanallarda engelli dosya türleri serbest (ör. #plugin-paylasim)
   },
   antinuke: {
     windowSec: 20,

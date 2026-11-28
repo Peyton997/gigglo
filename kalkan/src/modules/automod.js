@@ -57,8 +57,10 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
   const urls = L.extract(content);
 
   // 1) Dosyalar (herkes için)
+  const roleFree = (cfg.files.allowRoles || []).some((r) => member.roles && member.roles.cache && member.roles.cache.has(r));
+  const fileFree = (cfg.files.trustedFree !== false && ctx.isTrusted(guild, member.id)) || roleFree;
   if (cfg.modules.files && message.attachments && message.attachments.size) {
-    for (const f of files.inspect(message, cfg, { memberAgeHours: ageHours })) add(f);
+    for (const f of files.inspect(message, cfg, { memberAgeHours: ageHours, allowAll: fileFree })) add(f);
   }
 
   // 2) Gizli anahtar sızıntısı (herkes için; mağdur cezalandırılmaz)
@@ -75,7 +77,11 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       allowInviteCodes: am.links.allowInviteCodes,
       scamHosts: am.links.scamHosts,
       scamSet: ctx.scamSet || null,
-      blockedExt: new Set(cfg.files.blockedExt),
+      // Sunucunun açıkça izin verdiği rol / kanal / uzantı için linkler de (ör. GitHub release .jar) engellenmez.
+      // Güvenilir kişi muafiyeti linklere uygulanmaz: ele geçirilmiş güvenilir hesap link ile zararlı dosya yaymasın.
+      blockedExt: (roleFree || (cfg.files.allowChannels || []).includes(message.channelId))
+        ? new Set()
+        : new Set(cfg.files.blockedExt.filter((e) => !(cfg.files.allowExt || []).includes(e))),
     };
     const resolver = ctx.linkResolver || L.resolveShortener;
     for (const info of urls) {

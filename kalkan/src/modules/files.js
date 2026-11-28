@@ -18,16 +18,22 @@ function extOf(name) {
 }
 
 // Mesajdaki eklerden bulgu listesi üretir.
-function inspect(message, cfg, { memberAgeHours = Infinity } = {}) {
+// allowAll: gönderen bu dosya türlerini serbestçe atabilir (güvenilir kişi / izinli rol). İzinli kanal ve izinli
+// uzantılar da burada işlenir. Sağdan-sola karakter hilesi hiçbir durumda serbest bırakılmaz.
+function inspect(message, cfg, { memberAgeHours = Infinity, allowAll = false } = {}) {
   const out = [];
+  const allowExt = new Set(cfg.files.allowExt || []);
+  const open = allowAll || (cfg.files.allowChannels || []).includes(message.channelId);
   const blocked = new Set(cfg.files.blockedExt);
   const warn = new Set(cfg.files.warnExt);
   for (const a of message.attachments.values()) {
     const name = a.name || '';
     const ext = extOf(name);
     const ct = String(a.contentType || '').toLowerCase().split(';')[0];
+    const free = open || allowExt.has(ext);
     let reason = null;
     if (RTL_RE.test(name)) reason = 'Dosya adında sağdan-sola karakter hilesi';
+    else if (free) reason = null;
     else if (blocked.has(ext)) reason = `Engellenen dosya türü (.${ext})`;
     else if (DOUBLE_EXT_RE.test(name)) reason = 'Çift uzantı hilesi';
     else if (BAD_CONTENT_TYPES.includes(ct)) reason = `Tehlikeli içerik türü (${ct})`;
@@ -36,7 +42,7 @@ function inspect(message, cfg, { memberAgeHours = Infinity } = {}) {
         rule: ext === 'jar' ? 'jar' : 'file', severity: 'high', del: true, points: 1,
         detail: reason, minStep: 'warn', file: { name, ext, size: a.size, url: a.url },
       });
-    } else if (warn.has(ext) && memberAgeHours < cfg.files.newMemberArchiveHours) {
+    } else if (!free && warn.has(ext) && memberAgeHours < cfg.files.newMemberArchiveHours) {
       out.push({
         rule: 'file', severity: 'low', del: true, points: 1,
         detail: `Yeni üyeden arşiv dosyası (.${ext})`, file: { name, ext, size: a.size, url: a.url },

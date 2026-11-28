@@ -66,3 +66,43 @@ test('files.extOf: çift uzantıda son uzantıyı verir', () => {
   assert.equal(files.extOf('A.JAR'), 'jar');
   assert.equal(files.extOf('uzantisiz'), '');
 });
+
+/* ---------------------------------------------------- dosya izinleri (geliştirici sunucusu) */
+const { Collection } = require('discord.js');
+const { DEFAULTS } = require('../src/defaults');
+const mkMsg = (names, channelId = 'c1') => ({
+  channelId,
+  attachments: new Collection(names.map((n, i) => [String(i), { name: n, size: 1000, url: `https://cdn.discordapp.com/x/${n}`, contentType: null }])),
+});
+const mkCfg = (over = {}) => ({ files: { ...JSON.parse(JSON.stringify(DEFAULTS.files)), ...over } });
+
+test('dosya izni: varsayılanda jar/sh/ps1 engellenir, düz dosyalar geçer', () => {
+  const cfg = mkCfg();
+  assert.equal(files.inspect(mkMsg(['plugin.jar', 'kur.sh', 'a.ps1']), cfg).length, 3);
+  assert.equal(files.inspect(mkMsg(['kod.js', 'resim.png', 'config.yml', 'notlar.txt']), cfg).length, 0);
+});
+
+test('dosya izni: güvenilir/izinli rol (allowAll) her türü atabilir, sağdan-sola hilesi yine engellenir', () => {
+  const cfg = mkCfg();
+  assert.equal(files.inspect(mkMsg(['plugin.jar', 'kur.sh', 'setup.exe']), cfg, { allowAll: true }).length, 0);
+  assert.equal(files.inspect(mkMsg(['foto‮gpj.exe']), cfg, { allowAll: true }).length, 1, 'RTL hilesi serbest bırakılmamalı');
+});
+
+test('dosya izni: serbest uzantı yalnızca o uzantıyı açar', () => {
+  const cfg = mkCfg({ allowExt: ['jar'] });
+  assert.equal(files.inspect(mkMsg(['plugin.jar']), cfg).length, 0);
+  assert.equal(files.inspect(mkMsg(['virus.exe']), cfg).length, 1);
+  assert.equal(files.inspect(mkMsg(['plugin.jar.png']), cfg).length, 1, 'çift uzantı hilesi yine yakalanır');
+});
+
+test('dosya izni: izinli kanalda engelli türler serbest, başka kanalda engelli', () => {
+  const cfg = mkCfg({ allowChannels: ['dev1'] });
+  assert.equal(files.inspect(mkMsg(['plugin.jar'], 'dev1'), cfg).length, 0);
+  assert.equal(files.inspect(mkMsg(['plugin.jar'], 'genel'), cfg).length, 1);
+});
+
+test('dosya izni: izinli gönderenin yeni üye arşiv kuralı da uygulanmaz', () => {
+  const cfg = mkCfg();
+  assert.equal(files.inspect(mkMsg(['kaynak.zip']), cfg, { memberAgeHours: 1 }).length, 1);
+  assert.equal(files.inspect(mkMsg(['kaynak.zip']), cfg, { memberAgeHours: 1, allowAll: true }).length, 0);
+});
