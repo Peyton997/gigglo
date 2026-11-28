@@ -125,3 +125,42 @@ test('Muaf roller ve güvenilir kişiler filtrelenmez; modül kapalıyken hiçbi
     assert.deepEqual(await s.rules('siktir https://example.com'), []);
   } finally { s.cleanup(); }
 });
+
+/* ---------------------------------------------------- dosya izinleri (uçtan uca) */
+test('Dosya izni: sıradan üye jar atamaz; güvenilir kişi, izinli rol, serbest uzantı ve izinli kanal atabilir', async () => {
+  const { Collection } = require('discord.js');
+  const { fakeRole } = require('./helpers');
+  const s = setup();
+  try {
+    const att = (name) => [{ name, size: 1000, url: `https://cdn.discordapp.com/x/${name}`, contentType: null }];
+    const jarMsg = (member, channelId = 'c1') => {
+      const m = fakeMessage({ guild: s.guild, member, content: `plugin burada ${Math.random().toString(36).slice(2)}`, channelId });
+      m.attachments = new Collection(att('plugin.jar').map((a, i) => [String(i), a]));
+      return m;
+    };
+    const run = async (member, channelId) => (await automod.evaluate(s.ctx, jarMsg(member, channelId), member)).findings.map((f) => f.rule);
+    const cfg = s.ctx.gcfg(s.guild.id);
+
+    assert.ok((await run(s.member)).includes('jar'), 'sıradan üye engellenmeli');
+
+    const boss = s.guild.addMember(fakeMember(s.guild.ownerId, { guild: s.guild }));
+    assert.deepEqual(await run(boss), [], 'sunucu sahibi (güvenilir) serbest');
+    cfg.files.trustedFree = false;
+    assert.ok((await run(boss)).includes('jar'), 'trustedFree kapalıysa engellenir');
+    cfg.files.trustedFree = true;
+
+    const role = fakeRole('dev', { permissions: 0n, name: 'Developer' });
+    const dev = s.guild.addMember(fakeMember('710000000000000077', { guild: s.guild, roles: [role] }));
+    assert.ok((await run(dev)).includes('jar'), 'rol listede değilken engellenir');
+    cfg.files.allowRoles = ['dev'];
+    assert.deepEqual(await run(dev), [], 'izinli rol serbest');
+    assert.ok((await run(s.member)).includes('jar'), 'rolü olmayan hâlâ engelli');
+
+    cfg.files.allowChannels = ['plugin-kanal'];
+    assert.deepEqual(await run(s.member, 'plugin-kanal'), [], 'izinli kanalda herkes serbest');
+    assert.ok((await run(s.member, 'genel')).includes('jar'));
+
+    cfg.files.allowExt = ['jar'];
+    assert.deepEqual(await run(s.member, 'genel'), [], 'serbest uzantı herkese açık');
+  } finally { s.cleanup(); }
+});

@@ -38,6 +38,7 @@ const SCHEMA = {
   'blocklist.action': S('Kara listedeki katılımcıya işlem', 'enum', { values: ['alert', 'timeout', 'kick', 'ban'] }),
   'backup.intervalHours': S('Otomatik yedek aralığı (saat)', 'int', { min: 1, max: 48 }),
   'backup.keep': S('Saklanan yedek sayısı', 'int', { min: 2, max: 30 }),
+  'files.trustedFree': S('Güvenilir kişiler her dosyayı atabilsin', 'bool'),
   'files.hashBlocked': S('Engellenen dosyayı hash\'le ve VirusTotal\'e sor', 'bool'),
   'files.newMemberArchiveHours': S('Yeni üyenin arşiv göndermesi yasak (saat)', 'int', { min: 0, max: 720 }),
   'automod.profanity.enabled': S('Küfür filtresi', 'bool'),
@@ -168,6 +169,13 @@ function init(ctx) {
     .addSubcommand((s) => s.setName('muaf-rol').setDescription('Otomatik moderasyondan muaf rol ekle/çıkar')
       .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
       .addRoleOption((o) => o.setName('rol').setDescription('Rol').setRequired(true)))
+    .addSubcommand((s) => s.setName('dosya-izin').setDescription('Dosya koruması: hangi uzantı, rol ve kanallarda engelli dosyalar serbest?')
+      .addStringOption((o) => o.setName('tur').setDescription('Liste').setRequired(true).addChoices(
+        { name: 'Serbest uzantı (herkes için, ör. jar)', value: 'uzanti' }, { name: 'İzinli rol (ör. Developer)', value: 'rol' }, { name: 'İzinli kanal (ör. #plugin-paylasim)', value: 'kanal' }))
+      .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
+      .addStringOption((o) => o.setName('uzanti').setDescription('Uzantı (tür=uzantı için): jar, sh, ps1 …').setMaxLength(10))
+      .addRoleOption((o) => o.setName('rol').setDescription('Rol (tür=rol için)'))
+      .addChannelOption((o) => o.setName('kanal').setDescription('Kanal (tür=kanal için)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.PublicThread, ChannelType.GuildForum)))
     .addSubcommand((s) => s.setName('modul').setDescription('Bir koruma modülünü aç/kapat')
       .addStringOption((o) => o.setName('ad').setDescription('Modül').setRequired(true).addChoices(...Object.entries(MODULE_LABELS).map(([value, name]) => ({ name, value }))))
       .addBooleanOption((o) => o.setName('durum').setDescription('Açık mı?').setRequired(true)))
@@ -217,6 +225,7 @@ function init(ctx) {
           { name: 'Kanallar', value: `Log: ${ch('log')}\nUyarı: ${ch('alert')}\nKarantina: ${ch('quarantine')}\nİzleme: ${ch('watch')}\nBal küpü: ${list(cfg.channels.honeypot, (id) => `<#${id}>`)}` },
           { name: 'Modüller', value: Object.entries(MODULE_LABELS).map(([k, t]) => `${cfg.modules[k] ? '🟢' : '🔴'} ${t}`).join('\n') },
           { name: 'Moderasyon', value: `Küfür: ${cfg.automod.profanity.enabled ? cfg.automod.profanity.level : 'kapalı'} (+${cfg.automod.profanity.custom.length} özel, ${cfg.automod.profanity.allow.length} izin)\nLink: ${cfg.automod.links.enabled ? 'açık' : 'kapalı'} • izinli alan: ${list(cfg.automod.links.allowDomains)}\nİzinli davet: ${list(cfg.automod.links.allowInviteCodes)}\nCeza: ${cfg.automod.punish.steps.map(stepLabel).join(' → ')}` },
+          { name: 'Dosya izinleri', value: `Güvenilir kişiler serbest: ${cfg.files.trustedFree !== false ? 'evet' : 'hayır'}\nSerbest uzantı: ${list(cfg.files.allowExt || [], (x) => `.${x}`)}\nİzinli rol: ${list(cfg.files.allowRoles || [], (id) => `<@&${id}>`)}\nİzinli kanal: ${list(cfg.files.allowChannels || [], (id) => `<#${id}>`)}` },
           { name: 'Anti-nuke', value: `Pencere ${cfg.antinuke.windowSec} sn • Kanal sil ${cfg.antinuke.thresholds.channelDelete} • Rol sil ${cfg.antinuke.thresholds.roleDelete} • Ban ${cfg.antinuke.thresholds.ban} • Kick ${cfg.antinuke.thresholds.kick}\nSahip panik: ${cfg.antinuke.ownerPanic ? 'açık' : 'kapalı'} • Oto geri yükle: ${cfg.antinuke.autoRestore ? 'açık' : 'kapalı'}` },
           { name: 'Baskın / hesap', value: `Yeni hesap: <${cfg.raid.minAccountAgeDays} gün → ${cfg.raid.newAccountAction}\nBaskın: ${cfg.raid.joinThreshold} kişi / ${cfg.raid.joinWindowSec} sn\nDoğrulama: ${cfg.raid.unverifiedRoleId ? 'kurulu' : 'kapalı'}` },
           { name: 'Diğer', value: `Gece modu: ${cfg.night.enabled ? `${cfg.night.start}–${cfg.night.end} (${cfg.night.tz})` : 'kapalı'}\nRisk: uyarı ${cfg.risk.alertAt} / müdahale ${cfg.risk.containAt}\nYedek: her ${cfg.backup.intervalHours} sa, ${cfg.backup.keep} adet\nGüvenilir: ${list(cfg.trusted, (id) => `<@${id}>`)}\nMuaf roller: ${list(cfg.exemptRoles, (id) => `<@&${id}>`)}\nSüreli yetki rolü: ${cfg.jit.roleId ? `<@&${cfg.jit.roleId}>` : '—'} • Sınav rolü: ${cfg.quiz.roleId ? `<@&${cfg.quiz.roleId}>` : '—'}` },
@@ -266,6 +275,38 @@ function init(ctx) {
       }
       cfg.exemptRoles = cfg.exemptRoles.filter((x) => x !== r.id);
       return commit(i, 'Muaf rol', `<@&${r.id}> çıkarıldı`, 'info');
+    }
+
+    if (sub === 'dosya-izin') {
+      const tur = i.options.getString('tur', true);
+      const add = i.options.getString('islem', true) === 'ekle';
+      const key = { uzanti: 'allowExt', rol: 'allowRoles', kanal: 'allowChannels' }[tur];
+      const arr = (cfg.files[key] ||= []);
+      let id; let shown; let max;
+      if (tur === 'uzanti') {
+        id = String(i.options.getString('uzanti') || '').trim().toLowerCase().replace(/^\./, '');
+        if (!/^[a-z0-9]{1,8}$/.test(id)) return respond(i, '❌ Uzantıyı yaz (ör. `jar`). Harf/rakam, en fazla 8 karakter.');
+        shown = `.${id}`; max = 30;
+      } else if (tur === 'rol') {
+        const r = i.options.getRole('rol');
+        if (!r) return respond(i, '❌ Bir rol seç.');
+        if (r.id === guild.id) return respond(i, '❌ @everyone seçilemez: herkese açmak için serbest uzantı kullan.');
+        id = r.id; shown = `<@&${r.id}>`; max = 20;
+      } else {
+        const c = i.options.getChannel('kanal');
+        if (!c) return respond(i, '❌ Bir kanal seç.');
+        id = c.id; shown = `<#${c.id}>`; max = 20;
+      }
+      const names = { uzanti: 'Serbest dosya uzantısı', rol: 'Dosya izinli rol', kanal: 'Dosya izinli kanal' };
+      if (add) {
+        if (arr.includes(id)) return respond(i, 'ℹ️ Zaten listede.');
+        if (arr.length >= max) return respond(i, `❌ Bu listede en fazla ${max} kayıt olabilir.`);
+        arr.push(id);
+        return commit(i, names[tur], `${shown} eklendi (engelli dosya türleri bu kapsamda serbest, taranmaz)`, 'high');
+      }
+      if (!arr.includes(id)) return respond(i, 'ℹ️ Zaten listede değil.');
+      cfg.files[key] = arr.filter((x) => x !== id);
+      return commit(i, names[tur], `${shown} çıkarıldı`, 'info');
     }
 
     if (sub === 'modul') {
