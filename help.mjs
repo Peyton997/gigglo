@@ -1,0 +1,190 @@
+// Categorized /help: a home page with the categories and a dropdown to open each one.
+// Commands are grouped by name below; anything not listed falls into "Other" so new commands never disappear.
+// Installed by app.ts through globalThis.__loadHelp (see install()).
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, StringSelectMenuBuilder,
+} from 'discord.js';
+
+const L = (en, tr, az) => ({ en, tr, az });
+const pick = (o, lang) => o[lang] || o.en;
+
+const CATEGORIES = [
+  {
+    id: 'economy', emoji: '💰', name: L('Economy', 'Ekonomi', 'İqtisadiyyat'),
+    desc: L('Earn, spend and compare coins.', 'Coin kazan, harca ve karşılaştır.', 'Coin qazan, xərclə və müqayisə et.'),
+    cmds: ['balance', 'daily', 'work', 'leaderboard', 'lottery'],
+  },
+  {
+    id: 'luck', emoji: '🎰', name: L('Luck & Casino', 'Şans Oyunları', 'Şans Oyunları'),
+    desc: L('Bet your coins on luck games.', 'Coinlerini şans oyunlarında dene.', 'Coinlərini şans oyunlarında sına.'),
+    cmds: ['coinflip', 'bet', 'slots', 'dice', 'blackjack', 'roulette', 'wheel', 'mines', 'crash', 'plinko', 'baccarat',
+      'limbo', 'horserace', 'highlow', 'war', 'rps'],
+  },
+  {
+    id: 'brain', emoji: '🧠', name: L('Brain & Speed', 'Zeka ve Hız', 'Zəka və Sürət'),
+    desc: L('Quizzes, riddles and reaction games.', 'Bilgi yarışması, bilmece ve refleks oyunları.', 'Viktorina, tapmaca və refleks oyunları.'),
+    cmds: ['trivia', 'scramble', 'guessnumber', 'guess', 'number', 'emoji', 'reaction', 'riddle', 'mathquiz', 'anagram',
+      'typerace', 'target', 'pick', 'duel'],
+  },
+  {
+    id: 'fun', emoji: '🎉', name: L('Fun & Social', 'Eğlence ve Sosyal', 'Əyləncə və Sosial'),
+    desc: L('Roasts, ratings, reactions and random fun.', 'Taşlama, puanlama, tepkiler ve rastgele eğlence.', 'Zarafat, qiymətləndirmə, reaksiyalar və təsadüfi əyləncə.'),
+    cmds: ['8ball', 'choice', 'question', 'roast', 'compliment', 'ship', 'rate', 'hug', 'slap', 'marry', 'divorce', 'fight',
+      'kiss', 'highfive', 'iq', 'rizz', 'luck', 'power', 'vibe', 'fact', 'joke', 'dadjoke', 'wyr', 'horoscope', 'advice', 'story'],
+  },
+  {
+    id: 'profile', emoji: '👤', name: L('Profile', 'Profil', 'Profil'),
+    desc: L('Your card, level and progress.', 'Kartın, seviyen ve ilerlemen.', 'Kartın, səviyyən və irəliləyişin.'),
+    cmds: ['profile'],
+  },
+  {
+    id: 'music', emoji: '🎵', name: L('Music', 'Müzik', 'Musiqi'),
+    desc: L('Play songs in your voice channel.', 'Ses kanalında şarkı çal.', 'Səs kanalında mahnı oxut.'),
+    cmds: ['play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'loop', 'volume', 'disconnect'],
+  },
+  {
+    id: 'protect', emoji: '🛡️', name: L('Protection', 'Koruma', 'Qoruma'),
+    desc: L('Kalkan security: anti-nuke, raid, files, backups. Messages are in Turkish.', 'Kalkan güvenlik: anti-nuke, baskın, dosya, yedek.', 'Kalkan təhlükəsizlik: anti-nuke, basqın, fayl, ehtiyat. Mesajlar türkcədir.'),
+    cmds: [], // filled from the Kalkan command list
+  },
+  {
+    id: 'settings', emoji: '⚙️', name: L('Settings', 'Ayarlar', 'Ayarlar'),
+    desc: L('Server settings and help.', 'Sunucu ayarları ve yardım.', 'Server ayarları və kömək.'),
+    cmds: ['admin', 'help'],
+  },
+  {
+    id: 'other', emoji: '🧩', name: L('Other', 'Diğer', 'Digər'),
+    desc: L('Everything else.', 'Diğer her şey.', 'Qalan hər şey.'),
+    cmds: [],
+  },
+];
+
+const QUICK = ['profile', 'daily', 'work', 'play', 'slots', 'trivia', 'admin', 'ayar'];
+
+const TXT = {
+  title: L('Gigglo — Commands', 'Gigglo — Komutlar', 'Gigglo — Komandalar'),
+  intro: L(
+    'Pick a category from the menu below. Use `/` or the server prefix for text commands.',
+    'Aşağıdaki menüden bir kategori seç. Komutları `/` ya da sunucunun ön ekiyle kullanabilirsin.',
+    'Aşağıdakı menyudan kateqoriya seç. Komandaları `/` və ya serverin prefiksi ilə işlət.',
+  ),
+  cats: L('Categories', 'Kategoriler', 'Kateqoriyalar'),
+  quick: L('Quick start', 'Hızlı başlangıç', 'Sürətli başlanğıc'),
+  legend: L('🔒 = needs a permission (admins)', '🔒 = yetki ister (yöneticiler)', '🔒 = icazə tələb edir (adminlər)'),
+  placeholder: L('Choose a category…', 'Bir kategori seç…', 'Kateqoriya seç…'),
+  home: L('Home', 'Ana sayfa', 'Ana səhifə'),
+  total: L('commands', 'komut', 'komanda'),
+  notYours: L('This menu belongs to someone else — type /help to open your own.', 'Bu menü başkasına ait — kendi menünü açmak için /help yaz.', 'Bu menyu başqasına aiddir — öz menyunu açmaq üçün /help yaz.'),
+};
+
+function lineOf(c) {
+  const d = String(c.description || '').replace(/\s+/g, ' ').slice(0, 70);
+  return `${c.locked ? '🔒 ' : ''}\`/${c.name}\` — ${d}`;
+}
+
+export async function install(G) {
+  const { client } = G;
+  const getLang = async (gid) => {
+    try { const l = await G.get(gid, 'language'); return ['en', 'tr', 'az'].includes(l) ? l : 'en'; } catch { return 'en'; }
+  };
+
+  // Collect commands at call time so late-registered ones (music, Kalkan) are included.
+  function collect() {
+    const byName = new Map();
+    for (const c of G.U.values()) {
+      if (c.ownerOnly || !c.data?.name) continue;
+      byName.set(c.data.name, { name: c.data.name, description: c.data.description, locked: c.data.default_member_permissions != null && c.data.default_member_permissions !== '' });
+    }
+    const kalkan = new Map();
+    for (const j of globalThis.__extraCmds || []) {
+      if (j.type && j.type !== 1) continue; // skip context-menu entries
+      kalkan.set(j.name, { name: j.name, description: j.description, locked: j.default_member_permissions != null && j.default_member_permissions !== '' });
+    }
+    const groups = new Map(CATEGORIES.map((c) => [c.id, []]));
+    const place = (cmd, forced) => {
+      const cat = forced ? CATEGORIES.find((c) => c.id === forced) : CATEGORIES.find((c) => c.cmds.includes(cmd.name)) || CATEGORIES.find((c) => c.id === 'other');
+      groups.get(cat.id).push(cmd);
+    };
+    for (const c of byName.values()) place(c);
+    for (const c of kalkan.values()) if (!byName.has(c.name)) place(c, 'protect');
+    for (const arr of groups.values()) arr.sort((a, b) => a.name.localeCompare(b.name));
+    return groups;
+  }
+
+  const embedFor = async (gid) => (await G.embed(gid));
+
+  async function homePayload(gid, uid) {
+    const lang = await getLang(gid);
+    const groups = collect();
+    const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
+    const total = shown.reduce((n, c) => n + groups.get(c.id).length, 0);
+    const all = new Set([...groups.values()].flat().map((c) => c.name));
+    const e = (await embedFor(gid)).setTitle(`✨ ${pick(TXT.title, lang)}`)
+      .setDescription(pick(TXT.intro, lang))
+      .addFields(
+        { name: `📂 ${pick(TXT.cats, lang)}`, value: shown.map((c) => `${c.emoji} **${pick(c.name, lang)}** — ${groups.get(c.id).length}`).join('\n') },
+        { name: `🚀 ${pick(TXT.quick, lang)}`, value: QUICK.filter((q) => all.has(q)).map((q) => `\`/${q}\``).join('  ') || '—' },
+      )
+      .setFooter({ text: `${total} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}` });
+    return {
+      embeds: [e],
+      components: [menuRow(shown, groups, lang, uid, null), buttonRow(lang, uid, true)],
+    };
+  }
+
+  async function categoryPayload(gid, uid, catId) {
+    const lang = await getLang(gid);
+    const groups = collect();
+    const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
+    const cat = shown.find((c) => c.id === catId);
+    if (!cat) return homePayload(gid, uid);
+    const list = groups.get(cat.id);
+    let body = '';
+    for (const c of list) { const l = lineOf(c); if ((body + l).length > 3800) { body += '…'; break; } body += `${l}\n`; }
+    const e = (await embedFor(gid)).setTitle(`${cat.emoji} ${pick(cat.name, lang)}`)
+      .setDescription(`*${pick(cat.desc, lang)}*\n\n${body}`)
+      .setFooter({ text: `${list.length} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}` });
+    return { embeds: [e], components: [menuRow(shown, groups, lang, uid, cat.id), buttonRow(lang, uid, false)] };
+  }
+
+  function menuRow(shown, groups, lang, uid, current) {
+    return new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder().setCustomId(`gh:c:${uid}`).setPlaceholder(pick(TXT.placeholder, lang))
+        .addOptions(shown.map((c) => ({
+          label: pick(c.name, lang), value: c.id, emoji: c.emoji, default: c.id === current,
+          description: `${groups.get(c.id).length} ${pick(TXT.total, lang)}`,
+        }))),
+    );
+  }
+  function buttonRow(lang, uid, onHome) {
+    return new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`gh:h:${uid}`).setLabel(pick(TXT.home, lang)).setEmoji('🏠').setStyle(ButtonStyle.Secondary).setDisabled(onHome),
+    );
+  }
+
+  // Replaces the old flat /help list (bot.tsx calls this when present).
+  globalThis.__helpUI = async (e) => {
+    const payload = await homePayload(e.guildId, e.user.id);
+    return e.reply({ ...payload, flags: MessageFlags.Ephemeral });
+  };
+
+  client.on('interactionCreate', async (i) => {
+    try {
+      const id = i.customId;
+      if (!id || !id.startsWith('gh:')) return;
+      if (!(i.isStringSelectMenu() || i.isButton())) return;
+      const [, kind, uid] = id.split(':');
+      if (i.user.id !== uid) {
+        const lang = await getLang(i.guildId);
+        return void (await i.reply({ content: pick(TXT.notYours, lang), flags: MessageFlags.Ephemeral }));
+      }
+      const payload = kind === 'c' && i.isStringSelectMenu()
+        ? await categoryPayload(i.guildId, uid, i.values[0])
+        : await homePayload(i.guildId, uid);
+      await i.update(payload);
+    } catch (err) {
+      console.error('[help] interaction failed:', err?.message || err);
+    }
+  });
+  console.log('[help] categorized help ready');
+}
