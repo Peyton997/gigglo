@@ -18,6 +18,16 @@ if (Bun.env.EXTRA_OWNER_IDS) {
 
 const dir = import.meta.dir;
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
+// Commands switched off for this server setup (code stays in bot.tsx; delete a name here to bring it back).
+(globalThis as any).__disabledCmds = [
+  // casino extras
+  'baccarat', 'limbo', 'plinko', 'horserace', 'wheel', 'war', 'highlow', 'crash',
+  // duplicate word/number games
+  'anagram', 'guessnumber',
+  // low-value fun commands
+  'rizz', 'power', 'vibe', 'highfive', 'kiss', 'dadjoke', 'advice', 'story', 'luck', 'iq',
+];
+(globalThis as any).__loadTicket = async () => { const m = await import(dir + '/ticket.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
 // Kalkan security module: only when KALKAN=1 (needs the Server Members intent enabled in the Discord Developer Portal).
 if (Bun.env.KALKAN === '1') {

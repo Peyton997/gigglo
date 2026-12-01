@@ -50,7 +50,7 @@ const CATEGORIES = [
   {
     id: 'settings', emoji: '⚙️', name: L('Settings', 'Ayarlar', 'Ayarlar'),
     desc: L('Server settings and help.', 'Sunucu ayarları ve yardım.', 'Server ayarları və kömək.'),
-    cmds: ['admin', 'help'],
+    cmds: ['admin', 'ticket', 'help'],
   },
   {
     id: 'other', emoji: '🧩', name: L('Other', 'Diğer', 'Digər'),

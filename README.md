@@ -1,19 +1,28 @@
 # Gigglo
 
-Gigglo is a trilingual (EN/TR/AZ) Discord bot: **games** (57 fun/casino/social commands with a shared economy), **music** (YouTube / SoundCloud / Spotify-link search) and **protection** (Kalkan, an opt-in security module).
+Gigglo is a trilingual (EN/TR/AZ) Discord bot: **games** (fun/casino/social commands with a shared economy; some are switched off, see below), **music** (YouTube / SoundCloud / Spotify-link search) and **protection** (Kalkan, an opt-in security module) and a **ticket system**.
 
 | File | What it is |
 | --- | --- |
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
-| `app.ts` | The real entry point. Keep-alive ping, loads the modules below. |
+| `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR/AZ). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
 | `music.mjs` | Music module. |
+| `ticket.mjs` | Ticket system: panel with 7 type buttons, short form, private channel per ticket, claim / priority / close, HTML transcript to the log channel and the opener. Tests: `bun test test/ticket.test.mjs`. |
 | `kalkan-adapter.mjs` + `kalkan/` | Kalkan security module (anti-nuke, auto-moderation, raid shield, backups, recovery…). |
 
 ## Environment variables
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
 `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`, `YT_COOKIE` — optional (music).
+
+### Ticket system
+1. Give the bot **Manage Channels** and **Manage Roles** (it must also see the category you pick).
+2. `/ticket yetkili ekle rol:@Role` adds a support role (pick it from the list, no IDs). Only members with Manage Server / Administrator (or bot owners) can change staff roles or run `/ticket kur`.
+3. `/ticket kur panel-kanal:#channel kategori:Category log-kanal:#log` posts the panel and saves the settings. `/ticket durum` shows them.
+4. Inside a ticket: `/ticket ekle` / `/ticket cikar` add or remove a person (staff only).
+
+Data lives in the Postgres tables `ticket_config` and `tickets` (created automatically).
 
 ### Security module (Kalkan)
 1. Enable **Server Members Intent** (and Message Content Intent) for the bot in the Discord Developer Portal.
