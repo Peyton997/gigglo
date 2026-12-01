@@ -1,15 +1,16 @@
 // Run: bun test test/ticket.test.mjs
 // Uses an in-memory store and fake Discord objects, so no token or database is needed.
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { PermissionFlagsBits as P } from 'discord.js';
-import { TYPES, buildOverwrites, channelName, formatDuration, install, renderTranscript } from '../ticket.mjs';
+import { PRIORITIES, TYPES, buildOverwrites, channelName, formatDuration, install, normalizePriority, pgStore, renderTranscript, snowflakeTime, withPriorityEmoji } from '../ticket.mjs';
 
 /* ---------- in-memory store with the same interface as pgStore ---------- */
 function memStore() {
   const cfg = new Map();
   const tickets = [];
+  const bans = new Map(); // `${guild}:${user}` -> { userId, reason }
   let id = 0;
-  const c = (g) => { if (!cfg.has(g)) cfg.set(g, { categoryId: null, logChannelId: null, panelChannelId: null, panelMessageId: null, staffRoles: [], maxOpen: 2, counter: 0 }); return cfg.get(g); };
+  const c = (g) => { if (!cfg.has(g)) cfg.set(g, { categoryId: null, logChannelId: null, panelChannelId: null, panelMessageId: null, staffRoles: [], maxOpen: 2, counter: 0, autoCloseHours: 48 }); return cfg.get(g); };
   return {
     tickets,
     async init() {},
@@ -17,7 +18,29 @@ function memStore() {
     async saveSetup(g, s) { Object.assign(c(g), s); },
     async setStaff(g, roles) { c(g).staffRoles = [...roles]; },
     async nextNumber(g) { return ++c(g).counter; },
-    async create(t) { const r = { ...t, id: ++id, status: 'open', claimedBy: null, priority: 'normal' }; tickets.push(r); return { ...r }; },
+    async setAutoClose(g, h) { c(g).autoCloseHours = h; },
+    async create(t) { const r = { ...t, id: ++id, status: 'open', claimedBy: null, priority: 'none', rating: null, logChannelId: null, logMessageId: null, warnMsgId: null, warnedAt: null, lastActivity: null }; tickets.push(r); return { ...r }; },
+    async byId(i) { const r = tickets.find((t) => t.id === i); return r ? { ...r } : null; },
+    async openForSweep() { return tickets.filter((t) => t.status === 'open').map((t) => ({ ...t, autoCloseHours: c(t.guildId).autoCloseHours })); },
+    async setWarn(ch, msgId, warnedAt, lastActivity) { const t = tickets.find((x) => x.channelId === ch && x.status === 'open'); if (t) Object.assign(t, { warnMsgId: msgId, warnedAt, lastActivity }); },
+    async setLog(i, ch, msg) { const t = tickets.find((x) => x.id === i); if (t) Object.assign(t, { logChannelId: ch, logMessageId: msg }); },
+    async setRating(i, n) { const t = tickets.find((x) => x.id === i); if (!t || t.status !== 'closed' || t.rating != null) return null; t.rating = n; return { ...t }; },
+    async stats(g) {
+      const mine = tickets.filter((t) => t.guildId === g);
+      const rated = mine.filter((t) => t.rating != null);
+      const by = new Map();
+      for (const t of mine.filter((x) => x.claimedBy)) { const e = by.get(t.claimedBy) || { id: t.claimedBy, count: 0, sum: 0, n: 0 }; e.count++; if (t.rating != null) { e.sum += t.rating; e.n++; } by.set(t.claimedBy, e); }
+      return {
+        total: mine.length, open: mine.filter((t) => t.status === 'open').length, closed: mine.filter((t) => t.status !== 'open').length, rated: rated.length,
+        avg: rated.length ? rated.reduce((a, t) => a + t.rating, 0) / rated.length : null,
+        staff: [...by.values()].sort((a, b) => b.count - a.count).map((e) => ({ id: e.id, count: e.count, avg: e.n ? e.sum / e.n : null })),
+      };
+    },
+    async isBanned(g, u) { return bans.has(`${g}:${u}`); },
+    async ban(g, u, reason) { if (bans.has(`${g}:${u}`)) return false; bans.set(`${g}:${u}`, { userId: u, reason }); return true; },
+    async unban(g, u) { return bans.delete(`${g}:${u}`); },
+    async listBans(g) { return [...bans.entries()].filter(([k]) => k.startsWith(`${g}:`)).map(([, v]) => v); },
+    async countBans(g) { return [...bans.keys()].filter((k) => k.startsWith(`${g}:`)).length; },
     async byChannel(ch) { const r = [...tickets].reverse().find((t) => t.channelId === ch); return r ? { ...r, answers: [...r.answers] } : null; },
     async openOf(g, u) { return tickets.filter((t) => t.guildId === g && t.openerId === u && t.status === 'open').map((t) => ({ ...t })); },
     async countOpen(g) { return tickets.filter((t) => t.guildId === g && t.status === 'open').length; },
@@ -44,9 +67,26 @@ function makeEnv() {
   const deleted = [];
   const channels = new Map();
   let nextCh = 100;
+  const EPOCH = 1420070400000;
+  let seq = 0;
+  const snow = (ts) => String((BigInt(Math.floor(ts) - EPOCH) << 22n) | BigInt(seq++ & 0xfff));
+  const renamed = [];
   const mkChannel = (id, extra = {}) => {
-    const ch = { id, name: extra.name || id, ...extra, messages: { fetch: async () => new Coll() },
-      send: async (payload) => { sent.push({ channelId: id, payload }); return { id: `m${sent.length}` }; },
+    const msgs = new Map();
+    const ch = { id, name: extra.name || id, ...extra, msgs, lastMessageId: null,
+      messages: { fetch: async (arg) => {
+        if (typeof arg === 'string') { if (!msgs.has(arg)) throw new Error('Unknown Message'); return msgs.get(arg); }
+        return new Coll();
+      } },
+      setName: async (name) => { ch.name = name; renamed.push({ id, name }); },
+      send: async (payload) => {
+        sent.push({ channelId: id, payload });
+        const mid = snow(Date.now());
+        const m = { id: mid, embeds: (payload.embeds || []).map((e) => (e.toJSON ? e.toJSON() : e)), edits: [],
+          edit: async (p) => { m.edits.push(p); if (p.embeds) m.embeds = p.embeds.map((e) => (e.toJSON ? e.toJSON() : e)); } };
+        msgs.set(mid, m); ch.lastMessageId = mid;
+        return m;
+      },
       delete: async () => { deleted.push(id); channels.delete(id); },
       permissionOverwrites: { edit: async () => {}, delete: async () => {} },
       permissionsFor: () => ({ has: () => true }) };
@@ -65,10 +105,12 @@ function makeEnv() {
     user: { id: ME },
     on: (ev, fn) => { (handlers[ev] ||= []).push(fn); },
     users: { fetch: async (id) => ({ send: async (p) => { dms.push({ id, p }); } }) },
+    channels: { fetch: async (id) => channels.get(id) },
+    guilds: { cache: new Map([[GID, guild]]) },
   };
   let command;
   const G = { client, sql: null, get: async () => 'en', def: (c) => { command = c; }, U: new Map() };
-  return { G, client, handlers, sent, dms, deleted, guild, channels, created, getCommand: () => command };
+  return { G, client, handlers, sent, dms, deleted, guild, channels, created, renamed, snow, getCommand: () => command };
 }
 
 // A permission set: pass the permissions the user "has" (by bit) and their role ids.
@@ -82,7 +124,8 @@ function inter(env, { userId, perms, roles, channelId = 'panel', customId, type 
     guildId: GID, guild: env.guild, inGuild: () => true, customId, channelId,
     channel: env.channels.get(channelId), user: { id: userId, username: `name_${userId}`, tag: `name_${userId}#0` },
     ...mem(perms, roles),
-    isButton: () => type === 'button', isModalSubmit: () => type === 'modal',
+    isButton: () => type === 'button', isModalSubmit: () => type === 'modal', isStringSelectMenu: () => type === 'select',
+    message: { id: 'main1' }, values: [],
     fields: { getTextInputValue: (k) => fields[k] ?? '' },
     reply: async (p) => { out.replies.push(p); i.replied = true; },
     deferReply: async () => { i.deferred = true; },
@@ -105,20 +148,25 @@ function slash(env, { userId, perms, roles, channelId = 'panel', group = null, s
     ...mem(perms, roles),
     options: {
       getSubcommandGroup: () => group, getSubcommand: () => sub,
-      getRole: (k) => opts[k], getChannel: (k) => opts[k] ?? null, getInteger: (k) => opts[k] ?? null, getUser: (k) => opts[k],
+      getRole: (k) => opts[k], getChannel: (k) => opts[k] ?? null, getInteger: (k) => opts[k] ?? null, getUser: (k) => opts[k], getString: (k) => opts[k] ?? null,
     },
     reply: async (p) => { out.replies.push(p); }, deferReply: async () => {}, editReply: async (p) => { out.edits.push(p); },
   };
   return { e, out };
 }
 
-let env, store;
+let env, store, sweep, timers;
+const realSetTimeout = globalThis.setTimeout;
 beforeEach(async () => {
   delete process.env.OWNER_IDS;
   Bun.env.OWNER_IDS = '';
   env = makeEnv(); store = memStore();
-  await install(env.G, { store });
+  timers = [];
+  globalThis.setTimeout = (fn) => { timers.push(fn); return { unref() {} }; };
+  const api = await install(env.G, { store, sweepEvery: 0 });
+  sweep = api.sweep;
 });
+afterEach(() => { globalThis.setTimeout = realSetTimeout; });
 
 /* ------------------------------------------------------------------ pure helpers */
 describe('helpers', () => {
@@ -218,7 +266,12 @@ describe('/ticket yetkili', () => {
   test('command is registered as slash-only', () => {
     expect(env.getCommand().slashOnly).toBe(true);
     expect(env.getCommand().data.name).toBe('ticket');
-    expect(env.getCommand().data.toJSON().options.map((o) => o.name).sort()).toEqual(['cikar', 'durum', 'ekle', 'kur', 'yetkili']);
+    const json = env.getCommand().data.toJSON();
+    expect(json.options.map((o) => o.name).sort()).toEqual(['cikar', 'durum', 'ekle', 'istatistik', 'karaliste', 'kur', 'otomatik-kapat', 'yetkili']);
+    expect(JSON.stringify(json).length).toBeLessThan(8000); // Discord limit per command
+    // required options must come before optional ones
+    const walk = (o) => { if (o.options) { const req = o.options.map((x) => !!x.required); expect(req).toEqual([...req].sort((a, b) => Number(b) - Number(a))); o.options.forEach(walk); } };
+    walk(json);
   });
 });
 
@@ -374,20 +427,6 @@ describe('claim and priority', () => {
     expect(store.tickets[0].claimedBy).toBeNull();
   });
 
-  test('priority toggles for staff only', async () => {
-    const ch = await withTicket();
-    let r = inter(env, { userId: USER, channelId: ch, customId: 'tk:prio' });
-    await fire(env, r.i);
-    expect(store.tickets[0].priority).toBe('normal');
-
-    r = inter(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: ch, customId: 'tk:prio' });
-    await fire(env, r.i);
-    expect(store.tickets[0].priority).toBe('urgent');
-    r = inter(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: ch, customId: 'tk:prio' });
-    await fire(env, r.i);
-    expect(store.tickets[0].priority).toBe('normal');
-  });
-
   test('buttons outside a ticket channel are harmless', async () => {
     await withTicket();
     const r = inter(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: 'panel', customId: 'tk:claim' });
@@ -397,10 +436,7 @@ describe('claim and priority', () => {
 });
 
 describe('closing', () => {
-  const realSetTimeout = globalThis.setTimeout;
-  let timers;
-  beforeEach(() => { timers = []; globalThis.setTimeout = (fn) => { timers.push(fn); return 0; }; });
-  const restore = () => { globalThis.setTimeout = realSetTimeout; };
+  const restore = () => {};
 
   test('close button: stranger is refused, opener gets the reason form', async () => {
     const ch = await withTicket();
@@ -490,5 +526,377 @@ describe('add / remove people', () => {
     const r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: 'panel', sub: 'ekle', opts: { kullanici: { id: USER2 } } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('not a ticket');
+  });
+});
+
+/* ------------------------------------------------------------------ phase 2 */
+const staffOf = (ch, extra = {}) => ({ userId: STAFF, roles: [ROLE_STAFF], channelId: ch, ...extra });
+const mainMsgId = (ch) => [...env.channels.get(ch).msgs.keys()][0];
+
+describe('priority menu (🟢 🟡 🔴)', () => {
+  test('helpers: emoji prefix never stacks and can be removed', () => {
+    expect(withPriorityEmoji('ticket-0042-ali', 'red')).toBe('🔴-ticket-0042-ali');
+    expect(withPriorityEmoji('🔴-ticket-0042-ali', 'green')).toBe('🟢-ticket-0042-ali');
+    expect(withPriorityEmoji('🟡-ticket-0042-ali', 'none')).toBe('ticket-0042-ali');
+    expect(withPriorityEmoji('ticket-1', 'none')).toBe('ticket-1');
+    expect(PRIORITIES).toEqual(['green', 'yellow', 'red']);
+    expect(normalizePriority('urgent')).toBe('red');
+    expect(normalizePriority('normal')).toBe('none');
+    expect(normalizePriority(undefined)).toBe('none');
+  });
+
+  test('the priority button opens a private menu for staff only', async () => {
+    const ch = await withTicket();
+    let r = inter(env, { userId: USER, channelId: ch, customId: 'tk:prio' });
+    await fire(env, r.i);
+    expect(text(r.out.replies[0])).toContain('🔒');
+
+    r = inter(env, { ...staffOf(ch), customId: 'tk:prio', message: { id: mainMsgId(ch) } });
+    await fire(env, r.i);
+    const reply = r.out.replies[0];
+    expect(reply.flags).toBeDefined();
+    const menu = reply.components[0].components[0].toJSON();
+    expect(menu.custom_id).toBe(`tk:prio:set:${mainMsgId(ch)}`);
+    expect(menu.options.map((o) => o.value)).toEqual(['green', 'yellow', 'red', 'none']);
+    expect(menu.options.map((o) => o.emoji.name)).toEqual(['🟢', '🟡', '🔴', '⚪']);
+  });
+
+  test('choosing a colour updates the ticket, its message, and the channel name', async () => {
+    const ch = await withTicket();
+    const main = mainMsgId(ch);
+    const pick = async (value, who = staffOf(ch)) => {
+      const r = inter(env, { ...who, type: 'select', customId: `tk:prio:set:${main}`, values: [value] });
+      await fire(env, r.i);
+      return r;
+    };
+
+    let r = await pick('red');
+    expect(store.tickets[0].priority).toBe('red');
+    expect(text(r.out.updates[0])).toContain('🔴');
+    expect(r.out.updates[0].components).toEqual([]);
+    const edited = env.channels.get(ch).msgs.get(main).edits.at(-1).embeds[0].toJSON();
+    expect(edited.color).toBe(0xef4444);
+    expect(edited.fields.find((f) => f.name === 'Priority').value).toContain('🔴');
+    expect(env.renamed.at(-1)).toEqual({ id: ch, name: '🔴-ticket-0001-name-u-user' });
+
+    await pick('yellow');
+    expect(env.renamed.at(-1).name).toBe('🟡-ticket-0001-name-u-user');
+    await pick('green');
+    expect(env.renamed.at(-1).name).toBe('🟢-ticket-0001-name-u-user');
+    expect(env.channels.get(ch).msgs.get(main).edits.at(-1).embeds[0].toJSON().color).toBe(0x22c55e);
+    await pick('none');
+    expect(env.renamed.at(-1).name).toBe('ticket-0001-name-u-user');
+    expect(store.tickets[0].priority).toBe('none');
+  });
+
+  test('an unchanged name is not renamed again (Discord limits renames)', async () => {
+    const ch = await withTicket();
+    const main = mainMsgId(ch);
+    for (let n = 0; n < 2; n++) {
+      const r = inter(env, { ...staffOf(ch), type: 'select', customId: `tk:prio:set:${main}`, values: ['red'] });
+      await fire(env, r.i);
+    }
+    expect(env.renamed.length).toBe(1);
+  });
+
+  test('non-staff and bogus values change nothing', async () => {
+    const ch = await withTicket();
+    const main = mainMsgId(ch);
+    let r = inter(env, { userId: USER, channelId: ch, type: 'select', customId: `tk:prio:set:${main}`, values: ['red'] });
+    await fire(env, r.i);
+    expect(text(r.out.replies[0])).toContain('🔒');
+    r = inter(env, { ...staffOf(ch), type: 'select', customId: `tk:prio:set:${main}`, values: ['purple'] });
+    await fire(env, r.i);
+    expect(store.tickets[0].priority).toBe('none');
+    expect(env.renamed.length).toBe(0);
+  });
+
+  test('a failing rename does not break the interaction', async () => {
+    const ch = await withTicket();
+    env.channels.get(ch).setName = async () => { throw new Error('rate limited'); };
+    const r = inter(env, { ...staffOf(ch), type: 'select', customId: `tk:prio:set:${mainMsgId(ch)}`, values: ['red'] });
+    await fire(env, r.i);
+    expect(store.tickets[0].priority).toBe('red');
+    expect(r.out.updates.length).toBe(1);
+  });
+});
+
+describe('rating', () => {
+  async function closedWithLog() {
+    const ch = await withTicket();
+    await store.saveSetup(GID, { categoryId: 'cat', logChannelId: 'log', panelChannelId: 'panel', panelMessageId: null, maxOpen: 5 });
+    const a = inter(env, { userId: USER, channelId: ch, type: 'modal', customId: 'tk:closeform', fields: { reason: 'done' } });
+    await fire(env, a.i);
+    return ch;
+  }
+  const dmClick = (userId, n, tid = 1) => inter(env, { userId, customId: `tk:rate:${tid}:${n}`, inGuild: () => false, guildId: null, channelId: 'dm' });
+
+  test('the opener gets a DM with five star buttons; the log message remembers its id', async () => {
+    await closedWithLog();
+    expect(env.dms.length).toBe(1);
+    const row = env.dms[0].p.components[0].components.map((b) => b.toJSON());
+    expect(row.map((b) => b.custom_id)).toEqual([1, 2, 3, 4, 5].map((n) => `tk:rate:1:${n}`));
+    expect(env.dms[0].p.embeds[0].toJSON().description).toContain('#1');
+    expect(store.tickets[0].logChannelId).toBe('log');
+    expect(store.tickets[0].logMessageId).toBeTruthy();
+  });
+
+  test('rating from the DM is stored once and added to the log message', async () => {
+    await closedWithLog();
+    const r = dmClick(USER, 4);
+    await fire(env, r.i);
+    expect(store.tickets[0].rating).toBe(4);
+    expect(text(r.out.updates[0])).toContain('⭐⭐⭐⭐ (4/5)');
+    expect(r.out.updates[0].components).toEqual([]);
+    const logMsg = env.channels.get('log').msgs.get(store.tickets[0].logMessageId);
+    expect(logMsg.edits.length).toBe(1);
+    expect(logMsg.embeds[0].fields.find((f) => f.name === 'Rating').value).toBe('⭐⭐⭐⭐ (4/5)');
+
+    const again = dmClick(USER, 1);
+    await fire(env, again.i);
+    expect(text(again.out.replies[0])).toContain('already rated');
+    expect(store.tickets[0].rating).toBe(4);
+  });
+
+  test('only the opener can rate; bad ids and unknown tickets are ignored', async () => {
+    await closedWithLog();
+    let r = dmClick(USER2, 5);
+    await fire(env, r.i);
+    expect(text(r.out.replies[0])).toContain('Only the person');
+    expect(store.tickets[0].rating).toBeNull();
+    for (const id of ['tk:rate:1:9', 'tk:rate:1:0', 'tk:rate:x:3', 'tk:rate:99:3']) {
+      r = inter(env, { userId: USER, customId: id, inGuild: () => false, guildId: null });
+      await fire(env, r.i);
+      expect(r.out.updates.length + r.out.replies.length).toBe(0);
+    }
+  });
+
+  test('rating still works when the log message is gone', async () => {
+    await closedWithLog();
+    env.channels.get('log').msgs.clear();
+    const r = dmClick(USER, 5);
+    await fire(env, r.i);
+    expect(store.tickets[0].rating).toBe(5);
+  });
+
+  test('/ticket istatistik is staff only and shows the average', async () => {
+    const ch = await closedWithLog();
+    store.tickets[0].claimedBy = STAFF;
+    await fire(env, dmClick(USER, 4).i);
+    let r = slash(env, { userId: USER, sub: 'istatistik' });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('🔒');
+
+    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], sub: 'istatistik' });
+    await env.getCommand().execute(r.e);
+    const embed = r.out.replies[0].embeds[0].toJSON();
+    expect(embed.fields.find((f) => f.name === 'Average rating').value).toBe('⭐ 4.0 (1)');
+    expect(embed.fields.find((f) => f.name === 'Closed').value).toBe('1');
+    expect(embed.fields.find((f) => f.name === 'Most active staff').value).toContain(`<@${STAFF}>`);
+    void ch;
+  });
+});
+
+describe('blacklist', () => {
+  const ban = (userId, opts, perms = [P.ManageGuild]) => slash(env, { userId, perms, group: 'karaliste', sub: 'ekle', opts });
+
+  test('only admins can use it', async () => {
+    await store.setStaff(GID, [ROLE_STAFF]);
+    for (const [uid, roles] of [[USER, []], [STAFF, [ROLE_STAFF]]]) {
+      const r = slash(env, { userId: uid, roles, group: 'karaliste', sub: 'ekle', opts: { kullanici: { id: USER2 } } });
+      await env.getCommand().execute(r.e);
+      expect(text(r.out.replies[0])).toContain('🔒');
+    }
+    expect(await store.isBanned(GID, USER2)).toBe(false);
+  });
+
+  test('a blocked user cannot open a form or submit one; unblocking restores access', async () => {
+    await setup({ maxOpen: 5 });
+    let r = ban(ADMIN, { kullanici: { id: USER2 }, sebep: 'spam' });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('🚫');
+
+    const click = inter(env, { userId: USER2, customId: 'tk:open:bug' });
+    await fire(env, click.i);
+    expect(click.out.modals.length).toBe(0);
+    expect(text(click.out.replies[0])).toContain('blocked');
+
+    const { out } = await openTicket(USER2); // submitted anyway (stale modal)
+    expect(text(out.edits[0])).toContain('blocked');
+    expect(store.tickets.length).toBe(0);
+    expect(env.created.length).toBe(0);
+
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'sil', opts: { kullanici: { id: USER2 } } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('✅');
+    const ok = inter(env, { userId: USER2, customId: 'tk:open:bug' });
+    await fire(env, ok.i);
+    expect(ok.out.modals.length).toBe(1);
+  });
+
+  test('duplicates, self, bots, missing entries and the list', async () => {
+    let r = ban(ADMIN, { kullanici: { id: USER2 }, sebep: 'spam' });
+    await env.getCommand().execute(r.e);
+    r = ban(ADMIN, { kullanici: { id: USER2 } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('already blocked');
+
+    r = ban(ADMIN, { kullanici: { id: ADMIN } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('cannot block');
+    r = ban(ADMIN, { kullanici: { id: 'some-bot', bot: true } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('cannot block');
+    expect(await store.countBans(GID)).toBe(1);
+
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'liste' });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain(`<@${USER2}> — spam`);
+
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'sil', opts: { kullanici: { id: USER } } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('not blocked');
+
+    await store.unban(GID, USER2);
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'liste' });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('Nobody');
+  });
+});
+
+describe('auto-close after silence', () => {
+  const H = 3600 * 1000;
+  async function aged() {
+    await setup({ maxOpen: 5 });
+    await store.saveSetup(GID, { categoryId: 'cat', logChannelId: 'log', panelChannelId: 'panel', panelMessageId: null, maxOpen: 5 });
+    await openTicket(USER);
+    const t0 = Date.now();
+    return { ch: store.tickets[0].channelId, t0 };
+  }
+  const sentTo = (ch) => env.sent.filter((s) => s.channelId === ch);
+
+  test('default is 48 hours; nothing happens while the ticket is fresh', async () => {
+    const { ch, t0 } = await aged();
+    expect((await store.getConfig(GID)).autoCloseHours).toBe(48);
+    const before = sentTo(ch).length;
+    await sweep(t0 + 10 * H);
+    expect(sentTo(ch).length).toBe(before);
+    expect(store.tickets[0].status).toBe('open');
+  });
+
+  test('warns once at 36h, then closes at 48h with transcript, log, DM and delete', async () => {
+    const { ch, t0 } = await aged();
+    const base = sentTo(ch).length;
+    await sweep(t0 + 37 * H);
+    expect(sentTo(ch).length).toBe(base + 1);
+    const warn = sentTo(ch).at(-1).payload;
+    expect(warn.content).toContain(`<@${USER}>`);
+    expect(warn.content).toContain('closes automatically');
+    expect(warn.allowedMentions).toEqual({ users: [USER] });
+    expect(store.tickets[0].warnMsgId).toBe(env.channels.get(ch).lastMessageId);
+
+    await sweep(t0 + 37 * H + 10 * 60000); // sweeper runs again: no second warning
+    expect(sentTo(ch).length).toBe(base + 1);
+
+    await sweep(t0 + 49 * H);
+    const t = store.tickets[0];
+    expect(t.status).toBe('closed');
+    expect(t.closeReason).toBe('No activity for 48 hours');
+    expect(t.closedBy).toBe(ME);
+    expect(env.sent.filter((s) => s.channelId === 'log').length).toBe(1);
+    expect(env.sent.filter((s) => s.channelId === 'log')[0].payload.embeds[0].toJSON().fields.find((f) => f.name === 'Closed by').value).toContain('Auto-close');
+    expect(env.dms.length).toBe(1);
+    expect(env.dms[0].p.components[0].components.length).toBe(5); // rating buttons
+    timers.at(-1)();
+    await Promise.resolve();
+    expect(env.deleted).toContain(ch);
+  });
+
+  test('a new message after the warning keeps the ticket open', async () => {
+    const { ch, t0 } = await aged();
+    await sweep(t0 + 37 * H);
+    env.channels.get(ch).lastMessageId = env.snow(t0 + 38 * H); // someone wrote
+    await sweep(t0 + 49 * H);
+    expect(store.tickets[0].status).toBe('open');
+    expect(sentTo(ch).filter((s) => String(s.payload.content).includes('closes automatically')).length).toBe(1);
+    // ...and goes quiet again: a fresh warning, then a close
+    await sweep(t0 + 38 * H + 37 * H);
+    expect(sentTo(ch).filter((s) => String(s.payload.content).includes('closes automatically')).length).toBe(2);
+    await sweep(t0 + 38 * H + 49 * H);
+    expect(store.tickets[0].status).toBe('closed');
+  });
+
+  test('after long downtime the bot warns first and only closes later', async () => {
+    const { t0 } = await aged();
+    await sweep(t0 + 100 * H);
+    expect(store.tickets[0].status).toBe('open');
+    expect(store.tickets[0].warnMsgId).toBeTruthy();
+    await sweep(t0 + 100 * H + 10 * 60000);
+    expect(store.tickets[0].status).toBe('open');
+    await sweep(t0 + 107 * H);
+    expect(store.tickets[0].status).toBe('closed');
+  });
+
+  test('staff action (claim) after the warning counts as activity', async () => {
+    const { ch, t0 } = await aged();
+    await sweep(t0 + 37 * H);
+    const r = inter(env, { ...staffOf(ch), customId: 'tk:claim' });
+    await fire(env, r.i); // posts "X is now handling this ticket"
+    await sweep(t0 + 49 * H);
+    expect(store.tickets[0].status).toBe('open');
+  });
+
+  test('/ticket otomatik-kapat: admin only, custom hours, 0 turns it off', async () => {
+    const { ch, t0 } = await aged();
+    let r = slash(env, { userId: USER, sub: 'otomatik-kapat', opts: { saat: 24 } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('🔒');
+    expect((await store.getConfig(GID)).autoCloseHours).toBe(48);
+
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'otomatik-kapat', opts: { saat: 24 } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('24 hours');
+    await sweep(t0 + 19 * H); // 75% of 24h = 18h
+    expect(store.tickets[0].warnMsgId).toBeTruthy();
+
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'otomatik-kapat', opts: { saat: 0 } });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('off');
+    await sweep(t0 + 500 * H);
+    expect(store.tickets[0].status).toBe('open');
+    void ch;
+  });
+
+  test('a ticket whose channel vanished while the bot was offline is closed in the database', async () => {
+    const { ch, t0 } = await aged();
+    env.channels.delete(ch);
+    await sweep(t0 + H);
+    expect(store.tickets[0].status).toBe('closed');
+    expect((await store.openOf(GID, USER)).length).toBe(0);
+  });
+
+  test('tickets of guilds the bot cannot see are left alone', async () => {
+    const { t0 } = await aged();
+    env.client.guilds.cache.clear();
+    await sweep(t0 + 500 * H);
+    expect(store.tickets[0].status).toBe('open');
+  });
+
+  test('snowflake time round-trips', () => {
+    const ts = 1700000000000;
+    expect(snowflakeTime(env.snow(ts))).toBe(ts);
+  });
+});
+
+describe('durum shows the new settings', () => {
+  test('auto-close, blocked users and rating', async () => {
+    await setup();
+    await store.ban(GID, USER2, null, ADMIN);
+    const r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'durum' });
+    await env.getCommand().execute(r.e);
+    const f = Object.fromEntries(r.out.replies[0].embeds[0].toJSON().fields.map((x) => [x.name, x.value]));
+    expect(f['Auto-close']).toBe('48h');
+    expect(f['Blocked users']).toBe('1');
+    expect(f['Average rating']).toBe('— (0)');
   });
 });
