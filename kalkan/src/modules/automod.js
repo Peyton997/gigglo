@@ -290,6 +290,9 @@ async function handle(ctx, message, { edited = false } = {}) {
       await ctx.risk.signal(guild, member.id, 12, 'Köklü üye ilk kez bağlantı gönderdi');
     }
     await enforce(ctx, message, member, res.findings);
+  } else if (ctx.aiguard && !edited) {
+    // Kurallara takılmayan ama şüpheli görünen mesaj / dosya: AI koruma (kapalıysa hemen döner)
+    ctx.aiguard.inspect(message, member, res).catch((e) => ctx.log.error('aiguard:', e));
   }
 }
 
