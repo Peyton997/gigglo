@@ -77,6 +77,8 @@ const DEFAULTS = {
     message: DEFAULT_RECOVERY_MESSAGE, autoBroadcast: true, lastBroadcast: null,
     name: null, ownerId: null,
   },
+  // AI koruma (Gemini): off | alert | delete. Varsayılan kapalı; /ai-koruma ile açılır.
+  aiguard: { mode: 'off', messages: true, files: true, minConfidence: 0.8 },
   oauth: { enabled: true },
   quiz: { roleId: null },
   report: { lastAt: 0 },
