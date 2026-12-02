@@ -3,7 +3,7 @@ const { RateQueue, weekKey, inNightWindow } = require('./util');
 const { getGuildConfig } = require('./defaults');
 const { createRouter } = require('./router');
 const { createAlerts } = require('./alerts');
-const { t: i18n, DEFAULT_LOCALE } = require('./i18n');
+const { t: i18n, x: i18nX, normalize, DEFAULT_LOCALE } = require('./i18n');
 
 function createContext({ client, env, store, events, log }) {
   const metrics = { timers: {}, startedAt: Date.now() };
@@ -139,11 +139,21 @@ function createContext({ client, env, store, events, log }) {
       return t;
     },
 
-    // Çok dilli metin: ctx.t(guildId, 'anahtar', { değişken }). Dil sunucu ayarından (locale) gelir; varsayılan Türkçe.
-    t(gid, key, vars) {
+    // Language of a server: 'en' (default) or 'tr'. Set from Gigglo's /admin language setting (see kalkan-adapter.mjs).
+    localeOf(gid) {
       let locale = DEFAULT_LOCALE;
-      try { if (gid) locale = ctx.gcfg(gid).locale || DEFAULT_LOCALE; } catch { /* yoksay */ }
-      return i18n(locale, key, vars);
+      try { if (gid) locale = ctx.gcfg(gid).locale || DEFAULT_LOCALE; } catch { /* ignore */ }
+      return normalize(locale);
+    },
+    // ctx.x(gid, 'English text {n}', { n }) -> text in the server's language (the English literal is the key; Turkish in locales/x-tr/).
+    // The first argument may also be a locale code ('en' | 'tr').
+    x(gidOrLocale, en, vars) {
+      const loc = ['en', 'tr', 'az'].includes(gidOrLocale) ? gidOrLocale : ctx.localeOf(gidOrLocale);
+      return i18nX(loc, en, vars);
+    },
+    // Catalog text with a key: ctx.t(guildId, 'err.noPerm', { vars }).
+    t(gid, key, vars) {
+      return i18n(ctx.localeOf(gid), key, vars);
     },
   };
 

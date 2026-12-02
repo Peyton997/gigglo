@@ -84,7 +84,7 @@ const DEFAULTS = {
   report: { lastAt: 0 },
 
   /* ---------------------------------------------------------------- v1.1 */
-  locale: 'tr',
+  locale: 'en', // 'en' | 'tr'; kept in sync with Gigglo's language setting
   // Saklama süreleri (gün): süresi dolan kayıtlar günlük temizlikte otomatik silinir.
   privacy: { eventDays: 90, caseDays: 365, accessDays: 180, ticketDays: 90 },
   mod: {
