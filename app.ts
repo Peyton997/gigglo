@@ -28,6 +28,7 @@ const dir = import.meta.dir;
   'rizz', 'power', 'vibe', 'highfive', 'kiss', 'dadjoke', 'advice', 'story', 'luck', 'iq',
 ];
 (globalThis as any).__loadTicket = async () => { const m = await import(dir + '/ticket.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadMines = async () => { const m = await import(dir + '/mines.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadAI = async () => { const m = await import(dir + '/ai.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
 // Kalkan security module: on by default in every server (needs the Server Members intent enabled in the Discord
