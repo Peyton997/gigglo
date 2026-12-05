@@ -12,6 +12,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
+| `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
 | `music.mjs` | Music module. |
@@ -23,6 +24,12 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
 `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`, `YT_COOKIE` — optional (music).
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
+
+### Mines
+`/mines bet:<n> [size] [mines]` is an interactive game: click tiles on a button grid, every safe 💎 raises the multiplier, a 💣 ends the game and **Cash Out** takes the win.
+- **Default is the classic 3×3** (2 mines). `size:hard` gives 4×4 (4 mines), `size:extreme` gives 5×4 (6 mines); `mines:` sets your own number of mines (more mines = more risk and payout).
+- Live display of what you would get now and for the next tile; a rare golden tile 🌟 (10% of games) multiplies your payout by 1.5; payouts are capped at 50x; 6% house edge on every step.
+- Only the player can click; idle games cash out automatically after 90 s (bet refunded if nothing was revealed). Games are kept in Postgres (`mines_games`), so they survive restarts. Bet limits use the usual `mines_max_bet` / `min_bet` settings.
 
 ### Ticket system
 Works with **no setup at all** once a staff member runs `/ticket setup` (every option is optional), and everything can be customized per server. System messages (panel, welcome message, buttons, DMs) are in the server's language.
