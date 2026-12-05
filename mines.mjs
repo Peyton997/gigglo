@@ -227,17 +227,20 @@ export async function install(G, { store: injected, rng = Math.random, sweepEver
     slashOnly: true,
     usage: '<bet>',
     async execute(i) {
+      // Acknowledge at once: the database lookups below can take longer than Discord's 3 second limit (cold Neon, latency).
+      await i.deferReply();
+      const fail = async (content) => { await i.deleteReply().catch(() => {}); await i.followUp(ephemeral(content)); };
       const gid = i.guildId, uid = i.user.id;
       const lang = await getLang(gid);
       const key = i.options.getString('size') || 'classic';
       const size = SIZES[key] || SIZES.classic;
       const mines = i.options.getInteger('mines') ?? size.mines;
       if (mines < minMines(size) || mines > maxMines(size)) {
-        return i.reply(ephemeral(t(lang, 'mines_range', { size: sizeName(lang, key), min: minMines(size), max: maxMines(size) })));
+        return fail(t(lang, 'mines_range', { size: sizeName(lang, key), min: minMines(size), max: maxMines(size) }));
       }
-      if (await store.active(gid, uid)) return i.reply(ephemeral(t(lang, 'already')));
+      if (await store.active(gid, uid)) return fail(t(lang, 'already'));
       const bet = await G.bet(i, 'mines');
-      if (!bet.ok) return i.reply({ content: `❌ ${bet.error}`, flags: MessageFlags.Ephemeral });
+      if (!bet.ok) return fail(`❌ ${bet.error}`);
 
       const { mineSet, gold } = newBoard({ rows: size.rows, cols: size.cols, mines }, rng);
       const game = {
@@ -245,8 +248,10 @@ export async function install(G, { store: injected, rng = Math.random, sweepEver
         rows: size.rows, cols: size.cols, mines, mineSet, gold, revealed: [], size_key: key,
       };
       try { await store.insert(game); } catch (e) { await G.pay(gid, uid, bet.bet); throw e; }
-      await i.reply(await render(G, game, lang));
-      try { const m = await i.fetchReply(); await store.setMessage(game.id, m.channelId ?? i.channelId, m.id); } catch { /* idle sweep needs the message; ignore */ }
+      let payload;
+      try { payload = await render(G, game, lang); } catch (e) { await store.take(game.id); await G.pay(gid, uid, bet.bet); throw e; }
+      const m = await i.editReply(payload);
+      try { await store.setMessage(game.id, m?.channelId ?? i.channelId, m?.id ?? (await i.fetchReply()).id); } catch { /* idle sweep needs the message; ignore */ }
     },
   });
 
@@ -265,41 +270,42 @@ export async function install(G, { store: injected, rng = Math.random, sweepEver
     try {
       if (!i.isButton?.() || !i.customId.startsWith('mines:')) return;
       const [, id, act] = i.customId.split(':');
+      await i.deferUpdate(); // acknowledge at once (database work below may take a moment); everything else edits the message
       const g = await store.get(id);
       const lang = await getLang(i.guildId);
-      if (!g) return void await i.reply(ephemeral(t(lang, 'ended')));
-      if (g.user_id !== i.user.id) return void await i.reply(ephemeral(t(lang, 'notyours')));
-      if (busy.has(id)) return void await i.deferUpdate().catch(() => {});
+      if (!g) return void await i.followUp(ephemeral(t(lang, 'ended')));
+      if (g.user_id !== i.user.id) return void await i.followUp(ephemeral(t(lang, 'notyours')));
+      if (busy.has(id)) return;
       busy.add(id);
       try {
         if (act === 'cash') {
-          if (!g.revealed.length) return void await i.deferUpdate().catch(() => {});
+          if (!g.revealed.length) return;
           const done = await settle(id, 'win');
-          if (!done) return void await i.reply(ephemeral(t(lang, 'ended')));
-          return void await i.update(await render(G, done.g, lang, 'win'));
+          if (!done) return void await i.followUp(ephemeral(t(lang, 'ended')));
+          return void await i.editReply(await render(G, done.g, lang, 'win'));
         }
         const idx = Number(act);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= g.rows * g.cols || g.revealed.includes(idx)) return void await i.deferUpdate().catch(() => {});
+        if (!Number.isInteger(idx) || idx < 0 || idx >= g.rows * g.cols || g.revealed.includes(idx)) return;
         if (g.mineSet.includes(idx)) {
           const done = await settle(id, 'lose');
-          if (!done) return void await i.reply(ephemeral(t(lang, 'ended')));
-          await i.update(await render(G, done.g, lang, 'boom', { hit: idx }));
+          if (!done) return void await i.followUp(ephemeral(t(lang, 'ended')));
+          await i.editReply(await render(G, done.g, lang, 'boom', { hit: idx }));
           await sleep(animationMs);
           return void await i.editReply(await render(G, done.g, lang, 'lose', { hit: idx }));
         }
         g.revealed.push(idx);
-        if (!(await store.setRevealed(id, g.revealed))) return void await i.reply(ephemeral(t(lang, 'ended')));
+        if (!(await store.setRevealed(id, g.revealed))) return void await i.followUp(ephemeral(t(lang, 'ended')));
         const note = idx === g.gold ? t(lang, 'gold', { bonus: GOLD_BONUS }) : '';
         if (isCleared(g) || atCap(g)) {
           const done = await settle(id, isCleared(g) ? 'cleared' : 'cap');
-          if (!done) return void await i.reply(ephemeral(t(lang, 'ended')));
-          return void await i.update(await render(G, done.g, lang, isCleared(g) ? 'cleared' : 'cap', { note }));
+          if (!done) return void await i.followUp(ephemeral(t(lang, 'ended')));
+          return void await i.editReply(await render(G, done.g, lang, isCleared(g) ? 'cleared' : 'cap', { note }));
         }
-        return void await i.update(await render(G, g, lang, 'play', { note }));
+        return void await i.editReply(await render(G, g, lang, 'play', { note }));
       } finally { busy.delete(id); }
     } catch (e) {
       console.error('[mines]', e);
-      try { if (!i.replied && !i.deferred) await i.reply(ephemeral('Something went wrong. Please try again.')); } catch { /* ignore */ }
+      try { if (!i.replied && !i.deferred) await i.followUp(ephemeral('Something went wrong. Please try again.')); } catch { /* ignore */ }
     }
   });
 

@@ -33,15 +33,19 @@ const slash = (opts = {}, uid = 'u1') => {
   return {
     guildId: 'g1', channelId: 'c1', user: { id: uid },
     options: { getInteger: (n) => opts[n] ?? null, getString: (n) => opts[n] ?? null },
-    reply: async (p) => { calls.replies.push(p); }, fetchReply: async () => ({ id: 'm1', channelId: 'c1' }), calls,
+    deferReply: async () => { calls.deferred = true; },
+    editReply: async (p) => { calls.replies.push(p); return { id: 'm1', channelId: 'c1' }; },
+    deleteReply: async () => { calls.deleted = true; },
+    followUp: async (p) => { calls.replies.push(p); },
+    fetchReply: async () => ({ id: 'm1', channelId: 'c1' }), calls,
   };
 };
 const click = (customId, uid = 'u1') => {
   const calls = { updates: [], replies: [], editReplies: [] };
   return {
     customId, user: { id: uid }, guildId: 'g1', isButton: () => true, replied: false, deferred: false,
-    update: async (p) => { calls.updates.push(p); }, reply: async (p) => { calls.replies.push(p); },
-    editReply: async (p) => { calls.editReplies.push(p); }, deferUpdate: async () => {}, calls,
+    update: async (p) => { calls.updates.push(p); }, reply: async (p) => { calls.replies.push(p); }, followUp: async (p) => { calls.replies.push(p); },
+    editReply: async (p) => { calls.updates.push(p); }, deferUpdate: async () => { calls.deferred = true; }, calls,
   };
 };
 const startGame = async (s, opts = { bet: 100 }) => {
@@ -123,6 +127,7 @@ describe('game flow', () => {
     const s = setup(); s.store = memoryStore(); await install(s.G, { store: s.store, sweepEvery: 1e9, animationMs: 0 });
     const { i, id, rows } = await startGame(s);
     expect(s.wallet.balance).toBe(900);
+    expect(i.calls.deferred).toBe(true); // acknowledged before any database work
     expect(rows.length).toBe(4); // 3 tile rows + cash-out row
     expect(rows[0].components.length).toBe(3);
     const g = await game(s, id);
@@ -154,9 +159,8 @@ describe('game flow', () => {
     const g = await game(s, id);
     const c = click(`mines:${id}:${g.mineSet[0]}`); await s.handlers.interactionCreate(c);
     expect(s.wallet.balance).toBe(900);
-    expect(c.calls.updates.length).toBe(1);
-    expect(c.calls.editReplies.length).toBe(1);
-    const final = c.calls.editReplies[0].components.flatMap((r) => r.components);
+    expect(c.calls.updates.length).toBe(2); // boom frame, then full reveal
+    const final = c.calls.updates[1].components.flatMap((r) => r.components);
     expect(final.filter((b) => b.data.emoji?.name === '💣' || b.data.emoji?.name === '💥').length).toBe(2);
     expect(await game(s, id)).toBeFalsy();
   });
