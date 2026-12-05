@@ -11,6 +11,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | --- | --- |
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
+| `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
 | `music.mjs` | Music module. |

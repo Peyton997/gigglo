@@ -35,6 +35,8 @@ const dir = import.meta.dir;
 if (Bun.env.KALKAN !== '0') {
   (globalThis as any).__loadKalkan = async () => { const m = await import(dir + '/kalkan-adapter.mjs'); await m.load(); };
 }
+// Public legal pages (/terms, /privacy) served by the bot's web server.
+try { (globalThis as any).__web = (await import(dir + '/legal.mjs')).web; } catch (e) { console.error('Legal pages failed to load:', e); }
 try {
   await import(dir + '/bot.tsx');
 } catch (e) {
