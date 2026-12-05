@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // /ayar: tüm ayarlar Discord içinden. Her değişiklik yalnızca canAdmin tarafından yapılır ve uyarı kanalına yazılır.
 const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ChannelType, InteractionContextType } = require('discord.js');
 const { respond, truncate, fmtDuration, parseDuration, criticalList } = require('../util');
@@ -8,65 +9,65 @@ const { DEFAULTS } = require('../defaults');
 // t: int | float | bool | enum. Güvenlik açısından hassas olan recovery.* bilerek burada YOK.
 const S = (label, t, o = {}) => ({ label, t, ...o });
 const SCHEMA = {
-  'antinuke.windowSec': S('Anti-nuke ölçüm penceresi (sn)', 'int', { min: 5, max: 120 }),
-  'antinuke.ownerPanic': S('Sahip hesabı şüpheliyse sunucuyu kilitle', 'bool'),
-  'antinuke.autoRestore': S('Silinenleri otomatik geri yükle', 'bool'),
-  'antinuke.thresholds.channelDelete': S('Eşik: kanal silme', 'int', { min: 1, max: 20 }),
-  'antinuke.thresholds.roleDelete': S('Eşik: rol silme', 'int', { min: 1, max: 20 }),
-  'antinuke.thresholds.channelCreate': S('Eşik: kanal açma', 'int', { min: 2, max: 40 }),
-  'antinuke.thresholds.roleCreate': S('Eşik: rol açma', 'int', { min: 2, max: 40 }),
-  'antinuke.thresholds.ban': S('Eşik: yasaklama', 'int', { min: 1, max: 30 }),
-  'antinuke.thresholds.kick': S('Eşik: atma', 'int', { min: 1, max: 30 }),
-  'antinuke.thresholds.webhookCreate': S('Eşik: webhook açma', 'int', { min: 1, max: 20 }),
-  'antinuke.thresholds.prune': S('Eşik: üye budama', 'int', { min: 1, max: 5 }),
-  'antinuke.thresholds.emojiDelete': S('Eşik: emoji silme', 'int', { min: 2, max: 50 }),
-  'roleGuard.mode': S('Rol koruması', 'enum', { values: ['revert', 'off'] }),
-  'roleGuard.timeLockHours': S('Kritik rol zaman kilidi (saat, 0=kapalı)', 'int', { min: 0, max: 72 }),
-  'raid.minAccountAgeDays': S('Çok yeni hesap sınırı (gün)', 'int', { min: 0, max: 30 }),
-  'raid.newAccountAction': S('Çok yeni hesaba işlem', 'enum', { values: ['off', 'flag', 'timeout', 'kick'] }),
-  'raid.joinThreshold': S('Baskın: katılım sayısı', 'int', { min: 3, max: 60 }),
-  'raid.joinWindowSec': S('Baskın: ölçüm penceresi (sn)', 'int', { min: 5, max: 120 }),
-  'raid.raidMinutes': S('Baskın modu süresi (dk)', 'int', { min: 1, max: 240 }),
-  'raid.raidTimeoutMinutes': S('Baskında tutulan üyenin susturma süresi (dk)', 'int', { min: 1, max: 1440 }),
-  'raid.impersonation': S('Yetkili taklidi (isim benzerliği)', 'enum', { values: ['off', 'alert', 'timeout', 'kick'] }),
-  'raid.inviteFarmCount': S('Davet çiftliği: aynı davetle yeni hesap sayısı', 'int', { min: 2, max: 50 }),
-  'risk.alertAt': S('Risk uyarı eşiği', 'int', { min: 10, max: 95 }),
-  'risk.containAt': S('Risk otomatik müdahale eşiği', 'int', { min: 20, max: 100 }),
-  'watch.autoReports': S('Otomatik izleme: gereken farklı ihbarcı sayısı', 'int', { min: 2, max: 10 }),
-  'watch.defaultDays': S('İzleme varsayılan süresi (gün)', 'int', { min: 1, max: 30 }),
-  'watch.maxDays': S('İzleme en uzun süre (gün)', 'int', { min: 1, max: 90 }),
-  'blocklist.action': S('Kara listedeki katılımcıya işlem', 'enum', { values: ['alert', 'timeout', 'kick', 'ban'] }),
-  'backup.intervalHours': S('Otomatik yedek aralığı (saat)', 'int', { min: 1, max: 48 }),
-  'backup.keep': S('Saklanan yedek sayısı', 'int', { min: 2, max: 30 }),
-  'files.trustedFree': S('Güvenilir kişiler her dosyayı atabilsin', 'bool'),
-  'files.hashBlocked': S('Engellenen dosyayı hash\'le ve VirusTotal\'e sor', 'bool'),
-  'files.newMemberArchiveHours': S('Yeni üyenin arşiv göndermesi yasak (saat)', 'int', { min: 0, max: 720 }),
-  'automod.profanity.enabled': S('Küfür filtresi', 'bool'),
-  'automod.links.enabled': S('Link filtresi', 'bool'),
-  'automod.links.blockInvites': S('Başka sunucu davetlerini engelle', 'bool'),
-  'automod.links.newMemberHours': S('Yeni üye link yasağı (saat, 0=kapalı)', 'int', { min: 0, max: 168 }),
-  'automod.ads.enabled': S('Reklam filtresi', 'bool'),
-  'automod.spam.enabled': S('Spam/flood filtresi', 'bool'),
-  'automod.spam.floodCount': S('Flood: mesaj sayısı', 'int', { min: 3, max: 20 }),
-  'automod.spam.floodSeconds': S('Flood: süre (sn)', 'int', { min: 2, max: 30 }),
-  'automod.spam.dupCount': S('Tekrar: aynı mesaj sayısı', 'int', { min: 2, max: 10 }),
-  'automod.spam.dupSeconds': S('Tekrar: süre (sn)', 'int', { min: 10, max: 120 }),
-  'automod.spam.mentionsPerMessage': S('Tek mesajda etiket sınırı', 'int', { min: 3, max: 30 }),
-  'automod.spam.mentionsWindowCount': S('Etiket seli: toplam etiket', 'int', { min: 3, max: 60 }),
-  'automod.spam.mentionsWindowSeconds': S('Etiket seli: süre (sn)', 'int', { min: 5, max: 60 }),
-  'automod.spam.capsMinLetters': S('BÜYÜK HARF: en az harf sayısı', 'int', { min: 8, max: 100 }),
-  'automod.spam.capsRatio': S('BÜYÜK HARF oranı (0.5-1)', 'float', { min: 0.5, max: 1 }),
-  'automod.spam.emojiMax': S('Mesajda en çok emoji', 'int', { min: 5, max: 60 }),
-  'automod.spam.linesMax': S('Mesajda en çok satır', 'int', { min: 5, max: 60 }),
-  'automod.spam.crossChannelCount': S('Çok kanala aynı mesaj: kanal sayısı', 'int', { min: 2, max: 10 }),
-  'automod.spam.crossChannelSeconds': S('Çok kanala aynı mesaj: süre (sn)', 'int', { min: 15, max: 300 }),
-  'automod.punish.decayMinutes': S('Ceza adımı unutma süresi (dk)', 'int', { min: 1, max: 120 }),
-  'automod.noticeSeconds': S('Uyarı mesajı kaç sn görünsün', 'int', { min: 0, max: 30 }),
-  'oauth.enabled': S('Hesap bağlama (kurtarma DM\'i) açık', 'bool'),
+  'antinuke.windowSec': S('Anti-nuke measurement window (s)', 'int', { min: 5, max: 120 }),
+  'antinuke.ownerPanic': S('Lock the server if the owner account looks suspicious', 'bool'),
+  'antinuke.autoRestore': S('Automatically restore deleted items', 'bool'),
+  'antinuke.thresholds.channelDelete': S('Threshold: channel deletions', 'int', { min: 1, max: 20 }),
+  'antinuke.thresholds.roleDelete': S('Threshold: role deletions', 'int', { min: 1, max: 20 }),
+  'antinuke.thresholds.channelCreate': S('Threshold: channel creations', 'int', { min: 2, max: 40 }),
+  'antinuke.thresholds.roleCreate': S('Threshold: role creations', 'int', { min: 2, max: 40 }),
+  'antinuke.thresholds.ban': S('Threshold: bans', 'int', { min: 1, max: 30 }),
+  'antinuke.thresholds.kick': S('Threshold: kicks', 'int', { min: 1, max: 30 }),
+  'antinuke.thresholds.webhookCreate': S('Threshold: webhook creations', 'int', { min: 1, max: 20 }),
+  'antinuke.thresholds.prune': S('Threshold: member prunes', 'int', { min: 1, max: 5 }),
+  'antinuke.thresholds.emojiDelete': S('Threshold: emoji deletions', 'int', { min: 2, max: 50 }),
+  'roleGuard.mode': S('Role guard', 'enum', { values: ['revert', 'off'] }),
+  'roleGuard.timeLockHours': S('Critical role timelock (hours, 0=off)', 'int', { min: 0, max: 72 }),
+  'raid.minAccountAgeDays': S('Very new account limit (days)', 'int', { min: 0, max: 30 }),
+  'raid.newAccountAction': S('Action for very new accounts', 'enum', { values: ['off', 'flag', 'timeout', 'kick'] }),
+  'raid.joinThreshold': S('Raid: number of joins', 'int', { min: 3, max: 60 }),
+  'raid.joinWindowSec': S('Raid: measurement window (s)', 'int', { min: 5, max: 120 }),
+  'raid.raidMinutes': S('Raid mode duration (min)', 'int', { min: 1, max: 240 }),
+  'raid.raidTimeoutMinutes': S('Timeout length for members held during a raid (min)', 'int', { min: 1, max: 1440 }),
+  'raid.impersonation': S('Staff impersonation (name similarity)', 'enum', { values: ['off', 'alert', 'timeout', 'kick'] }),
+  'raid.inviteFarmCount': S('Invite farming: new accounts via the same invite', 'int', { min: 2, max: 50 }),
+  'risk.alertAt': S('Risk alert threshold', 'int', { min: 10, max: 95 }),
+  'risk.containAt': S('Risk auto-containment threshold', 'int', { min: 20, max: 100 }),
+  'watch.autoReports': S('Auto-watch: number of distinct reporters needed', 'int', { min: 2, max: 10 }),
+  'watch.defaultDays': S('Default watch duration (days)', 'int', { min: 1, max: 30 }),
+  'watch.maxDays': S('Maximum watch duration (days)', 'int', { min: 1, max: 90 }),
+  'blocklist.action': S('Action for blocklisted joiners', 'enum', { values: ['alert', 'timeout', 'kick', 'ban'] }),
+  'backup.intervalHours': S('Automatic backup interval (hours)', 'int', { min: 1, max: 48 }),
+  'backup.keep': S('Backups kept', 'int', { min: 2, max: 30 }),
+  'files.trustedFree': S('Trusted people may post any file', 'bool'),
+  'files.hashBlocked': S('Hash blocked files and check VirusTotal', 'bool'),
+  'files.newMemberArchiveHours': S('New members cannot post archives (hours)', 'int', { min: 0, max: 720 }),
+  'automod.profanity.enabled': S('Profanity filter', 'bool'),
+  'automod.links.enabled': S('Link filter', 'bool'),
+  'automod.links.blockInvites': S('Block other servers\' invites', 'bool'),
+  'automod.links.newMemberHours': S('New member link ban (hours, 0=off)', 'int', { min: 0, max: 168 }),
+  'automod.ads.enabled': S('Advertising filter', 'bool'),
+  'automod.spam.enabled': S('Spam/flood filter', 'bool'),
+  'automod.spam.floodCount': S('Flood: message count', 'int', { min: 3, max: 20 }),
+  'automod.spam.floodSeconds': S('Flood: window (s)', 'int', { min: 2, max: 30 }),
+  'automod.spam.dupCount': S('Repeat: same message count', 'int', { min: 2, max: 10 }),
+  'automod.spam.dupSeconds': S('Repeat: window (s)', 'int', { min: 10, max: 120 }),
+  'automod.spam.mentionsPerMessage': S('Mentions allowed in one message', 'int', { min: 3, max: 30 }),
+  'automod.spam.mentionsWindowCount': S('Mention flood: total mentions', 'int', { min: 3, max: 60 }),
+  'automod.spam.mentionsWindowSeconds': S('Mention flood: window (s)', 'int', { min: 5, max: 60 }),
+  'automod.spam.capsMinLetters': S('ALL CAPS: minimum letter count', 'int', { min: 8, max: 100 }),
+  'automod.spam.capsRatio': S('ALL CAPS ratio (0.5-1)', 'float', { min: 0.5, max: 1 }),
+  'automod.spam.emojiMax': S('Maximum emojis per message', 'int', { min: 5, max: 60 }),
+  'automod.spam.linesMax': S('Maximum lines per message', 'int', { min: 5, max: 60 }),
+  'automod.spam.crossChannelCount': S('Same message in many channels: channel count', 'int', { min: 2, max: 10 }),
+  'automod.spam.crossChannelSeconds': S('Same message in many channels: window (s)', 'int', { min: 15, max: 300 }),
+  'automod.punish.decayMinutes': S('Punishment step decay time (min)', 'int', { min: 1, max: 120 }),
+  'automod.noticeSeconds': S('How many seconds the warning message stays', 'int', { min: 0, max: 30 }),
+  'oauth.enabled': S('Account linking (recovery DM) enabled', 'bool'),
 };
 
-const BOOL_TRUE = ['evet', 'acik', 'açık', 'ac', 'aç', 'true', 'on', '1', 'e'];
-const BOOL_FALSE = ['hayir', 'hayır', 'kapali', 'kapalı', 'kapat', 'false', 'off', '0', 'h'];
+const BOOL_TRUE = ['yes', 'y', 'on', 'enable', 'enabled', 'true', '1', 'evet', 'acik', 'açık', 'ac', 'aç', 'e']; // Turkish words still accepted // i18n-ok
+const BOOL_FALSE = ['no', 'n', 'off', 'disable', 'disabled', 'false', '0', 'hayir', 'hayır', 'kapali', 'kapalı', 'kapat', 'h']; // i18n-ok
 
 // Dönüş: { ok:true, value } | { ok:false, error }
 function parseValue(def, raw) {
@@ -74,16 +75,16 @@ function parseValue(def, raw) {
   if (def.t === 'bool') {
     if (BOOL_TRUE.includes(s)) return { ok: true, value: true };
     if (BOOL_FALSE.includes(s)) return { ok: true, value: false };
-    return { ok: false, error: 'Değer `evet` ya da `hayır` olmalı.' };
+    return { ok: false, error: tx('Value must be `yes` or `no`.') };
   }
   if (def.t === 'enum') {
     if (def.values.includes(s)) return { ok: true, value: s };
-    return { ok: false, error: `Değer şunlardan biri olmalı: ${def.values.join(', ')}.` };
+    return { ok: false, error: tx('Value must be one of: {join}.', { join: def.values.join(', ') }) };
   }
-  if (!/^-?\d+(\.\d+)?$/.test(s)) return { ok: false, error: 'Değer bir sayı olmalı.' };
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return { ok: false, error: tx('Value must be a number.') };
   const n = def.t === 'int' ? Math.round(Number(s)) : Number(s);
-  if (def.t === 'int' && !Number.isInteger(Number(s))) return { ok: false, error: 'Değer tam sayı olmalı.' };
-  if (n < def.min || n > def.max) return { ok: false, error: `Değer ${def.min} ile ${def.max} arasında olmalı.` };
+  if (def.t === 'int' && !Number.isInteger(Number(s))) return { ok: false, error: tx('Value must be a whole number.') };
+  if (n < def.min || n > def.max) return { ok: false, error: tx('Value must be between {min} and {max}.', { min: def.min, max: def.max }) };
   return { ok: true, value: n };
 }
 
@@ -97,10 +98,10 @@ function setPath(o, p, v) {
 
 // Çapraz doğrulama: birbirine bağlı ayarlar tutarsız kalmasın.
 function crossCheck(cfg, key, value) {
-  if (key === 'risk.containAt' && value <= cfg.risk.alertAt) return 'Müdahale eşiği, uyarı eşiğinden büyük olmalı.';
-  if (key === 'risk.alertAt' && value >= cfg.risk.containAt) return 'Uyarı eşiği, müdahale eşiğinden küçük olmalı.';
-  if (key === 'watch.defaultDays' && value > cfg.watch.maxDays) return 'Varsayılan süre, en uzun süreden büyük olamaz.';
-  if (key === 'watch.maxDays' && value < cfg.watch.defaultDays) return 'En uzun süre, varsayılan süreden küçük olamaz.';
+  if (key === 'risk.containAt' && value <= cfg.risk.alertAt) return tx('The containment threshold must be higher than the alert threshold.');
+  if (key === 'risk.alertAt' && value >= cfg.risk.containAt) return tx('The alert threshold must be lower than the containment threshold.');
+  if (key === 'watch.defaultDays' && value > cfg.watch.maxDays) return tx('The default duration cannot be longer than the maximum duration.');
+  if (key === 'watch.maxDays' && value < cfg.watch.defaultDays) return tx('The maximum duration cannot be shorter than the default duration.');
   return null;
 }
 
@@ -117,350 +118,350 @@ function normInviteCode(input) {
   return /^[A-Za-z0-9-]{2,32}$/.test(code) ? code : null;
 }
 function normWord(input) {
-  const s = String(input || '').trim().toLocaleLowerCase('tr');
-  return /^[a-zçğıöşü0-9*_-]{2,30}$/.test(s) ? s : null;
+  const s = String(input || '').trim().toLowerCase();
+  return /^[\p{L}\p{N}*_-]{2,30}$/u.test(s) ? s : null;
 }
-// "uyari, 5dk, 1sa" -> ['warn','timeout:300sn','timeout:3600sn']
+// "warn, 5m, 1h" (or Turkish "uyari, 5dk, 1sa") -> ['warn','timeout:300s','timeout:3600s']
 function parseSteps(input) {
   const parts = String(input || '').split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-  if (!parts.length || parts.length > 6) return { ok: false, error: '1 ile 6 adım gir (ör. `uyari, 5dk, 1sa, 6sa`).' };
+  if (!parts.length || parts.length > 6) return { ok: false, error: tx('Enter 1 to 6 steps (e.g. `warn, 5m, 1h, 6h`).') };
   const steps = [];
   for (const p of parts) {
-    if (['uyari', 'uyarı', 'warn'].includes(p)) { steps.push('warn'); continue; }
+    if (['warn', 'warning', 'uyari', 'uyarı'].includes(p)) { steps.push('warn'); continue; } // i18n-ok
     const ms = parseDuration(p);
-    if (!ms || ms < 5000 || ms > 28 * 864e5) return { ok: false, error: `Geçersiz adım: \`${truncate(p, 20)}\`. Süre 5 sn ile 28 gün arasında olmalı (ör. 5dk, 1sa, 2g).` };
-    steps.push(`timeout:${Math.round(ms / 1000)}sn`);
+    if (!ms || ms < 5000 || ms > 28 * 864e5) return { ok: false, error: tx('Invalid step: `{truncate}`. Duration must be between 5 s and 28 days (e.g. 5m, 1h, 2d).', { truncate: truncate(p, 20) }) };
+    steps.push(`timeout:${Math.round(ms / 1000)}s`);
   }
   return { ok: true, steps };
 }
-const stepLabel = (s) => (s === 'warn' ? 'uyarı' : `${fmtDuration(parseDuration(s.slice(8)))} susturma`);
+const stepLabel = (s) => (s === 'warn' ? tx('warning') : tx('{fmtDuration} timeout', { fmtDuration: fmtDuration(parseDuration(s.slice(8))) }));
 
 const MODULE_LABELS = {
-  antinuke: 'Anti-nuke', automod: 'Otomatik moderasyon', files: 'Dosya koruması', secrets: 'Token/sır koruması', honeypot: 'Bal küpü',
-  raid: 'Baskın/yeni hesap', roleGuard: 'Rol koruması', risk: 'Risk skoru', watchlist: 'Kullanıcı izleme', blocklist: 'Kara liste',
-  autoBackup: 'Otomatik yedek', weeklyReport: 'Haftalık rapor',
+  antinuke: 'Anti-nuke', automod: 'Automatic moderation', files: 'File protection', secrets: 'Token/secret protection', honeypot: 'Honeypot',
+  raid: 'Raid/new account', roleGuard: 'Role guard', risk: 'Risk score', watchlist: 'User watchlist', blocklist: 'Blocklist',
+  autoBackup: 'Automatic backup', weeklyReport: 'Weekly report',
 };
 
 const list = (arr, fmt = (x) => x, max = 12) => (arr.length ? truncate(arr.slice(0, max).map(fmt).join(', ') + (arr.length > max ? ` … +${arr.length - max}` : ''), 900) : '—');
 
 function init(ctx) {
-  const lock = '🔒 Bu ayarı yalnızca bot sahibi (OWNER_IDS) ya da sunucu sahibi değiştirebilir.';
+  const lock = () => tx('🔒 Only the bot owner (OWNER_IDS) or the server owner can change this setting.');
 
   async function commit(i, title, detail, level = 'warn') {
     ctx.save();
     ctx.events.append(i.guild.id, { type: 'SETTINGS', actor: i.user.id, name: truncate(`${title}: ${detail}`, 90) });
-    await ctx.alert({ guild: i.guild, level, title: `Ayar değişti: ${title}`, description: `<@${i.user.id}> → ${detail}` });
+    await ctx.alert({ guild: i.guild, level, title: tx('Setting changed: {title}', { title }), description: `<@${i.user.id}> → ${detail}` });
     return respond(i, `✅ **${title}** — ${detail}`);
   }
 
   const builder = new SlashCommandBuilder()
-    .setName('ayar').setDescription('Kalkan ayarlarını yönet')
+    .setName('config').setDescription('Manage Kalkan settings')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
-    .addSubcommand((s) => s.setName('goster').setDescription('Mevcut ayarların özeti'))
-    .addSubcommand((s) => s.setName('kanal').setDescription('Log / uyarı / karantina / izleme kanalını belirle')
-      .addStringOption((o) => o.setName('tur').setDescription('Hangi kanal?').setRequired(true).addChoices(
-        { name: 'Log kanalı', value: 'log' }, { name: 'Uyarı kanalı', value: 'alert' },
-        { name: 'Karantina (dosya) kanalı', value: 'quarantine' }, { name: 'İzleme kanalı', value: 'watch' }))
-      .addChannelOption((o) => o.setName('kanal').setDescription('Boş bırakırsan ayar temizlenir').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
-    .addSubcommand((s) => s.setName('guvenilir').setDescription('Güvenilir kişi ekle/çıkar (anti-nuke muafiyeti)')
-      .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
-      .addUserOption((o) => o.setName('kullanici').setDescription('Kullanıcı').setRequired(true)))
-    .addSubcommand((s) => s.setName('muaf-rol').setDescription('Otomatik moderasyondan muaf rol ekle/çıkar')
-      .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
-      .addRoleOption((o) => o.setName('rol').setDescription('Rol').setRequired(true)))
-    .addSubcommand((s) => s.setName('dosya-izin').setDescription('Dosya koruması: hangi uzantı, rol ve kanallarda engelli dosyalar serbest?')
-      .addStringOption((o) => o.setName('tur').setDescription('Liste').setRequired(true).addChoices(
-        { name: 'Serbest uzantı (herkes için, ör. jar)', value: 'uzanti' }, { name: 'İzinli rol (ör. Developer)', value: 'rol' }, { name: 'İzinli kanal (ör. #plugin-paylasim)', value: 'kanal' }))
-      .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
-      .addStringOption((o) => o.setName('uzanti').setDescription('Uzantı (tür=uzantı için): jar, sh, ps1 …').setMaxLength(10))
-      .addRoleOption((o) => o.setName('rol').setDescription('Rol (tür=rol için)'))
-      .addChannelOption((o) => o.setName('kanal').setDescription('Kanal (tür=kanal için)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.PublicThread, ChannelType.GuildForum)))
-    .addSubcommand((s) => s.setName('modul').setDescription('Bir koruma modülünü aç/kapat')
-      .addStringOption((o) => o.setName('ad').setDescription('Modül').setRequired(true).addChoices(...Object.entries(MODULE_LABELS).map(([value, name]) => ({ name, value }))))
-      .addBooleanOption((o) => o.setName('durum').setDescription('Açık mı?').setRequired(true)))
-    .addSubcommand((s) => s.setName('link-izin').setDescription('Link izin listesi: alan adı / davet kodu / dolandırıcı alan')
-      .addStringOption((o) => o.setName('tur').setDescription('Liste').setRequired(true).addChoices(
-        { name: 'İzinli alan adı', value: 'alan' }, { name: 'İzinli davet kodu', value: 'davet' }, { name: 'Dolandırıcı alan adı (engelle)', value: 'dolandirici' }))
-      .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
-      .addStringOption((o) => o.setName('deger').setDescription('Alan adı (ör. youtube.com) ya da davet kodu').setRequired(true).setMaxLength(100)))
-    .addSubcommand((s) => s.setName('kufur-seviye').setDescription('Küfür filtresi seviyesi')
-      .addStringOption((o) => o.setName('seviye').setDescription('Seviye').setRequired(true).addChoices(
-        { name: 'Kapalı', value: 'kapali' }, { name: 'Hafif (yalnızca ağır küfür)', value: 'hafif' }, { name: 'Orta (önerilen)', value: 'orta' }, { name: 'Sert (hakaret dahil)', value: 'sert' })))
-    .addSubcommand((s) => s.setName('kufur-kelime').setDescription('Küfür filtresine özel kelime ekle/çıkar')
-      .addStringOption((o) => o.setName('liste').setDescription('Liste').setRequired(true).addChoices({ name: 'Yasaklı kelime', value: 'engelle' }, { name: 'İzinli kelime (yanlış alarm)', value: 'izin' }))
-      .addStringOption((o) => o.setName('islem').setDescription('Ne yapılsın?').setRequired(true).addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
-      .addStringOption((o) => o.setName('kelime').setDescription('Kelime (sonuna * koyarsan ön ek olarak çalışır)').setRequired(true).setMaxLength(30)))
-    .addSubcommand((s) => s.setName('gece-modu').setDescription('Gece modu: gece saatlerinde kritik işlemler daha sıkı')
-      .addBooleanOption((o) => o.setName('durum').setDescription('Açık mı?'))
-      .addStringOption((o) => o.setName('baslangic').setDescription('Başlangıç saati (SS:DD)').setMaxLength(5))
-      .addStringOption((o) => o.setName('bitis').setDescription('Bitiş saati (SS:DD)').setMaxLength(5))
-      .addStringOption((o) => o.setName('saat-dilimi').setDescription('Saat dilimi (ör. Europe/Istanbul, Asia/Baku)').setMaxLength(40)))
-    .addSubcommand((s) => s.setName('dogrulama-rol').setDescription('Doğrulananlara verilecek rol (isteğe bağlı)')
-      .addRoleOption((o) => o.setName('rol').setDescription('Rol (boş bırakırsan kaldırılır)')))
-    .addSubcommand((s) => s.setName('jit').setDescription('Süreli yetki (/yetki) ayarları')
-      .addRoleOption((o) => o.setName('rol').setDescription('Geçici olarak verilecek yetkili rol'))
-      .addUserOption((o) => o.setName('onaylayici').setDescription('Onaylayıcı ekle/çıkar'))
-      .addRoleOption((o) => o.setName('uygun-rol').setDescription('Süreli yetki isteyebilecek rol ekle/çıkar'))
-      .addStringOption((o) => o.setName('islem').setDescription('Onaylayıcı/uygun rol için işlem').addChoices({ name: 'Ekle', value: 'ekle' }, { name: 'Çıkar', value: 'cikar' }))
-      .addIntegerOption((o) => o.setName('maks-saat').setDescription('En uzun süre (saat)').setMinValue(1).setMaxValue(24)))
-    .addSubcommand((s) => s.setName('sinav-rol').setDescription('Güvenlik sınavını geçenlere verilecek rol')
-      .addRoleOption((o) => o.setName('rol').setDescription('Rol (boş bırakırsan kaldırılır)')))
-    .addSubcommand((s) => s.setName('ceza').setDescription('Otomatik moderasyon ceza basamakları')
-      .addStringOption((o) => o.setName('adimlar').setDescription('Ör: uyari, 5dk, 1sa, 6sa (en fazla 6 adım)').setRequired(true).setMaxLength(100)))
-    .addSubcommand((s) => s.setName('deger').setDescription('Diğer tüm sayısal/açık-kapalı ayarlar (eşikler, süreler…)')
-      .addStringOption((o) => o.setName('anahtar').setDescription('Ayar').setRequired(true).setAutocomplete(true).setMaxLength(60))
-      .addStringOption((o) => o.setName('deger').setDescription('Yeni değer').setRequired(true).setAutocomplete(true).setMaxLength(20)));
+    .addSubcommand((s) => s.setName('show').setDescription('Summary of the current settings'))
+    .addSubcommand((s) => s.setName('channel').setDescription('Set the log / alert / quarantine / watch channel')
+      .addStringOption((o) => o.setName('type').setDescription('Which channel?').setRequired(true).addChoices(
+        { name: 'Log channel', value: 'log' }, { name: 'Alert channel', value: 'alert' },
+        { name: 'Quarantine (file) channel', value: 'quarantine' }, { name: 'Watch channel', value: 'watch' }))
+      .addChannelOption((o) => o.setName('channel').setDescription('Leave empty to clear the setting').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
+    .addSubcommand((s) => s.setName('trusted').setDescription('Add/remove a trusted person (anti-nuke exemption)')
+      .addStringOption((o) => o.setName('action').setDescription('What to do?').setRequired(true).addChoices({ name: 'Add', value: 'add' }, { name: 'Remove', value: 'remove' }))
+      .addUserOption((o) => o.setName('user').setDescription('User').setRequired(true)))
+    .addSubcommand((s) => s.setName('exempt-role').setDescription('Add/remove a role exempt from automatic moderation')
+      .addStringOption((o) => o.setName('action').setDescription('What to do?').setRequired(true).addChoices({ name: 'Add', value: 'add' }, { name: 'Remove', value: 'remove' }))
+      .addRoleOption((o) => o.setName('role').setDescription('Role').setRequired(true)))
+    .addSubcommand((s) => s.setName('file-allow').setDescription('File protection: which extensions, roles and channels may post blocked files?')
+      .addStringOption((o) => o.setName('type').setDescription('List').setRequired(true).addChoices(
+        { name: 'Free extension (for everyone, e.g. jar)', value: 'extension' }, { name: 'Allowed role (e.g. Developer)', value: 'role' }, { name: 'Allowed channel (e.g. #plugin-sharing)', value: 'channel' }))
+      .addStringOption((o) => o.setName('action').setDescription('What to do?').setRequired(true).addChoices({ name: 'Add', value: 'add' }, { name: 'Remove', value: 'remove' }))
+      .addStringOption((o) => o.setName('extension').setDescription('Extension (for type=extension): jar, sh, ps1 …').setMaxLength(10))
+      .addRoleOption((o) => o.setName('role').setDescription('Role (for type=role)'))
+      .addChannelOption((o) => o.setName('channel').setDescription('Channel (for type=channel)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.PublicThread, ChannelType.GuildForum)))
+    .addSubcommand((s) => s.setName('module').setDescription('Turn a protection module on/off')
+      .addStringOption((o) => o.setName('name').setDescription('Module').setRequired(true).addChoices(...Object.entries(MODULE_LABELS).map(([value, name]) => ({ name, value }))))
+      .addBooleanOption((o) => o.setName('enabled').setDescription('Enabled?').setRequired(true)))
+    .addSubcommand((s) => s.setName('link-allow').setDescription('Link allow lists: domain / invite code / scam domain')
+      .addStringOption((o) => o.setName('type').setDescription('List').setRequired(true).addChoices(
+        { name: 'Allowed domain', value: 'domain' }, { name: 'Allowed invite code', value: 'invite' }, { name: 'Scam domain (block)', value: 'scam' }))
+      .addStringOption((o) => o.setName('action').setDescription('What to do?').setRequired(true).addChoices({ name: 'Add', value: 'add' }, { name: 'Remove', value: 'remove' }))
+      .addStringOption((o) => o.setName('value').setDescription('Domain (e.g. youtube.com) or invite code').setRequired(true).setMaxLength(100)))
+    .addSubcommand((s) => s.setName('profanity-level').setDescription('Profanity filter level')
+      .addStringOption((o) => o.setName('level').setDescription('Level').setRequired(true).addChoices(
+        { name: 'Off', value: 'off' }, { name: 'Light (severe profanity only)', value: 'light' }, { name: 'Medium (recommended)', value: 'medium' }, { name: 'Strict (includes insults)', value: 'strict' })))
+    .addSubcommand((s) => s.setName('profanity-word').setDescription('Add/remove a custom word for the profanity filter')
+      .addStringOption((o) => o.setName('list').setDescription('List').setRequired(true).addChoices({ name: 'Blocked word', value: 'block' }, { name: 'Allowed word (false alarm)', value: 'allow' }))
+      .addStringOption((o) => o.setName('action').setDescription('What to do?').setRequired(true).addChoices({ name: 'Add', value: 'add' }, { name: 'Remove', value: 'remove' }))
+      .addStringOption((o) => o.setName('word').setDescription('Word (add * at the end to match as a prefix)').setRequired(true).setMaxLength(30)))
+    .addSubcommand((s) => s.setName('night-mode').setDescription('Night mode: critical actions are stricter at night')
+      .addBooleanOption((o) => o.setName('enabled').setDescription('Enabled?'))
+      .addStringOption((o) => o.setName('start').setDescription('Start time (HH:MM)').setMaxLength(5))
+      .addStringOption((o) => o.setName('end').setDescription('End time (HH:MM)').setMaxLength(5))
+      .addStringOption((o) => o.setName('timezone').setDescription('Time zone (e.g. Europe/Istanbul, Asia/Baku)').setMaxLength(40)))
+    .addSubcommand((s) => s.setName('verification-role').setDescription('Role given to verified members (optional)')
+      .addRoleOption((o) => o.setName('role').setDescription('Role (leave empty to remove)')))
+    .addSubcommand((s) => s.setName('jit').setDescription('Temporary elevation (/elevate) settings')
+      .addRoleOption((o) => o.setName('role').setDescription('Staff role to give temporarily'))
+      .addUserOption((o) => o.setName('approver').setDescription('Add/remove an approver'))
+      .addRoleOption((o) => o.setName('eligible-role').setDescription('Add/remove a role allowed to request temporary elevation'))
+      .addStringOption((o) => o.setName('action').setDescription('Action for the approver / eligible role').addChoices({ name: 'Add', value: 'add' }, { name: 'Remove', value: 'remove' }))
+      .addIntegerOption((o) => o.setName('max-hours').setDescription('Maximum duration (hours)').setMinValue(1).setMaxValue(24)))
+    .addSubcommand((s) => s.setName('quiz-role').setDescription('Role given to those who pass the security quiz')
+      .addRoleOption((o) => o.setName('role').setDescription('Role (leave empty to remove)')))
+    .addSubcommand((s) => s.setName('punishment').setDescription('Automatic moderation punishment steps')
+      .addStringOption((o) => o.setName('steps').setDescription('E.g. warn, 5m, 1h, 6h (max 6 steps)').setRequired(true).setMaxLength(100)))
+    .addSubcommand((s) => s.setName('value').setDescription('All other numeric/on-off settings (thresholds, durations…)')
+      .addStringOption((o) => o.setName('key').setDescription('Setting').setRequired(true).setAutocomplete(true).setMaxLength(60))
+      .addStringOption((o) => o.setName('value').setDescription('New value').setRequired(true).setAutocomplete(true).setMaxLength(20)));
 
   ctx.router.add(builder, async (i) => {
     const guild = i.guild;
     const cfg = ctx.gcfg(guild.id);
     const sub = i.options.getSubcommand();
 
-    if (sub === 'goster') {
-      if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild) && !ctx.isTrusted(guild, i.user.id)) return respond(i, '🔒 Yetkili değilsin.');
+    if (sub === 'show') {
+      if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild) && !ctx.isTrusted(guild, i.user.id)) return respond(i, tx('🔒 You are not authorized.'));
       const ch = (k) => (cfg.channels[k] ? `<#${cfg.channels[k]}>` : '—');
-      const embed = new EmbedBuilder().setColor(0x3498db).setTitle(`⚙️ ${ctx.env.botName} ayarları`).setTimestamp()
+      const embed = new EmbedBuilder().setColor(0x3498db).setTitle(tx('⚙️ {botName} settings', { botName: ctx.env.botName })).setTimestamp()
         .addFields(
-          { name: 'Kanallar', value: `Log: ${ch('log')}\nUyarı: ${ch('alert')}\nKarantina: ${ch('quarantine')}\nİzleme: ${ch('watch')}\nBal küpü: ${list(cfg.channels.honeypot, (id) => `<#${id}>`)}` },
-          { name: 'Modüller', value: Object.entries(MODULE_LABELS).map(([k, t]) => `${cfg.modules[k] ? '🟢' : '🔴'} ${t}`).join('\n') },
-          { name: 'Moderasyon', value: `Küfür: ${cfg.automod.profanity.enabled ? cfg.automod.profanity.level : 'kapalı'} (+${cfg.automod.profanity.custom.length} özel, ${cfg.automod.profanity.allow.length} izin)\nLink: ${cfg.automod.links.enabled ? 'açık' : 'kapalı'} • izinli alan: ${list(cfg.automod.links.allowDomains)}\nİzinli davet: ${list(cfg.automod.links.allowInviteCodes)}\nCeza: ${cfg.automod.punish.steps.map(stepLabel).join(' → ')}` },
-          { name: 'Dosya izinleri', value: `Güvenilir kişiler serbest: ${cfg.files.trustedFree !== false ? 'evet' : 'hayır'}\nSerbest uzantı: ${list(cfg.files.allowExt || [], (x) => `.${x}`)}\nİzinli rol: ${list(cfg.files.allowRoles || [], (id) => `<@&${id}>`)}\nİzinli kanal: ${list(cfg.files.allowChannels || [], (id) => `<#${id}>`)}` },
-          { name: 'Anti-nuke', value: `Pencere ${cfg.antinuke.windowSec} sn • Kanal sil ${cfg.antinuke.thresholds.channelDelete} • Rol sil ${cfg.antinuke.thresholds.roleDelete} • Ban ${cfg.antinuke.thresholds.ban} • Kick ${cfg.antinuke.thresholds.kick}\nSahip panik: ${cfg.antinuke.ownerPanic ? 'açık' : 'kapalı'} • Oto geri yükle: ${cfg.antinuke.autoRestore ? 'açık' : 'kapalı'}` },
-          { name: 'Baskın / hesap', value: `Yeni hesap: <${cfg.raid.minAccountAgeDays} gün → ${cfg.raid.newAccountAction}\nBaskın: ${cfg.raid.joinThreshold} kişi / ${cfg.raid.joinWindowSec} sn\nDoğrulama: ${cfg.raid.unverifiedRoleId ? 'kurulu' : 'kapalı'}` },
-          { name: 'Diğer', value: `Gece modu: ${cfg.night.enabled ? `${cfg.night.start}–${cfg.night.end} (${cfg.night.tz})` : 'kapalı'}\nRisk: uyarı ${cfg.risk.alertAt} / müdahale ${cfg.risk.containAt}\nYedek: her ${cfg.backup.intervalHours} sa, ${cfg.backup.keep} adet\nGüvenilir: ${list(cfg.trusted, (id) => `<@${id}>`)}\nMuaf roller: ${list(cfg.exemptRoles, (id) => `<@&${id}>`)}\nSüreli yetki rolü: ${cfg.jit.roleId ? `<@&${cfg.jit.roleId}>` : '—'} • Sınav rolü: ${cfg.quiz.roleId ? `<@&${cfg.quiz.roleId}>` : '—'}` },
+          { name: tx('Channels'), value: tx('Log: {ch}\nAlert: {ch2}\nQuarantine: {ch3}\nWatch: {ch4}\nHoneypot: {list}', { ch: ch('log'), ch2: ch('alert'), ch3: ch('quarantine'), ch4: ch('watch'), list: list(cfg.channels.honeypot, (id) => `<#${id}>`) }) },
+          { name: tx('Modules'), value: Object.entries(MODULE_LABELS).map(([k, t]) => `${cfg.modules[k] ? '🟢' : '🔴'} ${tx(t)}`).join('\n') },
+          { name: tx('Moderation'), value: tx('Profanity: {v} (+{length} custom, {length2} allowed)\nLinks: {v2} • allowed domains: {list}\nAllowed invites: {list2}\nPunishment: {join}', { v: cfg.automod.profanity.enabled ? cfg.automod.profanity.level : tx('off'), length: cfg.automod.profanity.custom.length, length2: cfg.automod.profanity.allow.length, v2: cfg.automod.links.enabled ? tx('on') : tx('off'), list: list(cfg.automod.links.allowDomains), list2: list(cfg.automod.links.allowInviteCodes), join: cfg.automod.punish.steps.map(stepLabel).join(' → ') }) },
+          { name: tx('File permissions'), value: tx('Trusted people allowed: {v}\nFree extensions: {list}\nAllowed roles: {list2}\nAllowed channels: {list3}', { v: cfg.files.trustedFree !== false ? tx('yes') : tx('no'), list: list(cfg.files.allowExt || [], (x) => `.${x}`), list2: list(cfg.files.allowRoles || [], (id) => `<@&${id}>`), list3: list(cfg.files.allowChannels || [], (id) => `<#${id}>`) }) },
+          { name: 'Anti-nuke', value: tx('Window {windowSec} s • Channel delete {channelDelete} • Role delete {roleDelete} • Ban {ban} • Kick {kick}\nOwner panic: {v} • Auto restore: {v2}', { windowSec: cfg.antinuke.windowSec, channelDelete: cfg.antinuke.thresholds.channelDelete, roleDelete: cfg.antinuke.thresholds.roleDelete, ban: cfg.antinuke.thresholds.ban, kick: cfg.antinuke.thresholds.kick, v: cfg.antinuke.ownerPanic ? tx('on') : tx('off'), v2: cfg.antinuke.autoRestore ? tx('on') : tx('off') }) },
+          { name: tx('Raid / accounts'), value: tx('New account: <{minAccountAgeDays} days → {newAccountAction}\nRaid: {joinThreshold} people / {joinWindowSec} s\nVerification: {v}', { minAccountAgeDays: cfg.raid.minAccountAgeDays, newAccountAction: cfg.raid.newAccountAction, joinThreshold: cfg.raid.joinThreshold, joinWindowSec: cfg.raid.joinWindowSec, v: cfg.raid.unverifiedRoleId ? tx('set up') : tx('off') }) },
+          { name: tx('Other'), value: tx('Night mode: {v}\nRisk: alert {alertAt} / containment {containAt}\nBackups: every {intervalHours} h, {keep} kept\nTrusted: {list}\nExempt roles: {list2}\nTemporary elevation role: {v2} • Quiz role: {v3}', { v: cfg.night.enabled ? `${cfg.night.start}–${cfg.night.end} (${cfg.night.tz})` : tx('off'), alertAt: cfg.risk.alertAt, containAt: cfg.risk.containAt, intervalHours: cfg.backup.intervalHours, keep: cfg.backup.keep, list: list(cfg.trusted, (id) => `<@${id}>`), list2: list(cfg.exemptRoles, (id) => `<@&${id}>`), v2: cfg.jit.roleId ? `<@&${cfg.jit.roleId}>` : '—', v3: cfg.quiz.roleId ? `<@&${cfg.quiz.roleId}>` : '—' }) },
         )
-        .setFooter({ text: 'Kurtarma ayarları: /kurtarma durum • Diğer eşikler: /ayar deger' });
+        .setFooter({ text: tx('Recovery settings: /recovery status • Other thresholds: /config value') });
       return respond(i, { embeds: [embed] });
     }
 
-    if (!ctx.canAdmin(guild, i.user.id)) return respond(i, lock);
+    if (!ctx.canAdmin(guild, i.user.id)) return respond(i, lock());
 
-    if (sub === 'kanal') {
-      const tur = i.options.getString('tur', true);
-      const ch = i.options.getChannel('kanal');
-      const names = { log: 'Log', alert: 'Uyarı', quarantine: 'Karantina', watch: 'İzleme' };
-      if (!ch) { cfg.channels[tur] = null; return commit(i, `${names[tur]} kanalı`, 'temizlendi'); }
+    if (sub === 'channel') {
+      const type = i.options.getString('type', true);
+      const ch = i.options.getChannel('channel');
+      const names = { log: 'Log', alert: tx('Alert'), quarantine: tx('Quarantine'), watch: tx('Watch') };
+      if (!ch) { cfg.channels[type] = null; return commit(i, tx('{v} channel', { v: names[type] }), tx('cleared')); }
       const me = guild.members.me;
       const perms = ch.permissionsFor(me);
-      if (!perms || !perms.has(['ViewChannel', 'SendMessages', 'EmbedLinks'])) return respond(i, `❌ Botun <#${ch.id}> kanalında mesaj gönderme/yerleştirme yetkisi yok. Önce kanal iznini düzelt.`);
-      cfg.channels[tur] = ch.id;
-      return commit(i, `${names[tur]} kanalı`, `<#${ch.id}>`, 'info');
+      if (!perms || !perms.has(['ViewChannel', 'SendMessages', 'EmbedLinks'])) return respond(i, tx('❌ The bot cannot send messages/embeds in <#{chId}>. Fix the channel permissions first.', { chId: ch.id }));
+      cfg.channels[type] = ch.id;
+      return commit(i, tx('{v} channel', { v: names[type] }), `<#${ch.id}>`, 'info');
     }
 
-    if (sub === 'guvenilir') {
-      const u = i.options.getUser('kullanici', true);
-      const add = i.options.getString('islem', true) === 'ekle';
+    if (sub === 'trusted') {
+      const u = i.options.getUser('user', true);
+      const add = i.options.getString('action', true) === 'add';
       if (add) {
-        if (u.bot) return respond(i, '❌ Botlar güvenilir listeye eklenemez.');
-        if (cfg.trusted.includes(u.id)) return respond(i, 'ℹ️ Zaten listede.');
-        if (cfg.trusted.length >= 15) return respond(i, '❌ Güvenilir liste en fazla 15 kişi olabilir (her biri anti-nuke muafiyeti demektir).');
+        if (u.bot) return respond(i, tx('❌ Bots cannot be added to the trusted list.'));
+        if (cfg.trusted.includes(u.id)) return respond(i, tx('ℹ️ Already on the list.'));
+        if (cfg.trusted.length >= 15) return respond(i, tx('❌ The trusted list can have at most 15 people (each one is an anti-nuke exemption).'));
         cfg.trusted.push(u.id);
-        return commit(i, 'Güvenilir liste', `<@${u.id}> eklendi (anti-nuke ve moderasyondan muaf)`, 'high');
+        return commit(i, tx('Trusted list'), tx('<@{uId}> added (exempt from anti-nuke and moderation)', { uId: u.id }), 'high');
       }
-      if (!cfg.trusted.includes(u.id)) return respond(i, 'ℹ️ Zaten listede değil.');
+      if (!cfg.trusted.includes(u.id)) return respond(i, tx('ℹ️ Already not on the list.'));
       cfg.trusted = cfg.trusted.filter((x) => x !== u.id);
-      return commit(i, 'Güvenilir liste', `<@${u.id}> çıkarıldı`, 'info');
+      return commit(i, tx('Trusted list'), tx('<@{uId}> removed', { uId: u.id }), 'info');
     }
 
-    if (sub === 'muaf-rol') {
-      const r = i.options.getRole('rol', true);
-      const add = i.options.getString('islem', true) === 'ekle';
-      if (r.id === guild.id) return respond(i, '❌ @everyone muaf yapılamaz.');
+    if (sub === 'exempt-role') {
+      const r = i.options.getRole('role', true);
+      const add = i.options.getString('action', true) === 'add';
+      if (r.id === guild.id) return respond(i, tx('❌ @everyone cannot be exempted.'));
       if (add) {
-        if (cfg.exemptRoles.includes(r.id)) return respond(i, 'ℹ️ Zaten muaf.');
-        if (cfg.exemptRoles.length >= 20) return respond(i, '❌ En fazla 20 muaf rol.');
+        if (cfg.exemptRoles.includes(r.id)) return respond(i, tx('ℹ️ Already exempt.'));
+        if (cfg.exemptRoles.length >= 20) return respond(i, tx('❌ At most 20 exempt roles.'));
         cfg.exemptRoles.push(r.id);
-        return commit(i, 'Muaf rol', `<@&${r.id}> eklendi`, 'high');
+        return commit(i, tx('Exempt role'), tx('<@&{rId}> added', { rId: r.id }), 'high');
       }
       cfg.exemptRoles = cfg.exemptRoles.filter((x) => x !== r.id);
-      return commit(i, 'Muaf rol', `<@&${r.id}> çıkarıldı`, 'info');
+      return commit(i, tx('Exempt role'), tx('<@&{rId}> removed', { rId: r.id }), 'info');
     }
 
-    if (sub === 'dosya-izin') {
-      const tur = i.options.getString('tur', true);
-      const add = i.options.getString('islem', true) === 'ekle';
-      const key = { uzanti: 'allowExt', rol: 'allowRoles', kanal: 'allowChannels' }[tur];
+    if (sub === 'file-allow') {
+      const type = i.options.getString('type', true);
+      const add = i.options.getString('action', true) === 'add';
+      const key = { extension: 'allowExt', role: 'allowRoles', channel: 'allowChannels' }[type];
       const arr = (cfg.files[key] ||= []);
       let id; let shown; let max;
-      if (tur === 'uzanti') {
-        id = String(i.options.getString('uzanti') || '').trim().toLowerCase().replace(/^\./, '');
-        if (!/^[a-z0-9]{1,8}$/.test(id)) return respond(i, '❌ Uzantıyı yaz (ör. `jar`). Harf/rakam, en fazla 8 karakter.');
+      if (type === 'extension') {
+        id = String(i.options.getString('extension') || '').trim().toLowerCase().replace(/^\./, '');
+        if (!/^[a-z0-9]{1,8}$/.test(id)) return respond(i, tx('❌ Enter the extension (e.g. `jar`). Letters/digits, at most 8 characters.'));
         shown = `.${id}`; max = 30;
-      } else if (tur === 'rol') {
-        const r = i.options.getRole('rol');
-        if (!r) return respond(i, '❌ Bir rol seç.');
-        if (r.id === guild.id) return respond(i, '❌ @everyone seçilemez: herkese açmak için serbest uzantı kullan.');
+      } else if (type === 'role') {
+        const r = i.options.getRole('role');
+        if (!r) return respond(i, tx('❌ Pick a role.'));
+        if (r.id === guild.id) return respond(i, tx('❌ @everyone cannot be picked: use a free extension to open it to everyone.'));
         id = r.id; shown = `<@&${r.id}>`; max = 20;
       } else {
-        const c = i.options.getChannel('kanal');
-        if (!c) return respond(i, '❌ Bir kanal seç.');
+        const c = i.options.getChannel('channel');
+        if (!c) return respond(i, tx('❌ Pick a channel.'));
         id = c.id; shown = `<#${c.id}>`; max = 20;
       }
-      const names = { uzanti: 'Serbest dosya uzantısı', rol: 'Dosya izinli rol', kanal: 'Dosya izinli kanal' };
+      const names = { extension: tx('Free file extension'), role: tx('File-allowed role'), channel: tx('File-allowed channel') };
       if (add) {
-        if (arr.includes(id)) return respond(i, 'ℹ️ Zaten listede.');
-        if (arr.length >= max) return respond(i, `❌ Bu listede en fazla ${max} kayıt olabilir.`);
+        if (arr.includes(id)) return respond(i, tx('ℹ️ Already on the list.'));
+        if (arr.length >= max) return respond(i, tx('❌ This list can hold at most {max} entries.', { max }));
         arr.push(id);
-        return commit(i, names[tur], `${shown} eklendi (engelli dosya türleri bu kapsamda serbest, taranmaz)`, 'high');
+        return commit(i, names[type], tx('{shown} added (blocked file types are allowed in this scope and not scanned)', { shown }), 'high');
       }
-      if (!arr.includes(id)) return respond(i, 'ℹ️ Zaten listede değil.');
+      if (!arr.includes(id)) return respond(i, tx('ℹ️ Already not on the list.'));
       cfg.files[key] = arr.filter((x) => x !== id);
-      return commit(i, names[tur], `${shown} çıkarıldı`, 'info');
+      return commit(i, names[type], tx('{shown} removed', { shown }), 'info');
     }
 
-    if (sub === 'modul') {
-      const k = i.options.getString('ad', true);
-      const on = i.options.getBoolean('durum', true);
-      if (!(k in cfg.modules)) return respond(i, '❌ Bilinmeyen modül.');
-      if (cfg.modules[k] === on) return respond(i, `ℹ️ ${MODULE_LABELS[k]} zaten ${on ? 'açık' : 'kapalı'}.`);
+    if (sub === 'module') {
+      const k = i.options.getString('name', true);
+      const on = i.options.getBoolean('enabled', true);
+      if (!(k in cfg.modules)) return respond(i, tx('❌ Unknown module.'));
+      if (cfg.modules[k] === on) return respond(i, tx('ℹ️ {v} is already {v2}.', { v: tx(MODULE_LABELS[k]), v2: on ? tx('on') : tx('off') }));
       cfg.modules[k] = on;
-      return commit(i, MODULE_LABELS[k], on ? 'açıldı' : 'KAPATILDI', on ? 'info' : 'high');
+      return commit(i, tx(MODULE_LABELS[k]), on ? tx('enabled') : tx('DISABLED'), on ? 'info' : 'high');
     }
 
-    if (sub === 'link-izin') {
-      const tur = i.options.getString('tur', true);
-      const add = i.options.getString('islem', true) === 'ekle';
-      const raw = i.options.getString('deger', true);
+    if (sub === 'link-allow') {
+      const type = i.options.getString('type', true);
+      const add = i.options.getString('action', true) === 'add';
+      const raw = i.options.getString('value', true);
       const links = cfg.automod.links;
-      const [arr, label, val] = tur === 'davet'
-        ? [links.allowInviteCodes, 'İzinli davet kodu', normInviteCode(raw)]
-        : tur === 'dolandirici' ? [links.scamHosts, 'Dolandırıcı alan adı', normDomain(raw)] : [links.allowDomains, 'İzinli alan adı', normDomain(raw)];
-      if (!val) return respond(i, tur === 'davet' ? '❌ Geçerli bir davet kodu gir (ör. `abc123` ya da `discord.gg/abc123`).' : '❌ Geçerli bir alan adı gir (ör. `youtube.com`).');
+      const [arr, label, val] = type === 'invite'
+        ? [links.allowInviteCodes, tx('Allowed invite code'), normInviteCode(raw)]
+        : type === 'scam' ? [links.scamHosts, tx('Scam domain'), normDomain(raw)] : [links.allowDomains, tx('Allowed domain'), normDomain(raw)];
+      if (!val) return respond(i, type === 'invite' ? tx('❌ Enter a valid invite code (e.g. `abc123` or `discord.gg/abc123`).') : tx('❌ Enter a valid domain (e.g. `youtube.com`).'));
       if (add) {
-        if (arr.includes(val)) return respond(i, 'ℹ️ Zaten listede.');
-        if (arr.length >= 200) return respond(i, '❌ Liste dolu (200).');
+        if (arr.includes(val)) return respond(i, tx('ℹ️ Already on the list.'));
+        if (arr.length >= 200) return respond(i, tx('❌ The list is full (200).'));
         arr.push(val);
-        return commit(i, label, `\`${val}\` eklendi`, tur === 'dolandirici' ? 'info' : 'warn');
+        return commit(i, label, tx('`{val}` added', { val }), type === 'scam' ? 'info' : 'warn');
       }
       const idx = arr.indexOf(val);
-      if (idx < 0) return respond(i, 'ℹ️ Listede yok.');
+      if (idx < 0) return respond(i, tx('ℹ️ Not on the list.'));
       arr.splice(idx, 1);
-      return commit(i, label, `\`${val}\` çıkarıldı`, 'info');
+      return commit(i, label, tx('`{val}` removed', { val }), 'info');
     }
 
-    if (sub === 'kufur-seviye') {
-      const v = i.options.getString('seviye', true);
-      if (v === 'kapali') { cfg.automod.profanity.enabled = false; return commit(i, 'Küfür filtresi', 'KAPATILDI', 'high'); }
+    if (sub === 'profanity-level') {
+      const v = i.options.getString('level', true);
+      if (v === 'off') { cfg.automod.profanity.enabled = false; return commit(i, 'Profanity filter', tx('DISABLED'), 'high'); }
       cfg.automod.profanity.enabled = true;
       cfg.automod.profanity.level = v;
-      return commit(i, 'Küfür filtresi', `seviye: ${v}`, 'info');
+      return commit(i, 'Profanity filter', tx('level: {v}', { v }), 'info');
     }
 
-    if (sub === 'kufur-kelime') {
-      const key = i.options.getString('liste', true) === 'izin' ? 'allow' : 'custom';
-      const add = i.options.getString('islem', true) === 'ekle';
-      const w = normWord(i.options.getString('kelime', true));
-      if (!w) return respond(i, '❌ Kelime 2-30 karakter olmalı; yalnızca harf, rakam, `*`, `_`, `-` kullan.');
+    if (sub === 'profanity-word') {
+      const key = i.options.getString('list', true) === 'allow' ? 'allow' : 'custom';
+      const add = i.options.getString('action', true) === 'add';
+      const w = normWord(i.options.getString('word', true));
+      if (!w) return respond(i, tx('❌ The word must be 2-30 characters; use only letters, digits, `*`, `_`, `-`.'));
       const arr = cfg.automod.profanity[key];
       if (add) {
-        if (arr.includes(w)) return respond(i, 'ℹ️ Zaten listede.');
-        if (arr.length >= 300) return respond(i, '❌ Liste dolu (300).');
+        if (arr.includes(w)) return respond(i, tx('ℹ️ Already on the list.'));
+        if (arr.length >= 300) return respond(i, tx('❌ The list is full (300).'));
         arr.push(w);
       } else {
         const idx = arr.indexOf(w);
-        if (idx < 0) return respond(i, 'ℹ️ Listede yok.');
+        if (idx < 0) return respond(i, tx('ℹ️ Not on the list.'));
         arr.splice(idx, 1);
       }
-      return commit(i, key === 'allow' ? 'Küfür izin listesi' : 'Özel yasaklı kelime', `\`${w}\` ${add ? 'eklendi' : 'çıkarıldı'}`, 'info');
+      return commit(i, key === 'allow' ? tx('Profanity allow list') : tx('Custom blocked word'), `\`${w}\` ${add ? tx('added') : tx('removed')}`, 'info');
     }
 
-    if (sub === 'gece-modu') {
-      const on = i.options.getBoolean('durum');
-      const st = i.options.getString('baslangic');
-      const en = i.options.getString('bitis');
-      const tz = i.options.getString('saat-dilimi');
+    if (sub === 'night-mode') {
+      const on = i.options.getBoolean('enabled');
+      const st = i.options.getString('start');
+      const en = i.options.getString('end');
+      const tz = i.options.getString('timezone');
       const hhmm = /^([01]?\d|2[0-3]):[0-5]\d$/;
       const pad = (t) => t.padStart(5, '0');
-      if (st && !hhmm.test(st)) return respond(i, '❌ Başlangıç saati `SS:DD` biçiminde olmalı (ör. 01:00).');
-      if (en && !hhmm.test(en)) return respond(i, '❌ Bitiş saati `SS:DD` biçiminde olmalı (ör. 07:00).');
-      if (tz) { try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { return respond(i, '❌ Geçersiz saat dilimi (ör. `Europe/Istanbul`, `Asia/Baku`).'); } }
-      if (on === null && !st && !en && !tz) return respond(i, 'ℹ️ En az bir seçenek gir.');
+      if (st && !hhmm.test(st)) return respond(i, tx('❌ The start time must be in `HH:MM` format (e.g. 01:00).'));
+      if (en && !hhmm.test(en)) return respond(i, tx('❌ The end time must be in `HH:MM` format (e.g. 07:00).'));
+      if (tz) { try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { return respond(i, tx('❌ Invalid time zone (e.g. `Europe/Istanbul`, `Asia/Baku`).')); } }
+      if (on === null && !st && !en && !tz) return respond(i, tx('ℹ️ Enter at least one option.'));
       if (on !== null) cfg.night.enabled = on;
       if (st) cfg.night.start = pad(st);
       if (en) cfg.night.end = pad(en);
       if (tz) cfg.night.tz = tz;
-      return commit(i, 'Gece modu', cfg.night.enabled ? `açık (${cfg.night.start}–${cfg.night.end}, ${cfg.night.tz})` : 'kapalı', cfg.night.enabled ? 'info' : 'warn');
+      return commit(i, tx('Night mode'), cfg.night.enabled ? tx('on ({start}–{end}, {tz})', { start: cfg.night.start, end: cfg.night.end, tz: cfg.night.tz }) : tx('off'), cfg.night.enabled ? 'info' : 'warn');
     }
 
-    if (sub === 'dogrulama-rol' || sub === 'sinav-rol') {
-      const r = i.options.getRole('rol');
-      const field = sub === 'sinav-rol' ? ['quiz', 'roleId', 'Sınav rolü'] : ['raid', 'verifiedRoleId', 'Doğrulanmış rolü'];
-      if (!r) { cfg[field[0]][field[1]] = null; return commit(i, field[2], 'kaldırıldı'); }
-      if (r.id === guild.id || r.managed) return respond(i, '❌ Bu rol seçilemez (@everyone ya da bot/entegrasyon rolü).');
+    if (sub === 'verification-role' || sub === 'quiz-role') {
+      const r = i.options.getRole('role');
+      const field = sub === 'quiz-role' ? ['quiz', 'roleId', tx('Quiz role')] : ['raid', 'verifiedRoleId', tx('Verified role')];
+      if (!r) { cfg[field[0]][field[1]] = null; return commit(i, field[2], tx('unset')); }
+      if (r.id === guild.id || r.managed) return respond(i, tx('❌ This role cannot be picked (@everyone or a bot/integration role).'));
       const crit = criticalList(r.permissions);
-      if (crit.length) return respond(i, `❌ Bu rolde kritik yetkiler var (${crit.slice(0, 3).join(', ')}). Yetki yükseltme yoluna dönüşmemesi için yalnızca sıradan yetkili roller seçilebilir.`);
-      if (!r.editable) return respond(i, '❌ Bu rol botun rolünden yukarıda; bot veremez. Bot rolünü yukarı taşı.');
+      if (crit.length) return respond(i, tx('❌ This role has critical permissions ({join}). Only ordinary staff roles can be picked so it cannot become a privilege-escalation path.', { join: crit.slice(0, 3).join(', ') }));
+      if (!r.editable) return respond(i, tx('❌ This role is above the bot\'s role; the bot cannot give it. Move the bot\'s role up.'));
       cfg[field[0]][field[1]] = r.id;
       return commit(i, field[2], `<@&${r.id}>`, 'info');
     }
 
     if (sub === 'jit') {
-      const role = i.options.getRole('rol');
-      const who = i.options.getUser('onaylayici');
-      const elig = i.options.getRole('uygun-rol');
-      const op = i.options.getString('islem');
-      const max = i.options.getInteger('maks-saat');
-      if (!role && !who && !elig && !max) return respond(i, 'ℹ️ En az bir seçenek gir.');
-      if ((who || elig) && !op) return respond(i, '❌ Onaylayıcı/uygun rol için `islem` (ekle/çıkar) seç.');
+      const role = i.options.getRole('role');
+      const who = i.options.getUser('approver');
+      const elig = i.options.getRole('eligible-role');
+      const op = i.options.getString('action');
+      const max = i.options.getInteger('max-hours');
+      if (!role && !who && !elig && !max) return respond(i, tx('ℹ️ Enter at least one option.'));
+      if ((who || elig) && !op) return respond(i, tx('❌ Pick an `action` (add/remove) for the approver/eligible role.'));
       const out = [];
       if (role) {
-        if (role.id === guild.id || role.managed) return respond(i, '❌ Bu rol seçilemez.');
-        if (!role.editable) return respond(i, '❌ Bu rol botun rolünden yukarıda; bot veremez/alamaz.');
-        cfg.jit.roleId = role.id; out.push(`rol <@&${role.id}>`);
+        if (role.id === guild.id || role.managed) return respond(i, tx('❌ This role cannot be picked.'));
+        if (!role.editable) return respond(i, tx('❌ This role is above the bot\'s role; the bot cannot give/remove it.'));
+        cfg.jit.roleId = role.id; out.push(tx('role <@&{roleId}>', { roleId: role.id }));
       }
-      if (max) { cfg.jit.maxHours = max; out.push(`en uzun ${max} sa`); }
+      if (max) { cfg.jit.maxHours = max; out.push(tx('max {max} h', { max })); }
       if (who) {
-        if (who.bot) return respond(i, '❌ Bot onaylayıcı olamaz.');
-        if (op === 'ekle') { if (!cfg.jit.approvers.includes(who.id)) cfg.jit.approvers.push(who.id); } else cfg.jit.approvers = cfg.jit.approvers.filter((x) => x !== who.id);
-        out.push(`onaylayıcı <@${who.id}> ${op === 'ekle' ? 'eklendi' : 'çıkarıldı'}`);
+        if (who.bot) return respond(i, tx('❌ A bot cannot be an approver.'));
+        if (op === 'add') { if (!cfg.jit.approvers.includes(who.id)) cfg.jit.approvers.push(who.id); } else cfg.jit.approvers = cfg.jit.approvers.filter((x) => x !== who.id);
+        out.push(tx('approver <@{whoId}> {v}', { whoId: who.id, v: op === 'add' ? tx('added') : tx('removed') }));
       }
       if (elig) {
-        if (op === 'ekle') { if (!cfg.jit.eligible.includes(elig.id)) cfg.jit.eligible.push(elig.id); } else cfg.jit.eligible = cfg.jit.eligible.filter((x) => x !== elig.id);
-        out.push(`uygun rol <@&${elig.id}> ${op === 'ekle' ? 'eklendi' : 'çıkarıldı'}`);
+        if (op === 'add') { if (!cfg.jit.eligible.includes(elig.id)) cfg.jit.eligible.push(elig.id); } else cfg.jit.eligible = cfg.jit.eligible.filter((x) => x !== elig.id);
+        out.push(tx('eligible role <@&{eligId}> {v}', { eligId: elig.id, v: op === 'add' ? tx('added') : tx('removed') }));
       }
-      return commit(i, 'Süreli yetki', out.join(', '), 'high');
+      return commit(i, tx('Temporary elevation'), out.join(', '), 'high');
     }
 
-    if (sub === 'ceza') {
-      const r = parseSteps(i.options.getString('adimlar', true));
+    if (sub === 'punishment') {
+      const r = parseSteps(i.options.getString('steps', true));
       if (!r.ok) return respond(i, `❌ ${r.error}`);
       cfg.automod.punish.steps = r.steps;
-      return commit(i, 'Ceza basamakları', r.steps.map(stepLabel).join(' → '), 'info');
+      return commit(i, tx('Punishment steps'), r.steps.map(stepLabel).join(' → '), 'info');
     }
 
-    if (sub === 'deger') {
-      const key = i.options.getString('anahtar', true);
+    if (sub === 'value') {
+      const key = i.options.getString('key', true);
       const def = SCHEMA[key];
-      if (!def) return respond(i, '❌ Bilinmeyen ayar. Listeden seçmek için yazmaya başla (otomatik tamamlama çıkar).');
-      const parsed = parseValue(def, i.options.getString('deger', true));
+      if (!def) return respond(i, tx('❌ Unknown setting. Start typing to pick from the list (autocomplete will appear).'));
+      const parsed = parseValue(def, i.options.getString('value', true));
       if (!parsed.ok) return respond(i, `❌ ${parsed.error}`);
       const cross = crossCheck(cfg, key, parsed.value);
       if (cross) return respond(i, `❌ ${cross}`);
       const before = getPath(cfg, key);
-      if (before === parsed.value) return respond(i, 'ℹ️ Değer zaten bu.');
+      if (before === parsed.value) return respond(i, tx('ℹ️ The value is already this.'));
       setPath(cfg, key, parsed.value);
       // Güvenliği gevşeten değişiklikler daha yüksek öncelikle bildirilir.
       const loosening = (def.t === 'bool' && parsed.value === false) || (def.t === 'enum' && key !== 'blocklist.action' && parsed.value === 'off');
-      return commit(i, def.label, `${String(before)} → **${String(parsed.value)}**`, loosening ? 'high' : 'warn');
+      return commit(i, tx(def.label), `${String(before)} → **${String(parsed.value)}**`, loosening ? 'high' : 'warn');
     }
-    return respond(i, '❌ Bilinmeyen alt komut.');
+    return respond(i, tx('❌ Unknown subcommand.'));
   });
 
-  ctx.router.autocomplete('ayar', async (i) => {
+  ctx.router.autocomplete('config', async (i) => {
     const f = i.options.getFocused(true);
     const q = String(f.value || '').toLowerCase();
-    if (f.name === 'anahtar') {
+    if (f.name === 'key') {
       return Object.entries(SCHEMA)
-        .filter(([k, d]) => !q || k.toLowerCase().includes(q) || d.label.toLowerCase().includes(q))
-        .map(([k, d]) => ({ name: truncate(`${d.label} — ${k}`, 100), value: k }));
+        .filter(([k, d]) => !q || k.toLowerCase().includes(q) || tx(d.label).toLowerCase().includes(q))
+        .map(([k, d]) => ({ name: truncate(`${tx(d.label)} — ${k}`, 100), value: k }));
     }
-    if (f.name === 'deger') {
-      const def = SCHEMA[i.options.getString('anahtar')];
+    if (f.name === 'value') {
+      const def = SCHEMA[i.options.getString('key')];
       if (!def) return [];
-      if (def.t === 'bool') return [{ name: 'evet (aç)', value: 'evet' }, { name: 'hayır (kapat)', value: 'hayir' }];
+      if (def.t === 'bool') return [{ name: tx('yes (enable)'), value: 'yes' }, { name: tx('no (disable)'), value: 'no' }];
       if (def.t === 'enum') return def.values.map((v) => ({ name: v, value: v }));
-      return [{ name: `${def.min} ile ${def.max} arasında bir sayı yaz`, value: String(q && /^[\d.]+$/.test(q) ? q : def.min) }];
+      return [{ name: tx('type a number between {min} and {max}', { min: def.min, max: def.max }), value: String(q && /^[\d.]+$/.test(q) ? q : def.min) }];
     }
     return [];
   });

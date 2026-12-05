@@ -39,7 +39,7 @@ function setup({ mode = 'alert', ai = fakeAI(), files = {} } = {}) {
   };
   const res = (o = {}) => ({ findings: [], urls: [], hasLink: false, soc: 0, ...o });
   const cleanup = () => { delete globalThis.__AI; h.cleanup(); };
-  return { ...h, guild, cfg, member, ai, msg, res, deleted, cleanup, run: (m, r = res(), mem = member) => h.ctx.aiguard.inspect(m, mem, r) };
+  return { ...h, guild, cfg, member, ai, msg, res, deleted, cleanup, run: (m, r = res(), mem = member) => h.ctx.runIn(guild.id, () => h.ctx.aiguard.inspect(m, mem, r)) };
 }
 const att = (name, size, url) => ({ name, size, url: url || `https://cdn.discordapp.com/attachments/1/2/${name}` });
 const jar = (entries) => { const z = new AdmZip(); for (const [n, d] of Object.entries(entries)) z.addFile(n, Buffer.from(d)); return z.toBuffer(); };
@@ -321,38 +321,38 @@ test('"Yanlış alarm" düğmesi aynı mesajı bir daha bildirmez', async () => 
   } finally { s.cleanup(); }
 });
 
-test('/ai-koruma: yalnızca bot sahibi; mod, eşik ve açma/kapama kalıcı; durum metni anahtarı gösterir', async () => {
+test('/ai-guard: yalnızca bot sahibi; mod, eşik ve açma/kapama kalıcı; durum metni anahtarı gösterir', async () => {
   const s = setup({ mode: 'off' });
   try {
     const slash = (sub, opts, userId = OWNER) => {
       const out = { replies: [] };
       const i = {
-        commandName: 'ai-koruma', user: { id: userId, username: 'x' }, guild: s.guild, guildId: s.guild.id, memberPermissions: { has: () => true },
+        commandName: 'ai-guard', user: { id: userId, username: 'x' }, guild: s.guild, guildId: s.guild.id, memberPermissions: { has: () => true },
         isAutocomplete: () => false, isChatInputCommand: () => true, isButton: () => false, inGuild: () => true, deferred: false, replied: false,
         options: { getSubcommand: () => sub, getString: (k) => opts[k], getBoolean: (k) => opts[k], getInteger: (k) => opts[k] },
         reply: async (p) => { out.replies.push(p); }, followUp: async (p) => { out.replies.push(p); }, deferReply: async () => {}, editReply: async (p) => { out.replies.push(p); },
       };
       return { i, out };
     };
-    let r = slash('mod', { mod: 'alert' }, '710000000000000099');
+    let r = slash('mode', { mode: 'alert' }, '710000000000000099');
     await s.ctx.router.dispatch(s.ctx, r.i);
     assert.equal(s.cfg.aiguard.mode, 'off', 'sahip olmayan değiştiremez');
 
-    r = slash('mod', { mod: 'alert' });
+    r = slash('mode', { mode: 'alert' });
     await s.ctx.router.dispatch(s.ctx, r.i);
     assert.equal(s.cfg.aiguard.mode, 'alert');
     assert.match(text(r.out.replies[0]), /mod: `alert`/);
     assert.match(text(r.out.replies[0]), /AI anahtarı: ✅/);
 
-    r = slash('esik', { yuzde: 90 }); await s.ctx.router.dispatch(s.ctx, r.i);
+    r = slash('threshold', { percent: 90 }); await s.ctx.router.dispatch(s.ctx, r.i);
     assert.equal(s.cfg.aiguard.minConfidence, 0.9);
-    r = slash('dosya', { acik: false }); await s.ctx.router.dispatch(s.ctx, r.i);
+    r = slash('files', { enabled: false }); await s.ctx.router.dispatch(s.ctx, r.i);
     assert.equal(s.cfg.aiguard.files, false);
-    r = slash('mesaj', { acik: false }); await s.ctx.router.dispatch(s.ctx, r.i);
+    r = slash('messages', { enabled: false }); await s.ctx.router.dispatch(s.ctx, r.i);
     assert.equal(s.cfg.aiguard.messages, false);
 
     globalThis.__AI = { ready: false, limits: null };
-    r = slash('durum', {}); await s.ctx.router.dispatch(s.ctx, r.i);
+    r = slash('status', {}); await s.ctx.router.dispatch(s.ctx, r.i);
     assert.match(text(r.out.replies[0]), /AI_API_KEY/);
   } finally { s.cleanup(); }
 });

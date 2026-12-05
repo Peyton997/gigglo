@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Kara liste: bilinen kötü hesaplar (katılırken yakalanır), bilinen zararlı dosya hash'leri ve sahte alan adı listesi.
 // Dış kaynaklar (BLOCKLIST_URL, SCAM_LIST_URL) isteğe bağlıdır; dış listeden gelen eşleşmeler en fazla susturma ile sonuçlanır.
 const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, Events, InteractionContextType, MessageFlags } = require('discord.js');
@@ -16,7 +17,7 @@ function parseIdList(text) {
   try { data = JSON.parse(text); } catch { /* düz metin */ }
   const push = (id, reason) => {
     id = String(id || '').trim();
-    if (ID_RE.test(id) && out.size < MAX_REMOTE_IDS) out.set(id, String(reason || 'Dış kara liste').slice(0, 120));
+    if (ID_RE.test(id) && out.size < MAX_REMOTE_IDS) out.set(id, String(reason || tx('External blocklist')).slice(0, 120));
   };
   if (Array.isArray(data) || (data && Array.isArray(data.users))) {
     for (const x of Array.isArray(data) ? data : data.users) {
@@ -59,7 +60,7 @@ function init(ctx) {
     check(uid) {
       const b = db();
       if (b.users[uid]) return { ...b.users[uid], source: 'local' };
-      if (b.remote.ids[uid]) return { reason: b.remote.ids[uid], source: 'remote', by: 'dış liste' };
+      if (b.remote.ids[uid]) return { reason: b.remote.ids[uid], source: 'remote', by: tx('external list') };
       return null;
     },
 
@@ -97,18 +98,18 @@ function init(ctx) {
       const trusted = ctx.isTrusted(guild, member.id);
       let action = trusted ? 'alert' : cfg.blocklist.action;
       if (hit.source === 'remote' && (action === 'kick' || action === 'ban')) action = 'timeout';
-      const reason = `Kalkan: kara liste (${truncate(hit.reason, 80)})`;
+      const reason = `Kalkan: blocklist (${truncate(hit.reason, 80)})`;
       const done = [];
       try {
-        if (action === 'ban') { await guild.members.ban(member.id, { reason }); done.push('yasaklandı'); }
-        else if (action === 'kick' && member.kickable) { await member.kick(reason); done.push('atıldı'); }
-        else if (action === 'timeout' && member.moderatable) { await member.timeout(24 * 3600e3, reason); done.push('24 saat susturuldu'); }
+        if (action === 'ban') { await guild.members.ban(member.id, { reason }); done.push(tx('banned')); }
+        else if (action === 'kick' && member.kickable) { await member.kick(reason); done.push(tx('kicked')); }
+        else if (action === 'timeout' && member.moderatable) { await member.timeout(24 * 3600e3, reason); done.push(tx('Timed out for 24 hours')); }
       } catch { /* yetki yetersiz */ }
       ctx.stat(guild.id, 'blocklistHit');
-      if (ctx.watch && action !== 'ban' && action !== 'kick') ctx.watch.add(guild.id, member.id, { reason: `Kara liste: ${hit.reason}`, by: client.user.id, days: 7 });
+      if (ctx.watch && action !== 'ban' && action !== 'kick') ctx.watch.add(guild.id, member.id, { reason: `Blocklist: ${hit.reason}`, by: client.user.id, days: 7 });
       await ctx.alert({
-        guild, level: 'high', title: 'Kara listedeki hesap tespit edildi',
-        description: `<@${member.id}> (${code(member.id)}) kara listede.\nKaynak: ${hit.source === 'remote' ? 'dış liste' : `yerel (ekleyen: ${hit.by ? `<@${hit.by}>` : '-'})`}\nSebep: ${truncate(hit.reason, 200)}\nİşlem: ${done.join(', ') || (trusted ? 'güvenilir hesap olduğu için yalnızca uyarı' : action === 'alert' ? 'yalnızca uyarı' : 'uygulanamadı (yetki yetersiz olabilir)')}`,
+        guild, level: 'high', title: tx('Blocklisted account detected'),
+        description: tx('<@{memberId}> ({code}) is on the blocklist.\nSource: {v}\nReason: {truncate}\nAction: {v2}', { memberId: member.id, code: code(member.id), v: hit.source === 'remote' ? tx('external list') : tx('local (added by: {v})', { v: hit.by ? `<@${hit.by}>` : '-' }), truncate: truncate(hit.reason, 200), v2: done.join(', ') || (trusted ? tx('warning only because it is a trusted account') : action === 'alert' ? tx('warning only') : tx('could not be applied (the bot may lack permissions)')) }),
         key: `bl:${member.id}`,
       });
       return true;
@@ -125,12 +126,12 @@ function init(ctx) {
       try {
         const buf = await downloadLimited(env.blocklistUrl, 5 * 1024 * 1024, { timeoutMs: 30000 });
         const ids = parseIdList(buf.toString('utf8'));
-        if (!ids.size) { log.warn('BLOCKLIST_URL: geçerli kimlik bulunamadı, mevcut liste korunuyor.'); return null; }
+        if (!ids.size) { log.warn('BLOCKLIST_URL: no valid IDs found, keeping the current list.'); return null; }
         db().remote = { ids: Object.fromEntries(ids), at: Date.now() };
         store.save();
-        log.info(`Dış kara liste güncellendi: ${ids.size} kimlik`);
+        log.info(`External blocklist updated: ${ids.size} IDs`);
         return ids.size;
-      } catch (e) { log.warn(`BLOCKLIST_URL alınamadı: ${e.message}`); return null; }
+      } catch (e) { log.warn(`Could not fetch BLOCKLIST_URL: ${e.message}`); return null; }
     },
 
     async syncScam() {
@@ -138,11 +139,11 @@ function init(ctx) {
       try {
         const buf = await downloadLimited(env.scamListUrl, 8 * 1024 * 1024, { timeoutMs: 30000 });
         const hosts = parseHostList(buf.toString('utf8'));
-        if (!hosts.size) { log.warn('SCAM_LIST_URL: geçerli alan adı bulunamadı, mevcut liste korunuyor.'); return null; }
+        if (!hosts.size) { log.warn('SCAM_LIST_URL: no valid domains found, keeping the current list.'); return null; }
         ctx.scamSet = hosts;
-        log.info(`Sahte alan adı listesi güncellendi: ${hosts.size} alan adı`);
+        log.info(`Scam domain list updated: ${hosts.size} domains`);
         return hosts.size;
-      } catch (e) { log.warn(`SCAM_LIST_URL alınamadı: ${e.message}`); return null; }
+      } catch (e) { log.warn(`Could not fetch SCAM_LIST_URL: ${e.message}`); return null; }
     },
 
     parseIdList,
@@ -152,64 +153,64 @@ function init(ctx) {
 
   client.on(Events.GuildMemberAdd, (member) => {
     if (member.user.bot) return;
-    api.enforce(member.guild, member).catch((e) => log.error('kara liste denetimi hatası:', e));
+    api.enforce(member.guild, member).catch((e) => log.error('blocklist check error:', e));
   });
 
   /* ------------------------------------------------------------ komut */
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('karaliste')
-      .setDescription('Kötü hesap kara listesi')
+      .setName('blocklist')
+      .setDescription('Bad-account blocklist')
       .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
       .setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('ekle').setDescription('Hesabı kara listeye ekle (katılırken engellenir)')
-        .addStringOption((o) => o.setName('kullanici-id').setDescription('Kullanıcı kimliği').setRequired(true).setMaxLength(25))
-        .addStringOption((o) => o.setName('sebep').setDescription('Sebep').setMaxLength(200)))
-      .addSubcommand((s) => s.setName('kaldir').setDescription('Hesabı kara listeden çıkar')
-        .addStringOption((o) => o.setName('kullanici-id').setDescription('Kullanıcı kimliği').setRequired(true).setMaxLength(25)))
-      .addSubcommand((s) => s.setName('kontrol').setDescription('Hesap kara listede mi?')
-        .addStringOption((o) => o.setName('kullanici-id').setDescription('Kullanıcı kimliği').setRequired(true).setMaxLength(25)))
-      .addSubcommand((s) => s.setName('liste').setDescription('Yerel kara listeyi göster'))
-      .addSubcommand((s) => s.setName('durum').setDescription('Liste sayıları ve eşitleme durumu')),
+      .addSubcommand((s) => s.setName('add').setDescription('Add an account to the blocklist (blocked when it joins)')
+        .addStringOption((o) => o.setName('user-id').setDescription('User ID').setRequired(true).setMaxLength(25))
+        .addStringOption((o) => o.setName('reason').setDescription('Reason').setMaxLength(200)))
+      .addSubcommand((s) => s.setName('remove').setDescription('Remove an account from the blocklist')
+        .addStringOption((o) => o.setName('user-id').setDescription('User ID').setRequired(true).setMaxLength(25)))
+      .addSubcommand((s) => s.setName('check').setDescription('Is this account on the blocklist?')
+        .addStringOption((o) => o.setName('user-id').setDescription('User ID').setRequired(true).setMaxLength(25)))
+      .addSubcommand((s) => s.setName('list').setDescription('Show the local blocklist'))
+      .addSubcommand((s) => s.setName('status').setDescription('List counts and sync status')),
     async (i) => {
       const guild = i.guild;
       const sub = i.options.getSubcommand();
       const uid = i.user.id;
-      const idOpt = (i.options.getString('kullanici-id') || '').replace(/\D/g, '');
-      if (sub === 'durum') {
+      const idOpt = (i.options.getString('user-id') || '').replace(/\D/g, '');
+      if (sub === 'status') {
         const c = api.counts();
         return respond(i, [
-          `**Yerel kara liste:** ${c.users} hesap`,
-          `**Dış kara liste:** ${env.blocklistUrl ? `${c.remote} hesap (son eşitleme ${db().remote.at ? unixRel(db().remote.at) : 'henüz yok'})` : 'kapalı (BLOCKLIST_URL tanımlı değil)'}`,
-          `**Sahte alan adı listesi:** ${env.scamListUrl ? `${c.scam} alan adı` : 'kapalı (SCAM_LIST_URL tanımlı değil)'}`,
-          `**Zararlı dosya hash'i:** ${c.hashes}`,
-          `**Eşleşmede işlem:** ${ctx.gcfg(guild.id).blocklist.action}`,
+          tx('**Local blocklist:** {users} accounts', { users: c.users }),
+          tx('**External blocklist:** {v}', { v: env.blocklistUrl ? tx('{remote} accounts (last sync {v})', { remote: c.remote, v: db().remote.at ? unixRel(db().remote.at) : tx('not yet') }) : tx('off (BLOCKLIST_URL is not set)') }),
+          tx('**Scam domain list:** {v}', { v: env.scamListUrl ? tx('{scam} domains', { scam: c.scam }) : tx('off (SCAM_LIST_URL is not set)') }),
+          tx('**Malicious file hashes:** {hashes}', { hashes: c.hashes }),
+          tx('**Action on match:** {action}', { action: ctx.gcfg(guild.id).blocklist.action }),
         ].join('\n'));
       }
-      if (sub === 'liste') {
+      if (sub === 'list') {
         const rows = Object.entries(db().users).slice(-25).reverse();
-        if (!rows.length) return respond(i, 'ℹ️ Yerel kara liste boş.');
+        if (!rows.length) return respond(i, tx('ℹ️ The local blocklist is empty.'));
         return respond(i, rows.map(([id, v]) => `\`${id}\` — ${truncate(v.reason, 80)} (${unixRel(v.at)})`).join('\n'));
       }
-      if (!ID_RE.test(idOpt)) return respond(i, '❌ Geçerli bir kullanıcı kimliği gir (17–20 haneli sayı).');
-      if (sub === 'kontrol') {
+      if (!ID_RE.test(idOpt)) return respond(i, tx('❌ Enter a valid user ID (a 17–20 digit number).'));
+      if (sub === 'check') {
         const hit = api.check(idOpt);
-        return respond(i, hit ? `🚫 Kara listede (${hit.source === 'remote' ? 'dış liste' : 'yerel'}): ${truncate(hit.reason, 150)}` : '✅ Kara listede değil.');
+        return respond(i, hit ? tx('🚫 On the blocklist ({v}): {truncate}', { v: hit.source === 'remote' ? tx('external list') : tx('local'), truncate: truncate(hit.reason, 150) }) : tx('✅ Not on the blocklist.'));
       }
-      if (!ctx.isTrusted(guild, uid)) return respond(i, '🔒 Kara listeyi yalnızca güvenilir kişiler değiştirebilir.');
-      if (sub === 'kaldir') return respond(i, api.remove(idOpt) ? '✅ Kara listeden çıkarıldı.' : 'ℹ️ Yerel listede böyle bir kayıt yok.');
+      if (!ctx.isTrusted(guild, uid)) return respond(i, tx('🔒 Only trusted users can change the blocklist.'));
+      if (sub === 'remove') return respond(i, api.remove(idOpt) ? tx('✅ Removed from the blocklist.') : tx('ℹ️ No such entry in the local list.'));
       // ekle
-      if (ctx.isTrusted(guild, idOpt) || idOpt === client.user.id) return respond(i, '❌ Güvenilir hesaplar (sahip, bot) kara listeye eklenemez.');
-      api.add(idOpt, { reason: i.options.getString('sebep') || 'Elle eklendi', by: uid });
+      if (ctx.isTrusted(guild, idOpt) || idOpt === client.user.id) return respond(i, tx('❌ Trusted accounts (owner, bots) cannot be added to the blocklist.'));
+      api.add(idOpt, { reason: i.options.getString('reason') || 'Added manually', by: uid });
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const m = await guild.members.fetch(idOpt).catch(() => null);
       let note = '';
-      if (m) { await api.enforce(guild, m); note = '\nHesap şu an sunucuda: ayarlı işlem uygulandı.'; }
-      return respond(i, `✅ Kara listeye eklendi. Bu hesap sunucuya katılırsa **${ctx.gcfg(guild.id).blocklist.action}** uygulanır.${note}`);
+      if (m) { await api.enforce(guild, m); note = tx('\nThe account is currently in the server: the configured action was applied.'); }
+      return respond(i, tx('✅ Added to the blocklist. If this account joins the server, **{action}** will be applied.{note}', { action: ctx.gcfg(guild.id).blocklist.action, note }));
     },
   );
 
-  ctx.every(6 * 3600e3, async () => { await api.syncRemote(); await api.syncScam(); }, 'kara-liste-esitle');
+  ctx.every(6 * 3600e3, async () => { await api.syncRemote(); await api.syncScam(); }, 'blocklist-sync');
 }
 
 module.exports = { name: 'blocklist', init, parseIdList, parseHostList };

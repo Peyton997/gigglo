@@ -89,14 +89,14 @@ test('incident.rank: yıkıcı işlem yapan ve yeni hesap öne çıkar', () => {
   const r = incident.rank(guild, ev, { members });
   assert.equal(r[0].id, 'saldirgan');
   assert.ok(r[0].share > 0.8);
-  assert.ok(r[0].notes.some((n) => /7 günden yeni/.test(n)));
-  assert.match(incident.wording(r[0]), /yüksek olasılıkla/);
+  assert.ok(r[0].notes.some((n) => /under 7 days old/.test(n)));
+  assert.match(incident.wording(r[0]), /very likely responsible/);
   assert.ok(incident.wording(r[1]) !== 'yüksek olasılıkla sorumlu');
 });
 
 test('incident.rank: güvenilir hesap "ele geçirilmiş olabilir" notu alır; boş girdi çökertmez', () => {
   const r = incident.rank(null, [{ t: 1, type: 'RoleDelete', actor: 'a' }], { isTrusted: () => true });
-  assert.ok(r[0].notes.some((n) => /ele geçirilmiş/.test(n)));
+  assert.ok(r[0].notes.some((n) => /may have been compromised/.test(n)));
   assert.deepEqual(incident.rank(null, []), []);
 });
 
@@ -137,9 +137,10 @@ test('settings: çapraz doğrulama ve yardımcılar', () => {
   assert.equal(settings.normInviteCode('https://discord.gg/abc-12'), 'abc-12');
   assert.equal(settings.normInviteCode('abc'), 'abc');
   assert.equal(settings.normInviteCode('a/b'), null);
-  assert.equal(settings.normWord('KIZ'), 'kız');
+  assert.equal(settings.normWord('KIZ'), 'kiz');
   assert.equal(settings.normWord('a'), null);
-  assert.deepEqual(settings.parseSteps('uyari, 5dk, 1sa'), { ok: true, steps: ['warn', 'timeout:300sn', 'timeout:3600sn'] });
+  assert.deepEqual(settings.parseSteps('warn, 5m, 1h'), { ok: true, steps: ['warn', 'timeout:300s', 'timeout:3600s'] });
+  assert.deepEqual(settings.parseSteps('uyari, 5dk, 1sa'), { ok: true, steps: ['warn', 'timeout:300s', 'timeout:3600s'] }, 'Turkish input still works');
   assert.equal(settings.parseSteps('').ok, false);
   assert.equal(settings.parseSteps('1,2,3,4,5,6,7').ok, false);
   assert.equal(settings.parseSteps('5g, 99g').ok, false);

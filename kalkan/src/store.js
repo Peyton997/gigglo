@@ -79,7 +79,7 @@ class Store {
       if (fd !== null) { try { fs.closeSync(fd); } catch { /* yoksay */ } }
       this._dirty = true;
       this.lastError = e.message;
-      console.error('[store] yazma hatası:', e.message);
+      console.error('[store] write error:', e.message);
       // Başka save() çağrısı gelmeyebilir (disk dolu vb.): kendiliğinden yeniden dene.
       if (!this._retry) {
         this._retry = setTimeout(() => { this._retry = null; this.flush(); }, 15000);

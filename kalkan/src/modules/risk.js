@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Risk skoru: şüpheli sinyaller birikir (yarı ömür 6 saat). Eşik aşılınca uyarı, yüksek eşikte geri alınabilir önlem.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { criticalList } = require('../util');
@@ -37,9 +38,9 @@ function init(ctx) {
         lastAlert.set(`${guild.id}:${userId}`, now);
         ctx.stat(guild.id, 'riskAlert');
         await ctx.alert({
-          guild, level: 'warn', title: 'Şüpheli davranış (risk skoru yükseldi)',
-          description: `<@${userId}> için risk skoru **${score}/100**.`,
-          fields: [{ name: 'Gerekçeler', value: m.risk.reasons.map((r) => `• ${r}`).join('\n') }],
+          guild, level: 'warn', title: tx('Suspicious behavior (risk score rose)'),
+          description: tx('Risk score for <@{userId}>: **{score}/100**.', { userId, score }),
+          fields: [{ name: tx('Reasons'), value: m.risk.reasons.map((r) => `• ${r}`).join('\n') }],
         });
       }
       return score;
@@ -52,19 +53,19 @@ function init(ctx) {
       lastContain.set(key, Date.now());
       const cfg = ctx.gcfg(guild.id);
       const fields = [
-        { name: 'Kullanıcı', value: `<@${userId}> (\`${userId}\`)`, inline: true },
-        { name: 'Risk skoru', value: `${score}/100`, inline: true },
-        { name: 'Gerekçeler', value: reasons.map((r) => `• ${r}`).join('\n') || '-' },
+        { name: tx('User'), value: `<@${userId}> (\`${userId}\`)`, inline: true },
+        { name: tx('Risk score'), value: `${score}/100`, inline: true },
+        { name: tx('Reasons'), value: reasons.map((r) => `• ${r}`).join('\n') || '-' },
       ];
 
       if (guild.ownerId === userId || ctx.isBotOwner(userId)) {
         await ctx.alert({
-          guild, level: 'critical', title: 'Sahip / bot sahibi hesabında şüpheli davranış',
-          description: 'Bu hesaba otomatik müdahale edilemez. Hesap ele geçirilmiş olabilir. Sahip değilsen hemen sahibe ulaş.',
+          guild, level: 'critical', title: tx('Suspicious behavior on an owner / bot owner account'),
+          description: tx('This account cannot be automatically contained. It may have been compromised. If you are not the owner, contact the owner immediately.'),
           fields, key: `risk-owner:${userId}`,
         });
         if (cfg.antinuke.ownerPanic && score >= 85 && ctx.panic) {
-          await ctx.panic.activate(guild, { by: 'risk', reason: 'Sahip hesabında yüksek risk skoru' }).catch(() => {});
+          await ctx.panic.activate(guild, { by: 'risk', reason: tx('High risk score on an owner account') }).catch(() => {});
         }
         return;
       }
@@ -74,46 +75,46 @@ function init(ctx) {
       if (member) {
         try {
           if (member.moderatable) {
-            await member.timeout(60 * 60e3, 'Kalkan: yüksek risk skoru');
-            actions.push('1 saat susturuldu');
+            await member.timeout(60 * 60e3, 'Kalkan: high risk score');
+            actions.push(tx('Muted for 1 hour'));
           }
         } catch { /* yetki yetersiz */ }
         const strip = member.roles.cache.filter((r) => !r.managed && r.id !== guild.id && r.editable && criticalList(r.permissions).length);
         if (strip.size) {
           try {
-            await member.roles.remove([...strip.keys()], 'Kalkan: yüksek risk skoru');
+            await member.roles.remove([...strip.keys()], 'Kalkan: high risk score');
             ctx.members.ensure(guild.id, userId).stripped = [...strip.keys()];
-            actions.push(`${strip.size} kritik rol alındı`);
+            actions.push(tx('{size} critical roles were removed', { size: strip.size }));
           } catch { /* yetki yetersiz */ }
         }
       }
       const del = await ctx.msgbuf.deleteRecent(guild, userId);
-      if (del) actions.push(`${del} mesaj silindi`);
-      if (ctx.watch) ctx.watch.add(guild.id, userId, { reason: `Otomatik: risk skoru ${score}`, by: client.user.id, days: 3 });
+      if (del) actions.push(tx('{del} messages deleted', { del }));
+      if (ctx.watch) ctx.watch.add(guild.id, userId, { reason: `Automatic: risk score ${score}`, by: client.user.id, days: 3 });
       ctx.stat(guild.id, 'riskContain');
       await ctx.alert({
-        guild, level: 'critical', title: 'Hesap ele geçirilmiş olabilir — otomatik önlem alındı',
-        description: 'Alınan önlemlerin hepsi geri alınabilir. Karar yetkililerde: gerekirse `/uye geri-al` ile roller iade edilir.',
-        fields: [...fields, { name: 'Alınan önlemler', value: actions.join(', ') || 'Yapılamadı (bot yetkisi yetersiz olabilir)' }],
+        guild, level: 'critical', title: tx('Account may be compromised — automatic measures taken'),
+        description: tx('All measures taken can be reverted. Staff decide: if needed, roles are returned with `/member rollback`.'),
+        fields: [...fields, { name: tx('Actions taken'), value: actions.join(', ') || tx('Failed (the bot may lack permissions)') }],
         key: `risk-contain:${userId}`,
         components: [new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`kb:restore:${guild.id}:${userId}`).setLabel('Kullanıcının yetkisini geri yükle').setEmoji('🔓').setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId(`kb:restore:${guild.id}:${userId}`).setLabel(tx('Restore the user\'s permissions')).setEmoji('🔓').setStyle(ButtonStyle.Primary),
         )],
       });
     },
 
     // Otomatik önlemleri geri al: roller, susturma, risk skoru. Üye sunucuda değilse null döner.
-    async undo(guild, userId, actor = 'yetkili') {
+    async undo(guild, userId, actor = 'staff') {
       const mem = await guild.members.fetch(userId).catch(() => null);
       if (!mem) return null;
       const done = [];
       const n = await api.restoreRoles(guild, userId).catch(() => 0);
-      if (n) done.push(`${n} rol iade edildi`);
+      if (n) done.push(tx('{n} roles returned', { n }));
       if (mem.communicationDisabledUntilTimestamp > Date.now()) {
-        try { await mem.timeout(null, `Kalkan: ${actor} geri aldı`); done.push('susturma kaldırıldı'); } catch { done.push('susturma kaldırılamadı (yetki)'); }
+        try { await mem.timeout(null, `Kalkan: reverted by ${actor}`); done.push(tx('timeout removed')); } catch { done.push(tx('could not remove the timeout (permissions)')); }
       }
       const m = ctx.members.get(guild.id, userId);
-      if (m && m.risk && m.risk.score) { m.risk = { score: 0, at: Date.now(), reasons: [] }; store.save(); done.push('risk skoru sıfırlandı'); }
+      if (m && m.risk && m.risk.score) { m.risk = { score: 0, at: Date.now(), reasons: [] }; store.save(); done.push(tx('risk score reset')); }
       return done;
     },
 
@@ -124,7 +125,7 @@ function init(ctx) {
       const member = await guild.members.fetch(userId).catch(() => null);
       if (!member) return 0;
       const ok = ids.filter((id) => guild.roles.cache.has(id));
-      await member.roles.add(ok, 'Kalkan: roller iade edildi').catch(() => {});
+      await member.roles.add(ok, 'Kalkan: roles returned').catch(() => {});
       m.stripped = [];
       if (m.risk) m.risk = { score: 0, at: Date.now(), reasons: [] };
       store.save();
@@ -138,11 +139,11 @@ function init(ctx) {
       if (m && m.n >= 30) {
         const total = m.hours.reduce((a, b) => a + b, 0) || 1;
         if (m.hours[new Date().getUTCHours()] / total < 0.02) {
-          await api.signal(guild, userId, 20, `Olağandışı saatte yönetici işlemi (${typeName})`);
+          await api.signal(guild, userId, 20, tx('Admin action at an unusual hour ({typeName})', { typeName }));
         }
       }
-      if (m && m.createdAt && Date.now() - m.createdAt < 7 * 864e5) await api.signal(guild, userId, 20, 'Yeni açılmış hesap kritik işlem yaptı');
-      if (m && m.joinedAt && Date.now() - m.joinedAt < 48 * 3600e3) await api.signal(guild, userId, 20, 'Yeni katılan üye kritik işlem yaptı');
+      if (m && m.createdAt && Date.now() - m.createdAt < 7 * 864e5) await api.signal(guild, userId, 20, tx('Newly created account performed a critical action'));
+      if (m && m.joinedAt && Date.now() - m.joinedAt < 48 * 3600e3) await api.signal(guild, userId, 20, tx('Newly joined member performed a critical action'));
     },
   };
 

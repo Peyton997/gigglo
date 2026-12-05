@@ -1,7 +1,7 @@
 'use strict';
 const { PATTERNS, BUILTIN_ALLOW } = require('../data/profanity');
 
-const LEVELS = { hafif: 1, orta: 2, sert: 3 };
+const LEVELS = { light: 1, medium: 2, strict: 3, hafif: 1, orta: 2, sert: 3 }; // old Turkish stored values still read
 const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i', '|': 'i' };
 const FOLD = { ç: 'c', ş: 's', ğ: 'g', ö: 'o', ü: 'u', ə: 'e', â: 'a', î: 'i', û: 'u', ê: 'e', ô: 'o' };
 const INVISIBLE = /[​-‏‪-‮⁠﻿­]/g;
@@ -46,7 +46,7 @@ function tokenize(text) {
 }
 
 // { word, level } ya da null
-function checkProfanity(text, { level = 'orta', custom = [], allow = [] } = {}) {
+function checkProfanity(text, { level = 'medium', custom = [], allow = [] } = {}) {
   const max = LEVELS[level] || 2;
   const allowSet = new Set([...BUILTIN_ALLOW, ...allow.map((a) => String(a).toLocaleLowerCase('tr'))]);
   const customV = custom

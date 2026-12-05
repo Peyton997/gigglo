@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Gizlilik katmanı: gönüllü kayıt (kurtarma bildirimi izni), veri dökümü, indirme, silme, saklama süresi ve yetkili erişim kaydı.
 //
 // İlke: Kalkan kullanıcıları gizlice izlemez; hangi verinin neden saklandığı /privacy ile açıklanır, her üye kendi verisini
@@ -16,11 +17,11 @@ function init(ctx) {
   ui.ensure(ctx);
   const consent = () => store.data.consent;
   const providers = new Map();
-  const aliasOf = (uid) => `silindi-${hmac(`erase:${uid}`).slice(0, 8)}`;
+  const aliasOf = (uid) => `erased-${hmac(`erase:${uid}`).slice(0, 8)}`;
 
   const api = {
     /* ------------------------------------------------------------ gönüllü kayıt (opt-in) */
-    consentGrant(gid, uid, via = 'komut') {
+    consentGrant(gid, uid, via = 'command') {
       const g = (consent()[gid] ||= {});
       if (g[uid]) return false;
       g[uid] = { at: Date.now(), via };
@@ -65,12 +66,12 @@ function init(ctx) {
     providers: () => [...providers.entries()],
 
     exportUser(uid) {
-      const out = { olusturulma: new Date().toISOString(), kullaniciId: uid, kaynaklar: {} };
+      const out = { createdAt: new Date().toISOString(), userId: uid, sources: {} };
       for (const [name, p] of providers) {
         if (!p.export) continue;
-        try { const d = p.export(uid); if (d !== null && d !== undefined) out.kaynaklar[name] = d; } catch (e) { log.warn(`veri dökümü (${name}):`, e.message); }
+        try { const d = p.export(uid); if (d !== null && d !== undefined) out.sources[name] = d; } catch (e) { log.warn(`data export (${name}):`, e.message); }
       }
-      out.not = 'Güvenlik soruşturması kayıtları (izleme listesi, risk puanı, olay analizi) ve moderasyon vakaları bu dökümde yoktur; bunların varlığı /privacy içinde açıklanır.';
+      out.not = tx('Security investigation records (watchlist, risk score, incident analysis) and moderation cases are not in this export; their existence is described in /privacy.');
       return out;
     },
 
@@ -78,7 +79,7 @@ function init(ctx) {
       const result = {};
       for (const [name, p] of providers) {
         if (!p.erase) continue;
-        try { result[name] = await p.erase(uid); } catch (e) { log.warn(`veri silme (${name}):`, e.message); result[name] = 'hata'; }
+        try { result[name] = await p.erase(uid); } catch (e) { log.warn(`veri silme (${name}):`, e.message); result[name] = 'error'; }
       }
       result.olayKayitlari = events.anonymizeUser(uid, aliasOf(uid));
       return result;
@@ -106,8 +107,8 @@ function init(ctx) {
         cs += list.length - kept.length;
         store.data.cases[gid] = kept;
       }
-      for (const [, p] of providers) { try { if (p.purge) p.purge(); } catch (e) { log.warn('saklama temizliği:', e.message); } }
-      if (ev || acc || cs) { ctx.save(); log.info(`Saklama süresi temizliği: ${ev} olay, ${acc} erişim kaydı, ${cs} vaka silindi.`); }
+      for (const [, p] of providers) { try { if (p.purge) p.purge(); } catch (e) { log.warn('retention cleanup:', e.message); } }
+      if (ev || acc || cs) { ctx.save(); log.info(`Retention cleanup: removed ${ev} events, ${acc} access records, ${cs} cases.`); }
       return { ev, acc, cs };
     },
   };
@@ -115,11 +116,11 @@ function init(ctx) {
 
   /* ---------------------------------------------------------------- yerleşik sağlayıcılar */
   api.provider('uyelik', {
-    title: 'Üye kaydı',
-    describe: 'Kullanıcı ID, kullanıcı adı, sunucudaki ad, hesap/katılma tarihi, roller, mesaj/link/dosya SAYAÇLARI ve saatlik etkinlik dağılımı. Mesaj içerikleri saklanmaz. Amaç: baskın/hesap ele geçirme tespiti ve olay incelemesi. Sunucudan ayrılanların kaydı 30 gün sonra silinir.',
+    get title() { return tx('Member record'); },
+    get describe() { return tx('User ID, username, server nickname, account/join dates, roles, message/link/file COUNTERS and the hourly activity distribution. Message content is not stored. Purpose: detecting raids and account takeovers and investigating incidents. Records of members who leave are deleted after 30 days.'); },
     summary(uid) {
       const n = Object.values(store.data.members).filter((r) => r[uid]).length;
-      return n ? `${n} sunucuda üye kaydın var (kimlik, roller, etkinlik sayaçları)` : null;
+      return n ? tx('You have a member record in {n} servers (identity, roles, activity counters)', { n }) : null;
     },
     export(uid) {
       const out = {};
@@ -134,11 +135,11 @@ function init(ctx) {
   });
 
   api.provider('izin', {
-    title: 'Kurtarma bildirimi izni',
-    describe: 'Gönüllü olarak verdiğin izin kaydı (hangi sunucu, ne zaman, hangi yolla). Yalnızca sunucuya erişim kaybolursa yedek sunucu duyurusunu DM ile göndermek için kullanılır. Kaydolmadıysan sana toplu DM gönderilmez.',
+    get title() { return tx('Recovery notice consent'); },
+    get describe() { return tx('The consent you gave voluntarily (which server, when, how). It is used only to DM you the backup-server announcement if access to a server is lost. If you haven\'t opted in, you will not receive mass DMs.'); },
     summary(uid) {
       const n = Object.values(consent()).filter((g) => g[uid]).length;
-      return n ? `${n} sunucuda kurtarma bildirimi izni verdin` : null;
+      return n ? tx('You gave recovery-notice consent in {n} servers', { n }) : null;
     },
     export(uid) {
       const out = {};
@@ -149,9 +150,9 @@ function init(ctx) {
   });
 
   api.provider('hesapBaglantisi', {
-    title: 'Hesap bağlantısı (OAuth)',
-    describe: 'İsteğe bağlı hesap bağlama: yalnızca "identify" ve gerekirse "guilds"/"guilds.join" kapsamları. Erişim anahtarın AES-256-GCM ile şifrelenir; şifren hiçbir zaman istenmez. İstediğin an iptal edilir.',
-    summary(uid) { return store.data.oauth[uid] ? 'Hesabın bağlı (kapsamlar: ' + String(store.data.oauth[uid].scope || '').split(' ').join(', ') + ')' : null; },
+    get title() { return tx('Account link (OAuth)'); },
+    get describe() { return tx('Optional account linking: only the "identify" scope and, if needed, "guilds"/"guilds.join". Your access token is encrypted with AES-256-GCM; your password is never requested. You can revoke it at any time.'); },
+    summary(uid) { return store.data.oauth[uid] ? tx('Account linked (scopes: {join})', { join: String(store.data.oauth[uid].scope || '').split(' ').join(', ') }) : null; },
     export(uid) {
       const r = store.data.oauth[uid];
       return r ? { baglandi: r.at || null, kapsam: r.scope || null, sunucular: r.gids || [] } : null; // anahtarlar asla dışarı verilmez
@@ -160,17 +161,17 @@ function init(ctx) {
   });
 
   api.provider('olayKayitlari', {
-    title: 'Güvenlik olay günlüğü',
-    describe: 'Sunucudaki yönetim olayları (kanal/rol değişikliği, ban/kick, bot ekleme…) kullanıcı ID\'leriyle birlikte tutulur; güvenlik incelemesi içindir. Saklama süresi dolunca otomatik silinir. Silme isteğinde kimliğin kayıtlarda takma adla değiştirilir.',
+    get title() { return tx('Security event log'); },
+    get describe() { return tx('Administrative events in the server (channel/role changes, bans/kicks, bot additions…) are kept together with user IDs for security review. They are deleted automatically when the retention period ends. When you request deletion, your identity in the records is replaced with a pseudonym.'); },
   });
 
   api.provider('moderasyon', {
-    title: 'Moderasyon vakaları',
-    describe: 'Uyarı, susturma, atma, yasaklama kayıtları (vaka no, sebep, yetkili, tarih). Hesap verebilirlik için saklama süresi (varsayılan 365 gün) dolana kadar tutulur ve silme isteğiyle kaldırılmaz.',
+    get title() { return tx('Moderation cases'); },
+    get describe() { return tx('Warning, timeout, kick and ban records (case number, reason, moderator, date). They are kept until the retention period (365 days by default) ends, for accountability, and are not removed by a deletion request.'); },
     summary(uid) {
       let n = 0;
       for (const list of Object.values(store.data.cases)) if (Array.isArray(list)) n += list.filter((c) => c.uid === uid).length;
-      return n ? `${n} moderasyon vakası` : null;
+      return n ? tx('{n} moderation cases', { n }) : null;
     },
     export(uid) {
       const out = [];
@@ -183,32 +184,32 @@ function init(ctx) {
   });
 
   api.provider('guvenlikKayitlari', {
-    title: 'Güvenlik soruşturma kayıtları',
-    describe: 'Risk puanı, izleme listesi ve ihbar kayıtları yalnızca şüpheli davranış (ör. kötü amaçlı dosya) görüldüğünde oluşur; mesaj içeriği değil, kanıt özeti (hash, bağlantı) tutulur. Bu kayıtlara yalnızca güvenilir yetkililer erişir ve her erişim denetim kaydına yazılır.',
+    get title() { return tx('Security investigation records'); },
+    get describe() { return tx('Risk scores, the watchlist and report records are created only when suspicious behavior (e.g. a malicious file) is seen; only an evidence summary (hash, link) is kept, never message content. Only trusted staff can access these records and every access is written to the audit log.'); },
   });
 
   /* ---------------------------------------------------------------- komutlar */
   const gcfgOf = (i) => (i.guildId ? ctx.gcfg(i.guildId) : null);
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('privacy').setDescription('Hangi verilerin neden saklandığını ve haklarını öğren').setContexts(InteractionContextType.Guild),
+    new SlashCommandBuilder().setName('privacy').setDescription('Learn what data is kept, why, and what your rights are').setContexts(InteractionContextType.Guild),
     async (i) => {
       const pv = gcfgOf(i).privacy;
-      const e = ui.embed('info', '🔒 Gizlilik ve veri koruma', [
-        'Kalkan sunucuyu **korumak** için çalışır; kimseyi gizlice izlemez. Mesaj içerikleri arşivlenmez. Aşağıda neyin saklandığı ve nedeni yazıyor.',
+      const e = ui.embed('info', tx('🔒 Privacy and data protection'), [
+        tx('Kalkan works to **protect** the server; it does not secretly watch anyone. Message content is not archived. Below is what is kept and why.'),
       ].join('\n'));
       for (const [, p] of providers) e.addFields({ name: p.title, value: truncate(p.describe, 1000) });
       e.addFields(
-        { name: 'Saklama süreleri', value: `Olay günlüğü: ${pv.eventDays} gün • Moderasyon vakası: ${pv.caseDays} gün • Yetkili erişim kaydı: ${pv.accessDays} gün • Ticket: ${pv.ticketDays} gün. Süresi dolanlar otomatik silinir.` },
-        { name: 'Verilerine kim erişebilir?', value: 'Yalnızca yetkililer, güvenlik/moderasyon amacıyla. Kişisel veriye her bakış **erişim kaydına** yazılır (yöneticiler `/erisim-kaydi` ile denetleyebilir).' },
-        { name: 'Haklarını kullan', value: '`/verilerim` — neler saklanıyor\n`/veri-indir` — hepsini JSON olarak indir\n`/verilerimi-sil` — silinebilenleri sil\n`/izin-ver` • `/izni-iptal` — kurtarma bildirimi izni\nKalkan senden **Discord şifreni ya da kullanıcı tokenını asla istemez.**' },
+        { name: tx('Retention periods'), value: tx('Event log: {eventDays} days • Moderation case: {caseDays} days • Staff access record: {accessDays} days • Ticket: {ticketDays} days. Expired data is deleted automatically.', { eventDays: pv.eventDays, caseDays: pv.caseDays, accessDays: pv.accessDays, ticketDays: pv.ticketDays }) },
+        { name: tx('Who can access your data?'), value: tx('Only staff, for security/moderation purposes. Every look at personal data is written to the **access log** (admins can audit it with `/access-log`).') },
+        { name: tx('Use your rights'), value: tx('`/my-data` — what is stored\n`/export-data` — download everything as JSON\n`/delete-my-data` — delete what can be deleted\n`/opt-in` • `/opt-out` — recovery notice consent\nKalkan **never asks for your Discord password or user token.**') },
       );
       return respond(i, { embeds: [e] });
     },
   );
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('verilerim').setDescription('Bende senin hakkında neler saklanıyor?').setContexts(InteractionContextType.Guild),
+    new SlashCommandBuilder().setName('my-data').setDescription('What do you store about me?').setContexts(InteractionContextType.Guild),
     async (i) => {
       const lines = [];
       for (const [, p] of providers) {
@@ -216,67 +217,67 @@ function init(ctx) {
         const s = p.summary(i.user.id);
         if (s) lines.push(`• **${p.title}:** ${s}`);
       }
-      const e = ui.embed('info', '📂 Senin verilerin', lines.length ? lines.join('\n') : 'Bende senin adına kayıtlı bir veri görünmüyor.');
-      e.addFields({ name: 'Devamı', value: '`/veri-indir` hepsini dosya olarak verir. `/verilerimi-sil` silinebilenleri siler.' });
+      const e = ui.embed('info', tx('📂 Your data'), lines.length ? lines.join('\n') : tx('There is no data stored under your name.'));
+      e.addFields({ name: tx('Continued'), value: tx('`/export-data` gives you everything as a file. `/delete-my-data` deletes what can be deleted.') });
       return respond(i, { embeds: [e] });
     },
   );
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('veri-indir').setDescription('Hakkında saklanan verileri JSON dosyası olarak indir').setContexts(InteractionContextType.Guild),
+    new SlashCommandBuilder().setName('export-data').setDescription('Download the data stored about you as a JSON file').setContexts(InteractionContextType.Guild),
     async (i) => {
       const data = api.exportUser(i.user.id);
-      const file = new AttachmentBuilder(Buffer.from(JSON.stringify(data, null, 2), 'utf8'), { name: `kalkan-verilerim-${i.user.id}.json` });
-      return respond(i, { content: '📥 Verilerin ekte. Erişim anahtarların (token) güvenlik için dökümde yer almaz.', files: [file] });
+      const file = new AttachmentBuilder(Buffer.from(JSON.stringify(data, null, 2), 'utf8'), { name: `kalkan-my-data-${i.user.id}.json` });
+      return respond(i, { content: tx('📥 Your data is attached. Your access tokens are left out of the export for security.'), files: [file] });
     },
   );
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('verilerimi-sil').setDescription('Bende saklanan verilerini sil (onay ister)').setContexts(InteractionContextType.Guild),
+    new SlashCommandBuilder().setName('delete-my-data').setDescription('Delete the data stored about you (asks for confirmation)').setContexts(InteractionContextType.Guild),
     async (i) => ui.confirm(ctx, i, {
       text: [
-        '⚠️ **Verilerini silmek üzeresin.** Silinecekler: üye kaydın, kurtarma bildirimi iznin, hesap bağlantın (Discord tarafında da iptal edilir), topluluk verilerin (seviye, doğum günü vb.) ve olay günlüklerindeki kimliğin (takma adla değişir).',
-        'Silinmeyecekler: moderasyon vakaları (saklama süresi dolana kadar) ve açık güvenlik soruşturması varsa ilgili kayıtlar.',
-        'Devam edilsin mi?',
+        tx('⚠️ **You are about to delete your data.** What will be deleted: your member record, your recovery-notice consent, your account link (also revoked on Discord\'s side), your community data (levels, birthday, etc.) and your identity in the event logs (replaced with a pseudonym).'),
+        tx('What will not be deleted: moderation cases (until the retention period ends) and, if there is an open security investigation, the related records.'),
+        tx('Do you want to continue?'),
       ].join('\n'),
-      yes: 'Evet, sil',
+      yes: tx('Yes, delete'),
       onYes: async (b) => {
         await b.deferUpdate();
         const r = await api.eraseUser(i.user.id);
         const parts = Object.entries(r).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
-        return b.editReply({ content: `✅ Silindi.${parts.length ? `\n${parts.map((x) => `• ${x}`).join('\n')}` : '\nSilinecek kayıt bulunamadı.'}`, components: [] });
+        return b.editReply({ content: `${tx('✅ Deleted.')}${parts.length ? `\n${parts.map((x) => `• ${x}`).join('\n')}` : tx('\nNo records to delete were found.')}`, components: [] });
       },
     }),
   );
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('izin-ver').setDescription('Sunucu kaybolursa yedek sunucu duyurusunu DM ile almayı kabul et (isteğe bağlı)').setContexts(InteractionContextType.Guild),
+    new SlashCommandBuilder().setName('opt-in').setDescription('Agree to receive the backup-server announcement by DM if the server is lost (optional)').setContexts(InteractionContextType.Guild),
     async (i) => {
-      api.consentGrant(i.guildId, i.user.id, 'komut');
+      api.consentGrant(i.guildId, i.user.id, 'command');
       return respond(i, ctx.t(i.guildId, 'priv.consentOn'));
     },
   );
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('izni-iptal').setDescription('Verdiğin kurtarma bildirimi iznini ve hesap bağlantını geri çek').setContexts(InteractionContextType.Guild),
+    new SlashCommandBuilder().setName('opt-out').setDescription('Withdraw your recovery-notice consent and account link').setContexts(InteractionContextType.Guild),
     async (i) => {
       const n = api.consentRevoke(i.user.id);
       const had = ctx.oauth && ctx.oauth.has(i.user.id);
       if (had) await ctx.oauth.remove(i.user.id);
-      return respond(i, `${ctx.t(i.guildId, 'priv.consentOff')}${had ? '\n🔌 Hesap bağlantın da kaldırıldı (Discord tarafında iptal edildi).' : ''}${!n && !had ? '\nZaten kayıtlı bir iznin yoktu.' : ''}`);
+      return respond(i, `${ctx.t(i.guildId, 'priv.consentOff')}${had ? tx('\n🔌 Your account link has also been removed (revoked on Discord\'s side).') : ''}${!n && !had ? tx('\nYou had no consent on record.') : ''}`);
     },
   );
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('erisim-kaydi').setDescription('Yetkililerin kişisel verilere erişim kayıtları (denetim)')
+    new SlashCommandBuilder().setName('access-log').setDescription('Staff access records for personal data (audit)')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setContexts(InteractionContextType.Guild)
-      .addUserOption((o) => o.setName('kisi').setDescription('Yalnızca bu kişiye bakılan kayıtlar')),
+      .addUserOption((o) => o.setName('user').setDescription('Only records where this person was looked up')),
     async (i) => {
-      const target = i.options.getUser('kisi');
-      api.logAccess(i.guildId, i.user.id, 'erisim-kaydi', target ? target.id : null, 'erişim kaydı görüntülendi');
+      const target = i.options.getUser('user');
+      api.logAccess(i.guildId, i.user.id, 'access-log', target ? target.id : null, 'access log viewed');
       const rows = api.accessLog(i.guildId, { target: target ? target.id : null, limit: 200 });
       const lines = rows.map((a) => `${unixFull(a.t)} • <@${a.by}> → ${a.target ? `<@${a.target}>` : '—'} • \`${a.kind}\`${a.note ? ` • ${truncate(a.note, 60)}` : ''}`);
-      return ui.paginate(ctx, i, ui.pagesFromLines(lines, { title: '🕵️ Veri erişim kayıtları', perPage: 8, empty: 'Kayıt yok.' }));
+      return ui.paginate(ctx, i, ui.pagesFromLines(lines, { title: tx('🕵️ Data access records'), perPage: 8, empty: tx('No records.') }));
     },
     { access: 'trusted' },
   );
@@ -285,7 +286,7 @@ function init(ctx) {
   ctx.router.button('priv:', async (i) => {
     const act = i.customId.split(':')[1];
     if (!i.guildId) return;
-    if (act === 'optin') { api.consentGrant(i.guildId, i.user.id, 'buton'); return respond(i, ctx.t(i.guildId, 'priv.consentOn')); }
+    if (act === 'optin') { api.consentGrant(i.guildId, i.user.id, 'button'); return respond(i, ctx.t(i.guildId, 'priv.consentOn')); }
     if (act === 'optout') { api.consentRevoke(i.user.id); return respond(i, ctx.t(i.guildId, 'priv.consentOff')); }
   });
 

@@ -1,7 +1,8 @@
 'use strict';
+const { tx } = require('../i18n');
 // Hesap bağlama (OAuth2: identify + guilds + guilds.join). Tokenlar AES-256-GCM ile şifreli saklanır.
 // İki kip:
-//   server : PUBLIC_URL tanımlıysa bot küçük bir web sunucusu açar (/verify, /callback, /gizlilik, /health).
+//   server : PUBLIC_URL tanımlıysa bot küçük bir web sunucusu açar (/verify, /callback, /privacy, /health).
 //   manual : yalnızca OAUTH_REDIRECT_URI (ör. GitHub Pages'teki statik sayfa) varsa kod /hesap kod ile girilir; telefona gelen bağlantı gerekmez.
 const http = require('http');
 const crypto = require('crypto');
@@ -38,9 +39,9 @@ function parseCookies(h) {
 
 function friendly(e) {
   const c = e && (e.code || e.message);
-  if (c === 'invalid_grant') return 'Kod geçersiz ya da süresi dolmuş. Lütfen bağlantıyı yeniden başlat.';
-  if (e && e.message === 'MISMATCH') return 'Bu kod başka bir Discord hesabına ait. Doğru hesapla giriş yaptığından emin ol.';
-  return 'Doğrulama tamamlanamadı. Biraz sonra tekrar dene.';
+  if (c === 'invalid_grant') return tx('The code is invalid or has expired. Please restart the link process.');
+  if (e && e.message === 'MISMATCH') return tx('This code belongs to a different Discord account. Make sure you signed in with the right account.');
+  return tx('Verification could not be completed. Please try again shortly.');
 }
 
 function init(ctx) {
@@ -239,22 +240,22 @@ function init(ctx) {
 
     start() {
       if (mode() !== 'server' || server) {
-        if (mode() === 'off') log.info('OAuth kapalı (CLIENT_SECRET ve PUBLIC_URL / OAUTH_REDIRECT_URI tanımlı değil).');
+        if (mode() === 'off') log.info('OAuth is off (CLIENT_SECRET and PUBLIC_URL / OAUTH_REDIRECT_URI are not set).');
         else if (mode() === 'manual') log.info(`OAuth "manual" kipte: ${env.oauthRedirect}`);
         return;
       }
       server = http.createServer((req, res) => {
         handle(req, res).catch((e) => {
-          log.error('web hatası:', e);
-          try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('Hata'); } catch { /* yoksay */ }
+          log.error('web error:', e);
+          try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end(tx('Error')); } catch { /* yoksay */ }
         });
       });
       server.headersTimeout = 10000;
       server.requestTimeout = 15000;
       server.keepAliveTimeout = 5000;
       server.on('clientError', (_e, socket) => { try { socket.destroy(); } catch { /* yoksay */ } });
-      server.on('error', (e) => { log.error(`OAuth web sunucusu hatası (${env.bindHost}:${env.port}):`, e.message); server = null; });
-      server.listen(env.port, env.bindHost, () => log.info(`OAuth web sunucusu: http://${env.bindHost}:${env.port}  (herkese açık adres: ${env.publicUrl})`));
+      server.on('error', (e) => { log.error(`OAuth web server error (${env.bindHost}:${env.port}):`, e.message); server = null; });
+      server.listen(env.port, env.bindHost, () => log.info(`OAuth web server: http://${env.bindHost}:${env.port}  (public address: ${env.publicUrl})`));
     },
 
     stop() { try { if (server) server.close(); } catch { /* yoksay */ } server = null; },
@@ -281,68 +282,60 @@ function init(ctx) {
       });
       res.end(req.method === 'HEAD' ? undefined : html);
     };
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, page('İzin verilmiyor', '<p>Yalnızca GET.</p>'));
-    if (limited(clientIp(req))) return send(429, page('Çok fazla istek', '<p>Biraz bekleyip tekrar dene.</p>'));
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, page(tx('Not allowed'), tx('<p>GET only.</p>')));
+    if (limited(clientIp(req))) return send(429, page(tx('Too many requests'), tx('<p>Please wait a bit and try again.</p>')));
     let url;
-    try { url = new URL(req.url, 'http://localhost'); } catch { return send(400, page('Hatalı istek', '<p>Adres okunamadı.</p>')); }
+    try { url = new URL(req.url, 'http://localhost'); } catch { return send(400, page(tx('Bad request'), tx('<p>The address could not be read.</p>'))); }
     const secure = env.publicUrl.startsWith('https');
 
     if (url.pathname === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
-    if (url.pathname === '/') return send(200, page(env.botName, '<p>Güvenlik botu çalışıyor.</p><p><a href="/gizlilik">Gizlilik ve veri bilgisi</a></p>'));
-    if (url.pathname === '/gizlilik') {
-      return send(200, page(`${env.botName} — Gizlilik`, `
-        <p>Hesabını bağlarsan <b>${esc(env.botName)}</b> şunları saklar:</p>
-        <ul><li>Discord kullanıcı kimliğin ve kullanıcı adın</li><li>Hangi sunucuda doğrulandığın ve kurtarma bildirimi izni verdiğin</li><li>Discord'un verdiği erişim anahtarı (<b>şifreli</b> saklanır)</li></ul>
-        <p><b>İstenen izinler ve amaçları</b></p>
-        <ul><li><code>identify</code>: hesabının sana ait olduğunu doğrulamak</li>
-        <li><code>guilds</code>: yalnızca sunucunun silinip silinmediğini anlamak için sunucu listene bakmak</li>
-        <li><code>guilds.join</code>: sunucu silinirse seni yöneticilerin belirlediği yedek sunucuya ekleyebilmek</li></ul>
-        <p><b>Yapılmayanlar:</b> şifren, e-postan, özel mesajların ve sunucu mesajların okunmaz; bu anahtarla senin adına mesaj yazılamaz.</p>
-        <p><b>Silmek için:</b> Discord'da <code>/hesap sil</code> (veya <code>/verilerimi-sil</code>) yaz ya da Discord → Ayarlar → Yetkili Uygulamalar bölümünden uygulamayı kaldır.</p>`));
+    if (url.pathname === '/') return send(200, page(env.botName, tx('<p>The security bot is running.</p><p><a href="/privacy">Privacy and data information</a></p>')));
+    if (url.pathname === '/privacy' || url.pathname === '/gizlilik') {
+      return send(200, page(`${env.botName} — ${tx('Privacy')}`, tx('\n        <p>If you link your account, <b>{esc}</b> stores the following:</p>\n        <ul><li>Your Discord user ID and username</li><li>Which server you were verified in and whether you gave recovery-notice consent</li><li>The access token Discord gives (stored <b>encrypted</b>)</li></ul>\n        <p><b>Permissions requested and their purposes</b></p>\n        <ul><li><code>identify</code>: to verify that the account is yours</li>\n        <li><code>guilds</code>: only to look at your server list to find out whether the server has been deleted</li>\n        <li><code>guilds.join</code>: so that, if the server is deleted, we can add you to the backup server chosen by the admins</li></ul>\n        <p><b>What is not done:</b> your password, email, direct messages and server messages are never read; messages cannot be sent on your behalf with this token.</p>\n        <p><b>To delete:</b> type <code>/account unlink</code> (or <code>/delete-my-data</code>) in Discord, or remove the app under Discord → Settings → Authorized Apps.</p>', { esc: esc(env.botName) })));
     }
     if (url.pathname === '/verify') {
       const gid = (url.searchParams.get('g') || '').replace(/\D/g, '');
-      if (!gid || !client.guilds.cache.has(gid) || !enabledFor(gid)) return send(404, page('Bulunamadı', '<p>Bu doğrulama bağlantısı geçerli değil.</p>'));
+      if (!gid || !client.guilds.cache.has(gid) || !enabledFor(gid)) return send(404, page(tx('Not found'), tx('<p>This verification link is not valid.</p>')));
       const nonce = randomId(12);
       states.set(nonce, { gid, at: Date.now() });
       return send(302, '', { Location: authorizeUrl(`n.${nonce}.${gid}`), 'Set-Cookie': `ks=${nonce}; Max-Age=600; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` });
     }
     if (url.pathname === '/callback') {
-      if (url.searchParams.get('error')) return send(200, page('İptal edildi', '<p>Yetkilendirmeyi iptal ettin. Sorun değil; istersen tekrar deneyebilirsin.</p>'));
+      if (url.searchParams.get('error')) return send(200, page(tx('Cancelled'), tx('<p>You cancelled the authorization. That\'s fine; you can try again if you want.</p>')));
       const code = url.searchParams.get('code');
       const state = url.searchParams.get('state') || '';
-      if (!code || code.length > 200) return send(400, page('Hatalı istek', '<p>Kod eksik.</p>'));
+      if (!code || code.length > 200) return send(400, page(tx('Bad request'), tx('<p>Code missing.</p>')));
       let gid = null;
       let expectUid = null;
       if (state.startsWith('u.')) {
         const p = parseSigned(state);
-        if (!p) return send(400, page('Süre doldu', '<p>Bağlantının süresi dolmuş ya da geçersiz. Discord’dan yeniden başlat.</p>'));
+        if (!p) return send(400, page(tx('Expired'), tx('<p>The link has expired or is invalid. Restart from Discord.</p>')));
         gid = p.gid; expectUid = p.uid;
       } else if (state.startsWith('n.')) {
         const [, nonce, g] = state.split('.');
         const st = states.get(nonce);
         if (!st || st.gid !== g || !safeEq(parseCookies(req.headers.cookie).ks || '', nonce) || Date.now() - st.at > 10 * 60e3) {
-          return send(400, page('Doğrulanamadı', '<p>Oturum eşleşmedi. Doğrulama bağlantısına aynı tarayıcıdan yeniden tıkla.</p>'));
+          return send(400, page(tx('Could not verify'), tx('<p>The session did not match. Click the verification link again from the same browser.</p>')));
         }
         states.delete(nonce);
         gid = st.gid;
       } else {
-        return send(400, page('Hatalı istek', '<p>Geçersiz durum bilgisi.</p>'));
+        return send(400, page(tx('Bad request'), tx('<p>Invalid state information.</p>')));
       }
       try {
         const user = await completeLink({ code, gid, expectUid });
         const guild = client.guilds.cache.get(gid);
         const member = guild ? await guild.members.fetch(user.id).catch(() => null) : null;
         const clear = { 'Set-Cookie': 'ks=; Max-Age=0; Path=/' };
-        if (!member) return send(200, page('Bağlandı', '<p>Hesabın bağlandı fakat bu sunucuda üye görünmüyorsun. Önce sunucuya katıl, sonra yeniden doğrula.</p>'), clear);
+        if (!member) return send(200, page(tx('Linked'), tx('<p>Your account was linked, but you don\'t appear to be a member of this server. Join the server first, then verify again.</p>')), clear);
         await ctx.raid.markVerified(guild, user.id, 'oauth');
-        return send(200, page('✅ Doğrulandın', `<p>Merhaba <b>${esc(user.username)}</b>, <b>${esc(guild.name)}</b> sunucusunda doğrulandın. Bu sekmeyi kapatabilirsin.</p><p><a href="/gizlilik">Hangi veriler saklanıyor?</a></p>`), clear);
+        return send(200, page(tx('✅ Verified'), tx('<p>Hello <b>{esc}</b>, you are verified in the <b>{esc2}</b> server. You can close this tab.</p><p><a href="/privacy">What data is stored?</a></p>', { esc: esc(user.username), esc2: esc(guild.name) })), clear);
       } catch (e) {
-        log.warn('OAuth callback hatası:', e.message);
-        return send(400, page('Doğrulanamadı', `<p>${esc(friendly(e))}</p>`));
+        log.warn('OAuth callback error:', e.message);
+        return send(400, page(tx('Could not verify'), `<p>${esc(friendly(e))}</p>`));
       }
     }
-    return send(404, page('Bulunamadı', '<p>Böyle bir sayfa yok.</p>'));
+    return send(404, page(tx('Not found'), tx('<p>No such page.</p>')));
   }
 
   /* ------------------------------------------------------------ komutlar */
@@ -361,53 +354,53 @@ function init(ctx) {
   }
 
   const wipeText = ({ had, rows }) => [
-    had ? '✅ Hesap bağlantın ve şifreli erişim anahtarın silindi (Discord tarafında da iptal edildi).' : 'ℹ️ Kayıtlı bir hesap bağlantın yoktu.',
-    rows ? `✅ ${rows} sunucudaki üye kaydın (roller, aktivite sayaçları) silindi. Sunucuda kalmaya devam edersen temel kayıt yeniden oluşabilir.` : null,
-    'Kurtarma bildirimi iznin de geri çekildi; olay günlüklerindeki kimliğin takma adla değiştirildi.',
-    'Not: moderasyon vakaları saklama süresi dolana kadar tutulur; açık bir güvenlik soruşturması varsa ilgili kayıtlar incelemenin sonuna dek saklanabilir.',
+    had ? tx('✅ Your account link and encrypted access token were deleted (also revoked on Discord\'s side).') : tx('ℹ️ You had no account link on record.'),
+    rows ? tx('✅ Your member record (roles, activity counters) in {rows} servers was deleted. If you stay in a server, a basic record may be created again.', { rows }) : null,
+    tx('Your recovery-notice consent was also withdrawn; your identity in the event logs was replaced with a pseudonym.'),
+    tx('Note: moderation cases are kept until the retention period ends; if there is an open security investigation, the related records may be kept until it is finished.'),
   ].filter(Boolean).join('\n');
 
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('hesap')
-      .setDescription('Hesap bağlantısı ve kayıtlı verilerin')
+      .setName('account')
+      .setDescription('Your account link and stored data')
       .setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('baglan').setDescription('Hesabını güvenlik için bağla (isteğe bağlı)'))
-      .addSubcommand((s) => s.setName('kod').setDescription('Yetkilendirme sonrası sayfada gösterilen kodu gir')
-        .addStringOption((o) => o.setName('kod').setDescription('Sayfada gösterilen kod').setRequired(true).setMaxLength(120)))
-      .addSubcommand((s) => s.setName('durum').setDescription('Neler saklanıyor?'))
-      .addSubcommand((s) => s.setName('sil').setDescription('Bağlantını ve kayıtlı verilerini sil')),
+      .addSubcommand((s) => s.setName('link').setDescription('Link your account for security (optional)'))
+      .addSubcommand((s) => s.setName('code').setDescription('Enter the code shown on the page after authorizing')
+        .addStringOption((o) => o.setName('code').setDescription('The code shown on the page').setRequired(true).setMaxLength(120)))
+      .addSubcommand((s) => s.setName('status').setDescription('What is stored?'))
+      .addSubcommand((s) => s.setName('unlink').setDescription('Delete your link and stored data')),
     async (i) => {
       const sub = i.options.getSubcommand();
-      if (sub === 'sil') return respond(i, wipeText(await wipeUser(i.user.id)));
-      if (sub === 'durum') {
+      if (sub === 'unlink') return respond(i, wipeText(await wipeUser(i.user.id)));
+      if (sub === 'status') {
         const rec = store.data.oauth[i.user.id];
         const regs = Object.values(store.data.members).filter((r) => r[i.user.id]).length;
         return respond(i, [
-          `**Hesap bağlantısı:** ${rec ? `var (${(rec.scope || '').split(' ').join(', ')})` : 'yok'}`,
-          `**Üye kaydı:** ${regs} sunucuda (kimlik, roller, aktivite sayaçları — mesaj içeriği saklanmaz)`,
-          'Silmek için `/hesap sil`.',
+          tx('**Account link:** {v}', { v: rec ? tx('yes ({join})', { join: (rec.scope || '').split(' ').join(', ') }) : tx('none') }),
+          tx('**Member record:** in {regs} servers (identity, roles, activity counters — message content is not stored)', { regs }),
+          tx('To delete, use `/account unlink`.'),
         ].join('\n'));
       }
-      if (!enabledFor(i.guildId)) return respond(i, 'ℹ️ Hesap bağlama bu sunucuda kapalı.');
-      if (sub === 'baglan') {
+      if (!enabledFor(i.guildId)) return respond(i, tx('ℹ️ Account linking is off on this server.'));
+      if (sub === 'link') {
         const link = api.personalLink(i.guildId, i.user.id);
         const manual = mode() === 'manual';
         return respond(i, [
-          '🔐 **Hesabını bağla (isteğe bağlı)**',
-          `1) Şu bağlantıyı aç ve izin ver: ${link}`,
-          manual ? '2) Sayfada görünen **kodu** kopyala ve buraya `/hesap kod` ile yapıştır.' : '2) İşlem bitince otomatik doğrulanırsın.',
-          'Bağlarsan, sunucuya erişim kaybolursa sana yedek sunucu duyurusunun DM ile gönderilmesini kabul etmiş olursun (isteğe bağlı; `/izni-iptal` ile geri çekersin).',
-          'Şifren istenmez; mesajların okunmaz. Neler saklandığı: `/privacy`. İstediğin an `/hesap sil`.',
+          tx('🔐 **Link your account (optional)**'),
+          tx('1) Open this link and grant access: {link}', { link }),
+          manual ? tx('2) Copy the **code** shown on the page and paste it here with `/account code`.') : tx('2) Once that\'s done you\'ll be verified automatically.'),
+          tx('If you link, you agree that if access to the server is lost, the backup-server announcement may be sent to you by DM (optional; withdraw with `/opt-out`).'),
+          tx('Your password is never requested; your messages are not read. What is stored: `/privacy`. You can use `/account unlink` any time.'),
         ].join('\n'));
       }
       // kod
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      const code = i.options.getString('kod', true).trim().replace(/^.*[?&]code=/, '').split('&')[0];
+      const code = i.options.getString('code', true).trim().replace(/^.*[?&]code=/, '').split('&')[0];
       try {
         const user = await completeLink({ code, gid: i.guildId, expectUid: i.user.id });
         await ctx.raid.markVerified(i.guild, user.id, 'oauth');
-        return respond(i, '✅ Hesabın bağlandı ve doğrulandın. Teşekkürler! Verilerini istediğin an `/hesap sil` ile silebilirsin.');
+        return respond(i, tx('✅ Your account is linked and you\'re verified. Thank you! You can delete your data any time with `/account unlink`.'));
       } catch (e) {
         return respond(i, `❌ ${friendly(e)}`);
       }

@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('./i18n');
 const crypto = require('crypto');
 const { MessageFlags, PermissionFlagsBits: P } = require('discord.js');
 
@@ -15,8 +16,8 @@ function createRouter() {
   const stats = { total: 0, errors: 0, denied: 0, lastMs: 0, maxMs: 0 };
 
   function addPrefix(kind, prefix, fn, meta = {}) {
-    if (!prefix) throw new Error(`${kind} öneki boş olamaz`);
-    if (comps[kind].some((c) => c.prefix === prefix)) throw new Error(`Yinelenen ${kind} öneki: ${prefix}`);
+    if (!prefix) throw new Error(`${kind} prefix cannot be empty`);
+    if (comps[kind].some((c) => c.prefix === prefix)) throw new Error(`Duplicate ${kind} prefix: ${prefix}`);
     comps[kind].push({ prefix, fn, meta });
     comps[kind].sort((a, b) => b.prefix.length - a.prefix.length); // en uzun önek önce eşleşsin
   }
@@ -52,7 +53,7 @@ function createRouter() {
 
   return {
     add(builder, handler, meta = {}) {
-      if (handlers.has(builder.name)) throw new Error(`Yinelenen komut adı: ${builder.name}`);
+      if (handlers.has(builder.name)) throw new Error(`Duplicate command name: ${builder.name}`);
       builders.push(builder);
       handlers.set(builder.name, { fn: handler, meta });
     },
@@ -65,7 +66,15 @@ function createRouter() {
     stats() { return { ...stats }; },
     prefixes() { return { button: comps.button.map((c) => c.prefix), select: comps.select.map((c) => c.prefix), modal: comps.modal.map((c) => c.prefix) }; },
 
-    async dispatch(ctx, interaction) {
+    // Every interaction runs with the server's language as the implicit locale (tx(...)).
+    dispatch(ctx, interaction) {
+      // Buttons pressed in DMs have no guild: the guild id embedded in the customId (e.g. kb:allow:<guildId>:<botId>) picks the language.
+      let gid = interaction.guildId;
+      if (!gid && typeof interaction.customId === 'string') { const m = /:(\d{15,25})(?::|$)/.exec(interaction.customId); if (m) gid = m[1]; }
+      return ctx.runIn(gid, () => this.run(ctx, interaction));
+    },
+
+    async run(ctx, interaction) {
       if (interaction.isAutocomplete?.()) {
         const ac = completers.get(interaction.commandName);
         if (!ac) return;
@@ -100,13 +109,13 @@ function createRouter() {
         stats.errors++;
         // Discord tarafında süresi dolmuş / zaten yanıtlanmış etkileşimler kullanıcıya hata göstermeyi gerektirmez.
         if (e && (e.code === 10062 || e.code === 40060)) {
-          ctx.log.warn(`etkileşim yanıtlanamadı (${e.code}): ${label}`);
+          ctx.log.warn(`could not reply to interaction (${e.code}): ${label}`);
         } else {
           const id = crypto.randomBytes(3).toString('hex');
-          ctx.log.error(`etkileşim hatası [${id}] ${label}:`, e);
+          ctx.log.error(`interaction error [${id}] ${label}:`, e);
           const msg = e && e.code === 50013
-            ? (ctx.t ? ctx.t(interaction.guildId, 'err.botPerm', { perm: 'bu işlem için gereken izin / rol sırası' }) : 'Botun yetkisi yetersiz.')
-            : (ctx.t ? ctx.t(interaction.guildId, 'err.generic', { id }) : `Bir hata oluştu (${id}).`);
+            ? (ctx.t ? ctx.t(interaction.guildId, 'err.botPerm', { perm: tx('the permission / role order required for this action') }) : tx('The bot\'s permissions are insufficient.'))
+            : (ctx.t ? ctx.t(interaction.guildId, 'err.generic', { id }) : tx('An error occurred ({id}).', { id }));
           await reply(interaction, msg);
         }
       } finally {
@@ -117,7 +126,7 @@ function createRouter() {
 
     async register(client, guildIds) {
       const json = this.json();
-      if (json.length > 100) throw new Error(`Komut sayısı Discord sınırını aşıyor: ${json.length}/100`);
+      if (json.length > 100) throw new Error(`Command count exceeds the Discord limit: ${json.length}/100`);
       const ids = guildIds && guildIds.length ? guildIds : [...client.guilds.cache.keys()];
       let ok = 0;
       for (const gid of ids) {
@@ -125,7 +134,7 @@ function createRouter() {
           await client.application.commands.set(json, gid);
           ok++;
         } catch (e) {
-          console.warn(`[komutlar] ${gid} için kaydedilemedi: ${e.message}`);
+          console.warn(`[commands] could not be registered for ${gid}: ${e.message}`);
         }
       }
       return ok;

@@ -1,8 +1,8 @@
 // Run: bun test test/ticket.test.mjs
 // Uses an in-memory store and fake Discord objects, so no token or database is needed.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { PermissionFlagsBits as P } from 'discord.js';
-import { PRIORITIES, TYPES, buildOverwrites, channelName, formatDuration, install, normalizePriority, pgStore, renderTranscript, snowflakeTime, withPriorityEmoji } from '../ticket.mjs';
+import { ChannelType, PermissionFlagsBits as P } from 'discord.js';
+import { DEFAULT_TYPES, LEGACY_TYPES, PRIORITIES, buildOverwrites, channelName, effectivePanel, formatDuration, install, normalizePriority, pgStore, renderTranscript, snowflakeTime, withPriorityEmoji } from '../ticket.mjs';
 
 /* ---------- in-memory store with the same interface as pgStore ---------- */
 function memStore() {
@@ -10,13 +10,18 @@ function memStore() {
   const tickets = [];
   const bans = new Map(); // `${guild}:${user}` -> { userId, reason }
   let id = 0;
-  const c = (g) => { if (!cfg.has(g)) cfg.set(g, { categoryId: null, logChannelId: null, panelChannelId: null, panelMessageId: null, staffRoles: [], maxOpen: 2, counter: 0, autoCloseHours: 48 }); return cfg.get(g); };
+  const c = (g) => { if (!cfg.has(g)) cfg.set(g, { categoryId: null, logChannelId: null, panelChannelId: null, panelMessageId: null, staffRoles: [], maxOpen: 2, counter: 0, autoCloseHours: 48, panelTitle: null, panelDescription: null, panelFooter: null, panelColor: null, panelImage: null, panelThumbnail: null, welcomeMessage: null, types: null, ratingDm: null, transcriptDm: null }); return cfg.get(g); };
   return {
     tickets,
     async init() {},
-    async getConfig(g) { const x = c(g); return { ...x, staffRoles: [...x.staffRoles] }; },
+    async getConfig(g) { const x = c(g); return { ...x, staffRoles: [...x.staffRoles], types: x.types ? JSON.parse(JSON.stringify(x.types)) : null }; },
     async saveSetup(g, s) { Object.assign(c(g), s); },
     async setStaff(g, roles) { c(g).staffRoles = [...roles]; },
+    async setPanelMessage(g, ch, msg) { Object.assign(c(g), { panelChannelId: ch, panelMessageId: msg }); },
+    async setPanelStyle(g, st) { Object.assign(c(g), { panelTitle: st.title ?? null, panelDescription: st.description ?? null, panelFooter: st.footer ?? null, panelColor: st.color ?? null, panelImage: st.image ?? null, panelThumbnail: st.thumbnail ?? null }); },
+    async setWelcome(g, text) { c(g).welcomeMessage = text ?? null; },
+    async setTypes(g, types) { c(g).types = types ? JSON.parse(JSON.stringify(types)) : null; },
+    async setOptions(g, o) { Object.assign(c(g), { maxOpen: o.maxOpen, ratingDm: o.ratingDm ?? null, transcriptDm: o.transcriptDm ?? null }); },
     async nextNumber(g) { return ++c(g).counter; },
     async setAutoClose(g, h) { c(g).autoCloseHours = h; },
     async create(t) { const r = { ...t, id: ++id, status: 'open', claimedBy: null, priority: 'none', rating: null, logChannelId: null, logMessageId: null, warnMsgId: null, warnedAt: null, lastActivity: null }; tickets.push(r); return { ...r }; },
@@ -132,7 +137,7 @@ function inter(env, { userId, perms, roles, channelId = 'panel', customId, type 
     editReply: async (p) => { out.edits.push(p); },
     update: async (p) => { out.updates.push(p); },
     followUp: async (p) => { out.follow.push(p); },
-    showModal: async (m) => { out.modals.push(m); },
+    showModal: async (m) => { out.modals.push(m); }, deferUpdate: async () => { i.deferred = true; },
     ...rest,
   };
   return { i, out };
@@ -142,14 +147,17 @@ const fire = async (env, i) => { for (const h of env.handlers.interactionCreate)
 const text = (x) => (typeof x === 'string' ? x : x?.content || '');
 
 function slash(env, { userId, perms, roles, channelId = 'panel', group = null, sub, opts = {} }) {
-  const out = { replies: [], edits: [] };
+  const out = { replies: [], edits: [], modals: [] };
   const e = {
-    guildId: GID, guild: env.guild, channelId, channel: env.channels.get(channelId), user: { id: userId, username: `name_${userId}` },
+    commandName: 'ticket', guildId: GID, guild: env.guild, channelId, channel: env.channels.get(channelId), user: { id: userId, username: `name_${userId}` },
     ...mem(perms, roles),
     options: {
       getSubcommandGroup: () => group, getSubcommand: () => sub,
-      getRole: (k) => opts[k], getChannel: (k) => opts[k] ?? null, getInteger: (k) => opts[k] ?? null, getUser: (k) => opts[k], getString: (k) => opts[k] ?? null,
+      getRole: (k) => opts[k] ?? null, getChannel: (k) => opts[k] ?? null, getInteger: (k) => opts[k] ?? null, getUser: (k) => opts[k], getString: (k) => opts[k] ?? null, getBoolean: (k) => opts[k] ?? null,
+      getFocused: () => opts.focused ?? '',
     },
+    showModal: async (m) => { out.modals.push(m); }, respond: async (c) => { out.choices = c; },
+    isAutocomplete: () => !!opts.autocomplete, isChatInputCommand: () => !opts.autocomplete,
     reply: async (p) => { out.replies.push(p); }, deferReply: async () => {}, editReply: async (p) => { out.edits.push(p); },
   };
   return { e, out };
@@ -203,22 +211,22 @@ describe('helpers', () => {
   });
 
   test('every ticket type fits Discord modal limits', () => {
-    expect(TYPES.length).toBe(7);
-    for (const t of TYPES) {
+    expect(DEFAULT_TYPES.length).toBe(6);
+    for (const t of DEFAULT_TYPES) {
       expect(t.questions.length).toBeGreaterThan(0);
       expect(t.questions.length).toBeLessThanOrEqual(5);
-      for (const q of t.questions) for (const l of ['en', 'tr', 'az']) expect(q.label[l].length).toBeLessThanOrEqual(45);
-      for (const l of ['en', 'tr', 'az']) expect(t.name[l].length).toBeLessThanOrEqual(45);
+      for (const q of t.questions) for (const l of ['en', 'tr', 'az']) expect((q.label[l] || '').length).toBeLessThanOrEqual(45);
+      for (const l of ['en', 'tr', 'az']) expect((t.name[l] || '').length).toBeLessThanOrEqual(45);
     }
   });
 });
 
 /* ------------------------------------------------------------------ staff role command */
-describe('/ticket yetkili', () => {
+describe('/ticket staff', () => {
   const role = { id: ROLE_STAFF };
 
   test('a normal member cannot add a staff role', async () => {
-    const { e, out } = slash(env, { userId: USER, group: 'yetkili', sub: 'ekle', opts: { rol: role } });
+    const { e, out } = slash(env, { userId: USER, group: 'staff', sub: 'add', opts: { role } });
     await env.getCommand().execute(e);
     expect(text(out.replies[0])).toContain('🔒');
     expect((await store.getConfig(GID)).staffRoles).toEqual([]);
@@ -226,39 +234,39 @@ describe('/ticket yetkili', () => {
 
   test('a support-role member (not admin) cannot add a staff role either', async () => {
     await store.setStaff(GID, [ROLE_STAFF]);
-    const { e, out } = slash(env, { userId: STAFF, roles: [ROLE_STAFF], group: 'yetkili', sub: 'ekle', opts: { rol: { id: 'r-other' } } });
+    const { e, out } = slash(env, { userId: STAFF, roles: [ROLE_STAFF], group: 'staff', sub: 'add', opts: { role: { id: 'r-other' } } });
     await env.getCommand().execute(e);
     expect(text(out.replies[0])).toContain('🔒');
     expect((await store.getConfig(GID)).staffRoles).toEqual([ROLE_STAFF]);
   });
 
   test('Manage Server can add, list, and remove; duplicates are refused', async () => {
-    const as = (sub, opts) => slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'yetkili', sub, opts });
-    let r = as('ekle', { rol: role }); await env.getCommand().execute(r.e);
+    const as = (sub, opts) => slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'staff', sub, opts });
+    let r = as('add', { role }); await env.getCommand().execute(r.e);
     expect((await store.getConfig(GID)).staffRoles).toEqual([ROLE_STAFF]);
     expect(text(r.out.replies[0])).toContain('✅');
 
-    r = as('ekle', { rol: role }); await env.getCommand().execute(r.e);
+    r = as('add', { role }); await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('already');
     expect((await store.getConfig(GID)).staffRoles).toEqual([ROLE_STAFF]);
 
-    r = as('liste', {}); await env.getCommand().execute(r.e);
+    r = as('list', {}); await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain(`<@&${ROLE_STAFF}>`);
 
-    r = as('sil', { rol: role }); await env.getCommand().execute(r.e);
+    r = as('remove', { role }); await env.getCommand().execute(r.e);
     expect((await store.getConfig(GID)).staffRoles).toEqual([]);
-    r = as('sil', { rol: role }); await env.getCommand().execute(r.e);
+    r = as('remove', { role }); await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('not a support role');
   });
 
   test('Administrator and bot owners also work', async () => {
-    let r = slash(env, { userId: ADMIN, perms: [P.Administrator], group: 'yetkili', sub: 'ekle', opts: { rol: role } });
+    let r = slash(env, { userId: ADMIN, perms: [P.Administrator], group: 'staff', sub: 'add', opts: { role } });
     await env.getCommand().execute(r.e);
     expect((await store.getConfig(GID)).staffRoles).toEqual([ROLE_STAFF]);
 
     await store.setStaff(GID, []);
     Bun.env.OWNER_IDS = `x, ${USER2}`;
-    r = slash(env, { userId: USER2, group: 'yetkili', sub: 'ekle', opts: { rol: role } });
+    r = slash(env, { userId: USER2, group: 'staff', sub: 'add', opts: { role } });
     await env.getCommand().execute(r.e);
     expect((await store.getConfig(GID)).staffRoles).toEqual([ROLE_STAFF]);
   });
@@ -267,7 +275,7 @@ describe('/ticket yetkili', () => {
     expect(env.getCommand().slashOnly).toBe(true);
     expect(env.getCommand().data.name).toBe('ticket');
     const json = env.getCommand().data.toJSON();
-    expect(json.options.map((o) => o.name).sort()).toEqual(['cikar', 'durum', 'ekle', 'istatistik', 'karaliste', 'kur', 'otomatik-kapat', 'yetkili']);
+    expect(json.options.map((o) => o.name).sort()).toEqual(['add','autoclose','blacklist','panel','remove','settings','setup','staff','stats','status','type','welcome']);
     expect(JSON.stringify(json).length).toBeLessThan(8000); // Discord limit per command
     // required options must come before optional ones
     const walk = (o) => { if (o.options) { const req = o.options.map((x) => !!x.required); expect(req).toEqual([...req].sort((a, b) => Number(b) - Number(a))); o.options.forEach(walk); } };
@@ -279,38 +287,38 @@ describe('/ticket yetkili', () => {
 async function setup({ withStaff = true, maxOpen } = {}) {
   if (withStaff) await store.setStaff(GID, [ROLE_STAFF]);
   const r = slash(env, {
-    userId: ADMIN, perms: [P.ManageGuild], sub: 'kur',
-    opts: { 'panel-kanal': env.channels.get('panel'), kategori: env.channels.get('cat'), 'log-kanal': env.channels.get('log'), 'maks-acik': maxOpen ?? null },
+    userId: ADMIN, perms: [P.ManageGuild], sub: 'setup',
+    opts: { 'panel-channel': env.channels.get('panel'), category: env.channels.get('cat'), 'log-channel': env.channels.get('log'), 'max-open': maxOpen ?? null },
   });
   await env.getCommand().execute(r.e);
   return r;
 }
 
-async function openTicket(userId, typeId = 'bug', fields = { q0: '1.2.3', q1: 'it broke', q2: '' }) {
+async function openTicket(userId, typeId = 'bug', fields = { q0: 'it broke', q1: '' }) {
   const { i, out } = inter(env, { userId, type: 'modal', customId: `tk:form:${typeId}`, fields });
   await fire(env, i);
   return { i, out };
 }
 
 describe('setup', () => {
-  test('non-admin cannot run kur', async () => {
-    const r = slash(env, { userId: USER, sub: 'kur', opts: { 'panel-kanal': env.channels.get('panel'), kategori: env.channels.get('cat') } });
+  test('non-admin cannot run setup', async () => {
+    const r = slash(env, { userId: USER, sub: 'setup', opts: { 'panel-channel': env.channels.get('panel'), category: env.channels.get('cat') } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('🔒');
     expect(env.sent.length).toBe(0);
   });
 
-  test('kur posts a panel with 7 buttons in 2 rows and saves the config', async () => {
+  test('setup posts a panel with the default types in 2 rows and saves the config', async () => {
     const r = await setup({ withStaff: false });
     const panel = env.sent.find((s) => s.channelId === 'panel').payload;
     const buttons = panel.components.flatMap((row) => row.components.map((b) => b.toJSON().custom_id));
     expect(panel.components.length).toBe(2);
-    expect(buttons).toEqual(TYPES.map((t) => `tk:open:${t.id}`));
+    expect(buttons).toEqual(DEFAULT_TYPES.map((t) => `tk:open:${t.id}`));
     const cfg = await store.getConfig(GID);
     expect(cfg.categoryId).toBe('cat');
     expect(cfg.logChannelId).toBe('log');
     expect(cfg.maxOpen).toBe(2);
-    expect(text(r.out.edits[0])).toContain('/ticket yetkili ekle'); // reminds about the missing staff role
+    expect(text(r.out.edits[0])).toContain('/ticket staff add'); // reminds about the missing staff role
   });
 });
 
@@ -329,7 +337,7 @@ describe('opening a ticket', () => {
 
   test('every button opens a modal with the right number of inputs', async () => {
     await setup();
-    for (const t of TYPES) {
+    for (const t of DEFAULT_TYPES) {
       const { i, out } = inter(env, { userId: `${USER}-${t.id}`, customId: `tk:open:${t.id}` });
       await fire(env, i);
       const m = out.modals[0].toJSON();
@@ -350,7 +358,7 @@ describe('opening a ticket', () => {
 
     const t = store.tickets[0];
     expect(t).toMatchObject({ number: 1, channelId: ch.id, openerId: USER, type: 'bug', status: 'open' });
-    expect(t.answers.map((a) => a.a)).toEqual(['1.2.3', 'it broke', '']);
+    expect(t.answers.map((a) => a.a)).toEqual(['it broke', '']);
 
     const msg = env.sent.find((s) => s.channelId === ch.id).payload;
     expect(msg.content).toContain(`<@${USER}>`);
@@ -505,25 +513,25 @@ describe('closing', () => {
 describe('add / remove people', () => {
   test('staff can add a user in a ticket; outsiders cannot; the owner cannot be removed', async () => {
     const ch = await withTicket();
-    let r = slash(env, { userId: USER2, channelId: ch, sub: 'ekle', opts: { kullanici: { id: USER2 } } });
+    let r = slash(env, { userId: USER2, channelId: ch, sub: 'add', opts: { user: { id: USER2 } } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('🔒');
 
     const edits = [];
     env.channels.get(ch).permissionOverwrites.edit = async (id, perms) => { edits.push({ id, perms }); };
-    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: ch, sub: 'ekle', opts: { kullanici: { id: USER2 } } });
+    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: ch, sub: 'add', opts: { user: { id: USER2 } } });
     await env.getCommand().execute(r.e);
     expect(edits[0].id).toBe(USER2);
     expect(edits[0].perms.ViewChannel).toBe(true);
 
-    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: ch, sub: 'cikar', opts: { kullanici: { id: USER } } });
+    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: ch, sub: 'remove', opts: { user: { id: USER } } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('cannot remove');
   });
 
   test('add outside a ticket channel is refused', async () => {
     await withTicket();
-    const r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: 'panel', sub: 'ekle', opts: { kullanici: { id: USER2 } } });
+    const r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], channelId: 'panel', sub: 'add', opts: { user: { id: USER2 } } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('not a ticket');
   });
@@ -679,15 +687,15 @@ describe('rating', () => {
     expect(store.tickets[0].rating).toBe(5);
   });
 
-  test('/ticket istatistik is staff only and shows the average', async () => {
+  test('/ticket stats is staff only and shows the average', async () => {
     const ch = await closedWithLog();
     store.tickets[0].claimedBy = STAFF;
     await fire(env, dmClick(USER, 4).i);
-    let r = slash(env, { userId: USER, sub: 'istatistik' });
+    let r = slash(env, { userId: USER, sub: 'stats' });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('🔒');
 
-    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], sub: 'istatistik' });
+    r = slash(env, { userId: STAFF, roles: [ROLE_STAFF], sub: 'stats' });
     await env.getCommand().execute(r.e);
     const embed = r.out.replies[0].embeds[0].toJSON();
     expect(embed.fields.find((f) => f.name === 'Average rating').value).toBe('⭐ 4.0 (1)');
@@ -698,12 +706,12 @@ describe('rating', () => {
 });
 
 describe('blacklist', () => {
-  const ban = (userId, opts, perms = [P.ManageGuild]) => slash(env, { userId, perms, group: 'karaliste', sub: 'ekle', opts });
+  const ban = (userId, opts, perms = [P.ManageGuild]) => slash(env, { userId, perms, group: 'blacklist', sub: 'add', opts });
 
   test('only admins can use it', async () => {
     await store.setStaff(GID, [ROLE_STAFF]);
     for (const [uid, roles] of [[USER, []], [STAFF, [ROLE_STAFF]]]) {
-      const r = slash(env, { userId: uid, roles, group: 'karaliste', sub: 'ekle', opts: { kullanici: { id: USER2 } } });
+      const r = slash(env, { userId: uid, roles, group: 'blacklist', sub: 'add', opts: { user: { id: USER2 } } });
       await env.getCommand().execute(r.e);
       expect(text(r.out.replies[0])).toContain('🔒');
     }
@@ -712,7 +720,7 @@ describe('blacklist', () => {
 
   test('a blocked user cannot open a form or submit one; unblocking restores access', async () => {
     await setup({ maxOpen: 5 });
-    let r = ban(ADMIN, { kullanici: { id: USER2 }, sebep: 'spam' });
+    let r = ban(ADMIN, { user: { id: USER2 }, reason: 'spam' });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('🚫');
 
@@ -726,7 +734,7 @@ describe('blacklist', () => {
     expect(store.tickets.length).toBe(0);
     expect(env.created.length).toBe(0);
 
-    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'sil', opts: { kullanici: { id: USER2 } } });
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'blacklist', sub: 'remove', opts: { user: { id: USER2 } } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('✅');
     const ok = inter(env, { userId: USER2, customId: 'tk:open:bug' });
@@ -735,30 +743,30 @@ describe('blacklist', () => {
   });
 
   test('duplicates, self, bots, missing entries and the list', async () => {
-    let r = ban(ADMIN, { kullanici: { id: USER2 }, sebep: 'spam' });
+    let r = ban(ADMIN, { user: { id: USER2 }, reason: 'spam' });
     await env.getCommand().execute(r.e);
-    r = ban(ADMIN, { kullanici: { id: USER2 } });
+    r = ban(ADMIN, { user: { id: USER2 } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('already blocked');
 
-    r = ban(ADMIN, { kullanici: { id: ADMIN } });
+    r = ban(ADMIN, { user: { id: ADMIN } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('cannot block');
-    r = ban(ADMIN, { kullanici: { id: 'some-bot', bot: true } });
+    r = ban(ADMIN, { user: { id: 'some-bot', bot: true } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('cannot block');
     expect(await store.countBans(GID)).toBe(1);
 
-    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'liste' });
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'blacklist', sub: 'list' });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain(`<@${USER2}> — spam`);
 
-    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'sil', opts: { kullanici: { id: USER } } });
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'blacklist', sub: 'remove', opts: { user: { id: USER } } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('not blocked');
 
     await store.unban(GID, USER2);
-    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'karaliste', sub: 'liste' });
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], group: 'blacklist', sub: 'list' });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('Nobody');
   });
@@ -846,20 +854,20 @@ describe('auto-close after silence', () => {
     expect(store.tickets[0].status).toBe('open');
   });
 
-  test('/ticket otomatik-kapat: admin only, custom hours, 0 turns it off', async () => {
+  test('/ticket autoclose: admin only, custom hours, 0 turns it off', async () => {
     const { ch, t0 } = await aged();
-    let r = slash(env, { userId: USER, sub: 'otomatik-kapat', opts: { saat: 24 } });
+    let r = slash(env, { userId: USER, sub: 'autoclose', opts: { hours: 24 } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('🔒');
     expect((await store.getConfig(GID)).autoCloseHours).toBe(48);
 
-    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'otomatik-kapat', opts: { saat: 24 } });
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'autoclose', opts: { hours: 24 } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('24 hours');
     await sweep(t0 + 19 * H); // 75% of 24h = 18h
     expect(store.tickets[0].warnMsgId).toBeTruthy();
 
-    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'otomatik-kapat', opts: { saat: 0 } });
+    r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'autoclose', opts: { hours: 0 } });
     await env.getCommand().execute(r.e);
     expect(text(r.out.replies[0])).toContain('off');
     await sweep(t0 + 500 * H);
@@ -888,15 +896,335 @@ describe('auto-close after silence', () => {
   });
 });
 
-describe('durum shows the new settings', () => {
+describe('status shows the new settings', () => {
   test('auto-close, blocked users and rating', async () => {
     await setup();
     await store.ban(GID, USER2, null, ADMIN);
-    const r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'durum' });
+    const r = slash(env, { userId: ADMIN, perms: [P.ManageGuild], sub: 'status' });
     await env.getCommand().execute(r.e);
     const f = Object.fromEntries(r.out.replies[0].embeds[0].toJSON().fields.map((x) => [x.name, x.value]));
-    expect(f['Auto-close']).toBe('48h');
+    expect(f['Auto-close']).toContain('48h');
     expect(f['Blocked users']).toBe('1');
     expect(f['Average rating']).toBe('— (0)');
+  });
+});
+
+/* ------------------------------------------------------------------ global + customizable */
+const admin = (extra = {}) => ({ userId: ADMIN, perms: [P.ManageGuild], ...extra });
+const modalSubmit = (customId, fields, who = admin()) => inter(env, { ...who, type: 'modal', customId, fields });
+const typeFields = (o = {}) => ({ name: 'Appeals', emoji: '⚖️', desc: 'Ban appeals', questions: 'Your user ID\nWhy should we unban you? [long]\nAnything else? [optional]', welcome: 'Hi {user}, appeal #{number}', ...o });
+const panelEmbed = async () => { const c = await store.getConfig(GID); return env.channels.get('panel').msgs.get(c.panelMessageId).embeds[0]; };
+async function freshSetup(opts = {}) {
+  const r = slash(env, { ...admin(), sub: 'setup', opts });
+  await env.getCommand().execute(r.e);
+  return r;
+}
+
+describe('defaults and zero-config setup', () => {
+  test('the built-in types follow the server language (az falls back to English where missing)', () => {
+    const names = (lang) => DEFAULT_TYPES.map((t) => (t.name[lang] || t.name.en));
+    expect(names('en')).toContain('Support');
+    expect(names('tr')).toContain('Destek');
+    expect(names('az').every((n) => n.length > 0)).toBe(true);
+    expect(effectivePanel({}, 'en').title).not.toBe(effectivePanel({}, 'tr').title);
+  });
+
+  test('setup with NO options creates a private category + a staff-only log channel and posts the default panel here', async () => {
+    const r = await freshSetup({ 'staff-role': { id: ROLE_STAFF } });
+    const cat = env.created.find((c) => c.opts.type === ChannelType.GuildCategory);
+    const log = env.created.find((c) => c.opts.name === 'ticket-logs');
+    expect(cat.opts.name).toBe('Tickets');
+    expect(cat.opts.permissionOverwrites[0]).toEqual({ id: GID, deny: [P.ViewChannel] });
+    expect(log.opts.parent).toBe(cat.ch.id);
+    expect(log.opts.permissionOverwrites[0]).toEqual({ id: GID, deny: [P.ViewChannel] });
+    const cfg = await store.getConfig(GID);
+    expect(cfg).toMatchObject({ categoryId: cat.ch.id, logChannelId: log.ch.id, panelChannelId: 'panel', staffRoles: [ROLE_STAFF], maxOpen: 2 });
+    const panel = env.sent.find((x) => x.channelId === 'panel').payload;
+    expect(panel.embeds[0].toJSON().title).toBe(effectivePanel({}, 'en').title);
+    expect(panel.components.flatMap((row) => row.components.map((b) => b.toJSON().custom_id))).toEqual(DEFAULT_TYPES.map((t) => `tk:open:${t.id}`));
+    expect(text(r.out.edits[0])).toContain('/ticket panel edit');
+    // and members can open a ticket right away
+    const { out } = await openTicket(USER, 'support', { q0: 'help' });
+    expect(text(out.edits[0])).toContain('<#');
+    expect(env.created.at(-1).opts.parent).toBe(cat.ch.id);
+  });
+
+  test('setup says exactly which permission is missing instead of failing', async () => {
+    env.guild.members.me = { permissions: { has: () => false } };
+    const r = await freshSetup();
+    expect(text(r.out.edits[0])).toContain('Manage Channels');
+    expect(env.created.length).toBe(0);
+  });
+
+  test('running setup again keeps every customization and edits the panel in place', async () => {
+    await freshSetup({ 'staff-role': { id: ROLE_STAFF } });
+    await store.setWelcome(GID, 'custom welcome');
+    await store.setTypes(GID, [{ id: 'one', emoji: '', name: 'Only', desc: '', welcome: null, questions: [] }]);
+    const before = (await store.getConfig(GID)).panelMessageId;
+    await freshSetup();
+    const cfg = await store.getConfig(GID);
+    expect(cfg.welcomeMessage).toBe('custom welcome');
+    expect(cfg.types.map((t) => t.id)).toEqual(['one']);
+    expect(cfg.panelMessageId).toBe(before);
+    expect(env.created.filter((c) => c.opts.name === 'Tickets').length).toBe(1);
+    expect(env.channels.get('panel').msgs.get(before).edits.length).toBe(1);
+  });
+
+  test('a non-admin cannot run any admin command (setup, panel, type, welcome, settings)', async () => {
+    for (const [group, sub] of [[null, 'setup'], ['panel', 'edit'], ['type', 'add'], [null, 'welcome'], [null, 'settings'], [null, 'status']]) {
+      const r = slash(env, { userId: USER, group, sub, opts: {} });
+      await env.getCommand().execute(r.e);
+      expect(text(r.out.replies[0])).toContain('🔒');
+      expect(r.out.modals.length).toBe(0);
+    }
+  });
+});
+
+describe('panel customization', () => {
+  beforeEach(async () => { await freshSetup({ 'staff-role': { id: ROLE_STAFF } }); });
+
+  test('/ticket panel edit opens a modal filled with the current texts; saving edits the panel message', async () => {
+    const r = slash(env, { ...admin(), group: 'panel', sub: 'edit' });
+    await env.getCommand().execute(r.e);
+    const m = r.out.modals[0].toJSON();
+    expect(m.custom_id).toBe('tk:cfg:panel:text');
+    expect(m.components.map((c) => c.components[0].custom_id)).toEqual(['title', 'description', 'footer']);
+    expect(m.components[0].components[0].value).toBe(effectivePanel({}, 'en').title);
+
+    const s = modalSubmit('tk:cfg:panel:text', { title: 'Help Desk', description: 'Click a button below.', footer: '-' });
+    await fire(env, s.i);
+    expect(text(s.out.edits[0])).toContain('✅');
+    const cfg = await store.getConfig(GID);
+    expect(cfg).toMatchObject({ panelTitle: 'Help Desk', panelDescription: 'Click a button below.', panelFooter: '' });
+    const e = await panelEmbed();
+    expect(e.title).toBe('Help Desk');
+    expect(e.footer).toBeUndefined();
+    // entering the default text again goes back to "follow the language"
+    const back = modalSubmit('tk:cfg:panel:text', { title: effectivePanel({}, 'en').title, description: '', footer: '' });
+    await fire(env, back.i);
+    expect((await store.getConfig(GID)).panelTitle).toBeNull();
+  });
+
+  test('invalid or oversized input saves nothing and shows what was typed', async () => {
+    const s = modalSubmit('tk:cfg:panel:text', { title: 'x'.repeat(300), description: 'd', footer: '' });
+    await fire(env, s.i);
+    expect(text(s.out.edits[0])).toContain('❌');
+    expect((await store.getConfig(GID)).panelTitle).toBeNull();
+    for (const fields of [{ color: 'red', image: '', thumbnail: '' }, { color: '', image: 'http://insecure.example/a.png', thumbnail: '' }, { color: '', image: 'javascript:alert(1)', thumbnail: '' }]) {
+      const r = modalSubmit('tk:cfg:panel:style', fields);
+      await fire(env, r.i);
+      expect(text(r.out.edits[0])).toContain('❌');
+    }
+    expect((await store.getConfig(GID)).panelColor).toBeNull();
+  });
+
+  test('colour and https image are applied; non-admins cannot submit the modals', async () => {
+    const s = modalSubmit('tk:cfg:panel:style', { color: 'ff0000', image: 'https://img.example/banner.png', thumbnail: '' });
+    await fire(env, s.i);
+    const e = await panelEmbed();
+    expect(e.color).toBe(0xff0000);
+    expect(e.image.url).toBe('https://img.example/banner.png');
+    const bad = modalSubmit('tk:cfg:panel:text', { title: 'Hacked', description: 'x', footer: '' }, { userId: USER });
+    await fire(env, bad.i);
+    expect(text(bad.out.replies[0])).toContain('🔒');
+    expect((await store.getConfig(GID)).panelTitle).toBeNull();
+  });
+
+  test('panel send moves the panel to another channel and removes the old message', async () => {
+    const old = (await store.getConfig(GID)).panelMessageId;
+    const r = slash(env, { ...admin(), group: 'panel', sub: 'send', opts: { channel: env.channels.get('log') } });
+    await env.getCommand().execute(r.e);
+    const cfg = await store.getConfig(GID);
+    expect(cfg.panelChannelId).toBe('log');
+    expect(cfg.panelMessageId).not.toBe(old);
+  });
+});
+
+describe('ticket types', () => {
+  beforeEach(async () => { await freshSetup({ 'staff-role': { id: ROLE_STAFF } }); });
+  const addType = async (o) => { const r = modalSubmit('tk:cfg:type:add', typeFields(o)); await fire(env, r.i); return r; };
+
+  test('adding a type materializes the defaults, adds a stable id, refreshes the panel and works end to end', async () => {
+    const r = await addType();
+    expect(text(r.out.edits[0])).toContain('Appeals');
+    const cfg = await store.getConfig(GID);
+    expect(cfg.types.length).toBe(DEFAULT_TYPES.length + 1);
+    expect(cfg.types.at(-1)).toMatchObject({ id: 'appeals', emoji: '⚖️', name: 'Appeals', welcome: 'Hi {user}, appeal #{number}' });
+    expect(cfg.types.at(-1).questions).toEqual([
+      { label: 'Your user ID', long: false, required: true }, { label: 'Why should we unban you?', long: true, required: true }, { label: 'Anything else?', long: false, required: false },
+    ]);
+    const ids = (await panelEmbed(), env.channels.get('panel').msgs.get(cfg.panelMessageId).edits.at(-1).components.flatMap((row) => row.components.map((b) => b.toJSON().custom_id)));
+    expect(ids).toContain('tk:open:appeals');
+
+    const click = inter(env, { userId: USER, customId: 'tk:open:appeals' });
+    await fire(env, click.i);
+    expect(click.out.modals[0].toJSON().components.length).toBe(3);
+    await openTicket(USER, 'appeals', { q0: '123', q1: 'sorry', q2: '' });
+    const msg = env.sent.find((x) => x.channelId === store.tickets[0].channelId).payload;
+    expect(msg.embeds[0].toJSON().description).toBe(`Hi <@${USER}>, appeal #1`);
+  });
+
+  test('a type with no questions opens the ticket straight away', async () => {
+    await addType({ name: 'Quick', questions: '' });
+    const click = inter(env, { userId: USER, customId: 'tk:open:quick' });
+    await fire(env, click.i);
+    expect(click.out.modals.length).toBe(0);
+    expect(env.created.length).toBe(3); // category + log + ticket channel
+    expect(store.tickets[0].type).toBe('quick');
+  });
+
+  test('validation: duplicate name, bad emoji, too many / too long questions, long fields', async () => {
+    await addType();
+    const cases = [{ name: 'appeals' }, { name: 'support' }, { emoji: 'not an emoji' }, { questions: 'a\nb\nc\nd\ne\nf' }, { questions: 'q'.repeat(60) }, { name: '' }, { name: 'x'.repeat(41) }, { desc: 'd'.repeat(81) }];
+    for (const c of cases) {
+      const r = await addType({ name: 'Other Name', ...c });
+      expect(text(r.out.edits[0])).toContain('❌');
+    }
+    expect((await store.getConfig(GID)).types.length).toBe(DEFAULT_TYPES.length + 1);
+  });
+
+  test('ids are unique slugs and the list is capped at 10', async () => {
+    for (let n = 0; n < 4; n++) await addType({ name: `Same name ${n}`.replace(/\d/, '') .trim() + (n ? ` ${'x'.repeat(n)}` : '') });
+    const ids = (await store.getConfig(GID)).types.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every((id) => /^[a-z0-9-]{1,32}$/.test(id))).toBe(true);
+    expect(ids.length).toBe(10);
+    const over = await addType({ name: 'Eleventh' });
+    expect(text(over.out.edits[0])).toContain('❌');
+    const slash11 = slash(env, { ...admin(), group: 'type', sub: 'add' });
+    await env.getCommand().execute(slash11.e);
+    expect(slash11.out.modals.length).toBe(0);
+  });
+
+  test('edit keeps the id; remove and reset ask for confirmation; the last type cannot be removed', async () => {
+    await addType();
+    const open = slash(env, { ...admin(), group: 'type', sub: 'edit', opts: { type: 'appeals' } });
+    await env.getCommand().execute(open.e);
+    expect(open.out.modals[0].toJSON().custom_id).toBe('tk:cfg:type:edit:appeals');
+    const save = modalSubmit('tk:cfg:type:edit:appeals', typeFields({ name: 'Ban appeals', questions: 'Why?' }));
+    await fire(env, save.i);
+    const t = (await store.getConfig(GID)).types.find((x) => x.id === 'appeals');
+    expect(t).toMatchObject({ id: 'appeals', name: 'Ban appeals' });
+    expect(t.questions.length).toBe(1);
+
+    const rm = slash(env, { ...admin(), group: 'type', sub: 'remove', opts: { type: 'appeals' } });
+    await env.getCommand().execute(rm.e);
+    expect((await store.getConfig(GID)).types.some((x) => x.id === 'appeals')).toBe(true); // nothing yet: waiting for the button
+    expect(rm.out.replies[0].components[0].components.map((b) => b.toJSON().custom_id)).toEqual(['tk:cfm:rm:appeals', 'tk:cfm:no']);
+    const nope = inter(env, { ...admin(), customId: 'tk:cfm:no' });
+    await fire(env, nope.i);
+    expect((await store.getConfig(GID)).types.some((x) => x.id === 'appeals')).toBe(true);
+    const yes = inter(env, { userId: USER, customId: 'tk:cfm:rm:appeals' });
+    await fire(env, yes.i);
+    expect((await store.getConfig(GID)).types.some((x) => x.id === 'appeals')).toBe(true); // a non-admin cannot confirm
+    const ok = inter(env, { ...admin(), customId: 'tk:cfm:rm:appeals' });
+    await fire(env, ok.i);
+    expect((await store.getConfig(GID)).types.some((x) => x.id === 'appeals')).toBe(false);
+
+    const rs = slash(env, { ...admin(), group: 'type', sub: 'reset' });
+    await env.getCommand().execute(rs.e);
+    const reset = inter(env, { ...admin(), customId: 'tk:cfm:reset' });
+    await fire(env, reset.i);
+    expect((await store.getConfig(GID)).types).toBeNull();
+
+    await store.setTypes(GID, [{ id: 'solo', emoji: '', name: 'Solo', desc: '', welcome: null, questions: [] }]);
+    const last = slash(env, { ...admin(), group: 'type', sub: 'remove', opts: { type: 'solo' } });
+    await env.getCommand().execute(last.e);
+    expect(text(last.out.replies[0])).toContain('❌');
+  });
+
+  test('autocomplete suggests the server\'s own types by id', async () => {
+    await addType();
+    const a = slash(env, { userId: ADMIN, group: 'type', sub: 'edit', opts: { autocomplete: true, focused: 'appe' } });
+    await fire(env, a.e);
+    expect(a.out.choices).toEqual([{ name: '⚖️ Appeals', value: 'appeals' }]);
+  });
+
+  test('old tickets whose type no longer exists still render (legacy list, then the raw id)', async () => {
+    const ch = await withTicket();
+    store.tickets[0].type = 'review';
+    let r = inter(env, { ...staffOf(ch), customId: 'tk:claim' });
+    await fire(env, r.i);
+    expect(r.out.updates[0].embeds[0].toJSON().title).toContain('Code review');
+    store.tickets[0].type = 'zz-gone';
+    store.tickets[0].claimedBy = null;
+    r = inter(env, { ...staffOf(ch), customId: 'tk:claim' });
+    await fire(env, r.i);
+    expect(r.out.updates[0].embeds[0].toJSON().title).toContain('zz-gone');
+    expect(LEGACY_TYPES.map((t) => t.id)).toContain('review');
+  });
+});
+
+describe('welcome message and settings', () => {
+  beforeEach(async () => { await freshSetup({ 'staff-role': { id: ROLE_STAFF } }); });
+
+  test('placeholders are filled and @everyone / @here never ping', async () => {
+    const r = modalSubmit('tk:cfg:welcome', { text: 'Hello {user}! Topic: {type} #{number} @everyone @here {staff}' });
+    await fire(env, r.i);
+    expect((await store.getConfig(GID)).welcomeMessage).toContain('{user}');
+    await openTicket(USER, 'bug', { q0: 'x', q1: '' });
+    const msg = env.sent.find((x) => x.channelId === store.tickets[0].channelId).payload;
+    const d = msg.embeds[0].toJSON().description;
+    expect(d).toContain(`<@${USER}>`);
+    expect(d).toContain('Bug report');
+    expect(d).toContain('#1');
+    expect(d).toContain(`<@&${ROLE_STAFF}>`);
+    expect(d).not.toMatch(/@everyone|@here/);
+    expect(msg.allowedMentions).toEqual({ users: [USER], roles: [ROLE_STAFF] });
+  });
+
+  test('an empty welcome text goes back to the default; a too long one is refused', async () => {
+    await store.setWelcome(GID, 'x');
+    const r = modalSubmit('tk:cfg:welcome', { text: '' });
+    await fire(env, r.i);
+    expect((await store.getConfig(GID)).welcomeMessage).toBeNull();
+    const long = modalSubmit('tk:cfg:welcome', { text: 'w'.repeat(2000) });
+    await fire(env, long.i);
+    expect(text(long.out.edits[0])).toContain('❌');
+    expect((await store.getConfig(GID)).welcomeMessage).toBeNull();
+  });
+
+  test('settings: show defaults, change limit and toggles, and the rating / transcript DMs obey them', async () => {
+    let r = slash(env, { ...admin(), sub: 'settings' });
+    await env.getCommand().execute(r.e);
+    expect(text(r.out.replies[0])).toContain('default');
+    r = slash(env, { ...admin(), sub: 'settings', opts: { 'max-open': 4, 'rating-dm': false, 'transcript-dm': false } });
+    await env.getCommand().execute(r.e);
+    expect(await store.getConfig(GID)).toMatchObject({ maxOpen: 4, ratingDm: false, transcriptDm: false });
+    await openTicket(USER, 'bug', { q0: 'x', q1: '' });
+    const ch = store.tickets[0].channelId;
+    const a = inter(env, { userId: USER, channelId: ch, type: 'modal', customId: 'tk:closeform', fields: { reason: 'done' } });
+    await fire(env, a.i);
+    expect(store.tickets[0].status).toBe('closed');
+    expect(env.dms.length).toBe(0); // no transcript DM and no rating request
+  });
+});
+
+describe('server language', () => {
+  test('a Turkish server gets Turkish system text, but admin-written text is shown exactly as typed', async () => {
+    env.G.get = async () => 'tr';
+    await freshSetup({ 'staff-role': { id: ROLE_STAFF } });
+    const trTitle = effectivePanel({}, 'tr').title;
+    expect(trTitle).not.toBe(effectivePanel({}, 'en').title);
+    expect((await panelEmbed()).title).toBe(trTitle);
+    const open = inter(env, { userId: USER, customId: 'tk:open:support' });
+    await fire(env, open.i);
+    expect(open.out.modals[0].toJSON().components[0].components[0].label).toBe(DEFAULT_TYPES[0].questions[0].label.tr);
+    const s = modalSubmit('tk:cfg:panel:text', { title: 'Help Desk', description: 'Click below', footer: '' });
+    await fire(env, s.i);
+    expect((await panelEmbed()).title).toBe('Help Desk');
+    const st = slash(env, { ...admin(), sub: 'status' });
+    await env.getCommand().execute(st.e);
+    expect(JSON.stringify(st.out.replies[0].embeds[0].toJSON())).not.toContain('Support role');
+  });
+
+  test('every command name, subcommand and option is English and the command stays small', () => {
+    const json = env.getCommand().data.toJSON();
+    const names = [];
+    const walk = (o) => { names.push(o.name); (o.options || []).forEach(walk); };
+    walk(json);
+    expect(names.filter((n) => /[çğıöşüÇĞİÖŞÜ]/.test(n) || ['kur', 'yetkili', 'karaliste', 'ekle', 'sil', 'liste', 'durum', 'kullanici', 'sebep', 'saat', 'rol', 'kategori'].includes(n))).toEqual([]);
+    expect(JSON.stringify(json).length).toBeLessThan(6000);
+    expect(json.options.length).toBeLessThanOrEqual(25);
   });
 });

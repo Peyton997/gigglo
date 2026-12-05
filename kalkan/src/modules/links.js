@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Akıllı bağlantı sınıflandırma: GIF'ler link sayılmaz, davet/scam/çalıştırılabilir/bilinmeyen bağlantılar engellenir.
 const net = require('net');
 
@@ -130,41 +131,41 @@ const allow = (type) => ({ action: 'allow', type });
 function classify(info, opts = {}) {
   const blockedExt = opts.blockedExt || DEFAULT_BLOCKED_EXT;
   const { host, hostBare, path, ext } = info;
-  if (info.invalid) return block('unknown', 'Geçersiz biçimli bağlantı', 'high');
+  if (info.invalid) return block('unknown', tx('Malformed link'), 'high');
 
-  if (net.isIP(host.replace(/^\[|\]$/g, '')) !== 0) return block('ip', 'IP adresi bağlantısı', 'high');
-  if (host.startsWith('xn--') || host.includes('.xn--')) return block('punycode', 'Taklit (punycode) alan adı', 'high');
+  if (net.isIP(host.replace(/^\[|\]$/g, '')) !== 0) return block('ip', tx('IP address link'), 'high');
+  if (host.startsWith('xn--') || host.includes('.xn--')) return block('punycode', tx('Lookalike (punycode) domain'), 'high');
 
   // Davet bağlantıları
   const inv = inviteCodes(`${hostBare}${path}`);
   if (inv.length || /^(discord\.gg|dsc\.gg|invite\.gg)$/.test(hostBare)) {
     const code = (inv[0] || path.replace(/^\/+/, '').split('/')[0] || '').toLowerCase();
     if ((opts.allowInviteCodes || []).map((c) => c.toLowerCase()).includes(code)) return allow('own-invite');
-    return opts.blockInvites === false ? allow('invite') : block('invite', 'Discord daveti / reklam');
+    return opts.blockInvites === false ? allow('invite') : block('invite', tx('Discord invite / advertising'));
   }
   if (hostMatches(hostBare, ['discord.com', 'discordapp.com']) && /^\/invite\//i.test(path)) {
     const code = path.split('/')[2]?.toLowerCase();
     if ((opts.allowInviteCodes || []).map((c) => c.toLowerCase()).includes(code)) return allow('own-invite');
-    return opts.blockInvites === false ? allow('invite') : block('invite', 'Discord daveti / reklam');
+    return opts.blockInvites === false ? allow('invite') : block('invite', tx('Discord invite / advertising'));
   }
 
-  if (isScamHost(hostBare, opts.scamHosts, opts.scamSet)) return block('scam', 'Sahte / dolandırıcılık alan adı', 'high');
+  if (isScamHost(hostBare, opts.scamHosts, opts.scamSet)) return block('scam', tx('Fake / scam domain'), 'high');
 
   // Çalıştırılabilir uzantı: izinli alan adında bile engellenir
-  if (ext && blockedExt.has(ext)) return block('executable', `Çalıştırılabilir dosya bağlantısı (.${ext})`, 'high');
+  if (ext && blockedExt.has(ext)) return block('executable', tx('Executable file link (.{ext})', { ext }), 'high');
 
   if (hostMatches(hostBare, GIF_HOSTS)) return allow('gif');
   if (hostMatches(host, DISCORD_CDN)) {
     // Discord CDN'deki arşiv/belge/çalıştırılabilir dosya bağlantıları zararlı yazılım dağıtımında sık kullanılır: yalnızca medya serbest.
     if (!ext || IMAGE_EXT.has(ext)) return allow('discord-media');
-    return block('cdn-file', `Discord CDN üzerinde dosya bağlantısı (.${ext}); dosyaları bağlantı yerine ek olarak yükle`, 'medium');
+    return block('cdn-file', tx('File link on the Discord CDN (.{ext}); upload files as attachments instead of links', { ext }), 'medium');
   }
   if (hostMatches(hostBare, DISCORD_HOSTS) && /^\/channels\//i.test(path)) return allow('discord-message');
   if (SHORTENERS.has(hostBare)) return { action: 'resolve', type: 'shortener' };
   if (hostMatches(hostBare, opts.allowDomains)) return allow('allowed-domain');
 
-  if (ext && IMAGE_EXT.has(ext)) return block('unknown-media', 'Tanınmayan sitede medya bağlantısı (resim kaydedici olabilir)');
-  return block('unknown', 'İzin verilmeyen bağlantı');
+  if (ext && IMAGE_EXT.has(ext)) return block('unknown-media', tx('Media link on an unrecognized site (could be an image grabber)'));
+  return block('unknown', tx('Link not allowed'));
 }
 
 // Yalnızca bilinen kısaltıcıları açar; başka siteye asla bağlanmaz (bot IP'si sızmasın).

@@ -19,9 +19,13 @@ test('parseDuration: geçersiz girdiler null döner', () => {
 });
 
 test('fmtDuration', () => {
-  assert.equal(u.fmtDuration(0), '0 sn');
-  assert.equal(u.fmtDuration(90e3), '1 dk 30 sn');
-  assert.match(u.fmtDuration(26 * 3600e3), /1 g 2 sa/);
+  assert.equal(u.fmtDuration(0), '0 s');
+  assert.equal(u.fmtDuration(90e3), '1 min 30 s');
+  assert.match(u.fmtDuration(26 * 3600e3), /1 d 2 h/);
+  require('../src/i18n').runWith(() => 'tr', () => {
+    assert.equal(u.fmtDuration(90e3), '1 dk 30 sn');
+    assert.match(u.fmtDuration(26 * 3600e3), /1 g 2 sa/);
+  });
 });
 
 test('truncate / defang / chunk', () => {

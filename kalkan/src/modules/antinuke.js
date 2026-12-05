@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Denetim günlüğü hattı: her olayı diske yedekler; anti-nuke sayaçları, rol koruması, bot ekleme koruması, süreli yetki kilidi.
 const {
   Events, AuditLogEvent: A, SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags,
@@ -19,9 +20,11 @@ const COUNT_MAP = {
 };
 const DESTRUCTIVE = new Set(['channelDelete', 'roleDelete', 'ban', 'kick', 'webhookCreate', 'prune', 'emojiDelete']);
 const LABEL = {
-  channelDelete: 'kanal silme', roleDelete: 'rol silme', channelCreate: 'kanal oluşturma', roleCreate: 'rol oluşturma',
-  ban: 'toplu yasaklama', kick: 'toplu atma', webhookCreate: 'webhook oluşturma', prune: 'üye budama', emojiDelete: 'emoji silme',
+  channelDelete: 'channel deletion', roleDelete: 'role deletion', channelCreate: 'channel creation', roleCreate: 'role creation',
+  ban: 'mass ban', kick: 'mass kick', webhookCreate: 'webhook creation', prune: 'member prune', emojiDelete: 'emoji deletion',
 };
+// Plain English labels (used in reasons/logs); labelTx() localizes them for the viewer.
+const labelTx = (kind) => tx(LABEL[kind]);
 const NOISY = new Set([A.MessageDelete, A.MessagePin, A.MessageUnpin, A.MemberMove, A.MemberDisconnect].filter((x) => x !== undefined));
 
 const counters = new Map();
@@ -62,7 +65,7 @@ function init(ctx) {
     },
     _arm(item) {
       const delay = Math.max(1000, Math.min(item.at - Date.now(), 2 ** 31 - 1));
-      const t = setTimeout(() => timelock._fire(item.id).catch((e) => log.error('timelock:', e)), delay);
+      const t = setTimeout(() => Promise.resolve(ctx.runIn(item.gid, () => timelock._fire(item.id))).catch((e) => log.error('timelock:', e)), delay);
       if (t.unref) t.unref();
       tlTimers.set(item.id, t);
     },
@@ -77,8 +80,8 @@ function init(ctx) {
       const member = await guild.members.fetch(item.uid).catch(() => null);
       const role = guild.roles.cache.get(item.rid);
       if (member && role) {
-        await member.roles.add(role.id, 'Kalkan: yetki zaman kilidi doldu').catch(() => {});
-        await ctx.alert({ guild, level: 'info', title: 'Yetki zaman kilidi doldu', description: `<@${item.uid}> kişisine **${role.name}** rolü verildi.` });
+        await member.roles.add(role.id, 'Kalkan: permission timelock expired').catch(() => {});
+        await ctx.alert({ guild, level: 'info', title: tx('Permission timelock expired'), description: tx('Role **{name}** was given to <@{uid}>.', { name: role.name, uid: item.uid }) });
       }
     },
     cancel(id) {
@@ -103,52 +106,52 @@ function init(ctx) {
     b.channels.clear();
     b.roles.clear();
     if (!channels.length && !roles.length) return null;
-    return ctx.backup.restoreDeleted(guild, { channels, roles }).catch((e) => { log.error('otomatik geri yükleme:', e); return null; });
+    return ctx.backup.restoreDeleted(guild, { channels, roles }).catch((e) => { log.error('automatic restore:', e); return null; });
   }
 
   async function onTrigger(guild, cfg, exec, kind, count, key, isOwnerTier) {
     ctx.stat(guild.id, 'antinukeTrigger');
     const actions = [];
     if (isOwnerTier) {
-      actions.push('Sahip/güvenilir hesap olduğu için hesaba müdahale edilmedi');
+      actions.push(tx('Owner/trusted account, so no action was taken against the account'));
       if (cfg.antinuke.ownerPanic && ctx.panic) {
-        const r = await ctx.panic.activate(guild, { by: 'anti-nuke', reason: `${LABEL[kind]} ×${count} (sahip/güvenilir hesap)` }).catch(() => null);
-        if (r && !r.already) actions.push('Sunucu kilitlendi (panic)');
+        const r = await ctx.panic.activate(guild, { by: 'anti-nuke', reason: `${LABEL[kind]} ×${count} (owner/trusted account)` }).catch(() => null);
+        if (r && !r.already) actions.push(tx('Server locked down (panic)'));
       }
-      actions.push('Silinenleri geri yüklemek için: /yedek geri-yukle');
+      actions.push(tx('To restore deleted items: /backup restore'));
     } else {
       const member = await guild.members.fetch(exec).catch(() => null);
       if (member) {
         if (member.user.bot) {
-          try { await member.kick('Kalkan anti-nuke'); actions.push('Bot sunucudan atıldı'); } catch { actions.push('Bot atılamadı (rol sırasını kontrol et)'); }
+          try { await member.kick('Kalkan anti-nuke'); actions.push(tx('Bot was kicked from the server')); } catch { actions.push(tx('Could not kick the bot (check role order)')); }
         } else {
           const strip = member.roles.cache.filter((r) => !r.managed && r.id !== guild.id && r.editable && criticalList(r.permissions).length);
           if (strip.size) {
             try {
               await member.roles.remove([...strip.keys()], 'Kalkan anti-nuke');
               ctx.members.ensure(guild.id, exec).stripped = [...strip.keys()];
-              actions.push(`${strip.size} kritik rol alındı`);
-            } catch { actions.push('Roller alınamadı'); }
+              actions.push(tx('{size} critical roles were removed', { size: strip.size }));
+            } catch { actions.push(tx('Could not remove roles')); }
           }
           try {
-            if (member.moderatable) { await member.timeout(60 * 60e3, 'Kalkan anti-nuke'); actions.push('1 saat susturuldu'); }
+            if (member.moderatable) { await member.timeout(60 * 60e3, 'Kalkan anti-nuke'); actions.push(tx('Muted for 1 hour')); }
           } catch { /* yetki yetersiz */ }
         }
       } else {
-        actions.push('Üye sunucuda değil / getirilemedi');
+        actions.push(tx('Member is not in the server / could not be fetched'));
       }
-      if (ctx.risk) await ctx.risk.signal(guild, exec, 40, `Anti-nuke: ${LABEL[kind]} ×${count}`);
+      if (ctx.risk) await ctx.risk.signal(guild, exec, 40, tx('Anti-nuke: {label} ×{count}', { label: labelTx(kind), count }));
       if (ctx.watch) ctx.watch.add(guild.id, exec, { reason: `Anti-nuke: ${LABEL[kind]} ×${count}`, by: client.user.id, days: 7 });
       if (cfg.antinuke.autoRestore) {
         const r = await restoreBurst(guild, key);
-        if (r) actions.push(`Geri yüklendi: ${r.channels || 0} kanal, ${r.roles || 0} rol`);
-        else actions.push('Geri yükleme yapılamadı (yedek yok?)');
+        if (r) actions.push(tx('Restored: {v} channels, {v2} roles', { v: r.channels || 0, v2: r.roles || 0 }));
+        else actions.push(tx('Could not restore (no backup?)'));
       }
     }
     await ctx.alert({
-      guild, level: 'critical', title: 'ANTİ-NUKE: toplu yıkıcı işlem tespit edildi',
-      description: `<@${exec}> (${code(exec)}) kısa sürede **${LABEL[kind]} ×${count}** yaptı.`,
-      fields: [{ name: 'Alınan önlemler', value: actions.map((a) => `• ${a}`).join('\n') }],
+      guild, level: 'critical', title: tx('ANTI-NUKE: mass destructive action detected'),
+      description: tx('<@{exec}> ({code}) performed **{v} ×{count}** in a short time.', { exec, code: code(exec), v: labelTx(kind), count }),
+      fields: [{ name: tx('Actions taken'), value: actions.map((a) => `• ${a}`).join('\n') }],
       key: `nuke:${exec}`,
     });
     if (ctx.incident) ctx.incident.postBrief(guild, 1).catch(() => {});
@@ -183,7 +186,7 @@ function init(ctx) {
       await onTrigger(guild, cfg, exec, kind, arr.length, key, isOwnerTier);
     } else if (cfg.antinuke.autoRestore && !isOwnerTier && (kind === 'channelDelete' || kind === 'roleDelete')) {
       clearTimeout(restoreTimers.get(key));
-      const t = setTimeout(() => restoreBurst(guild, key), 3000);
+      const t = setTimeout(() => Promise.resolve(ctx.runIn(guild.id, () => restoreBurst(guild, key))).catch((e) => log.error('restore burst:', e)), 3000);
       if (t.unref) t.unref();
       restoreTimers.set(key, t);
     }
@@ -212,23 +215,23 @@ function init(ctx) {
       const member = await guild.members.fetch(targetId).catch(() => null);
       const info = `<@${exec}> → <@${targetId}>: **${role.name}** (${crit.join(', ')})`;
       if (verdict === 'allow') {
-        await ctx.alert({ guild, level: 'info', title: 'Kritik yetkili rol verildi', description: info });
+        await ctx.alert({ guild, level: 'info', title: tx('Role with critical permissions was given'), description: info });
       } else if (verdict === 'revert') {
-        if (member) await member.roles.remove(role.id, 'Kalkan: yetkisiz kritik rol').catch(() => {});
+        if (member) await member.roles.remove(role.id, 'Kalkan: unauthorized critical role').catch(() => {});
         ctx.stat(guild.id, 'roleGuardRevert');
-        if (ctx.risk) await ctx.risk.signal(guild, exec, 40, `Yetkisiz kritik rol verdi (${role.name})`);
+        if (ctx.risk) await ctx.risk.signal(guild, exec, 40, tx('Gave an unauthorized critical role ({name})', { name: role.name }));
         await ctx.alert({
-          guild, level: 'high', title: 'Yetkisiz kritik rol geri alındı',
-          description: `${info}\n${night ? 'Gece modu açık olduğu için' : 'Yürüten kişi güvenilir listede olmadığı için'} rol geri alındı.`,
+          guild, level: 'high', title: tx('Unauthorized critical role was reverted'),
+          description: tx('{info}\n{v}, the role was reverted.', { info, v: night ? tx('Because night mode is on') : tx('Because the executor is not on the trusted list') }),
           key: `roleguard:${exec}:${targetId}`,
         });
       } else {
-        if (member) await member.roles.remove(role.id, 'Kalkan: yetki zaman kilidi').catch(() => {});
+        if (member) await member.roles.remove(role.id, 'Kalkan: permission timelock').catch(() => {});
         const id = `${guild.id}-${targetId}-${role.id}-${Date.now().toString(36)}`;
         timelock.schedule({ id, gid: guild.id, uid: targetId, rid: role.id, at: Date.now() + lockH * 3600e3, by: exec });
         await ctx.alert({
-          guild, level: 'warn', title: `Yetki zaman kilidi: ${lockH} saat beklemeye alındı`,
-          description: `${info}\nRol ${lockH} saat sonra otomatik verilecek. İptal için: \`/yetki iptal id:${id}\``,
+          guild, level: 'warn', title: tx('Permission timelock: put on hold for {lockH} hours', { lockH }),
+          description: tx('{info}\nThe role will be given automatically after {lockH} hours. To cancel: `/elevate revoke id:{id}`', { info, lockH, id }),
         });
       }
     }
@@ -247,23 +250,23 @@ function init(ctx) {
     if (!role) return;
     const ok = ctx.isTrusted(guild, exec) && !(ctx.isNight(guild.id) && !ctx.isBotOwner(exec));
     if (ok) {
-      await ctx.alert({ guild, level: 'info', title: 'Rolün kritik yetkileri artırıldı', description: `<@${exec}> → **${role.name}**: ${criticalList(gained).join(', ')}` });
+      await ctx.alert({ guild, level: 'info', title: tx('The role\'s critical permissions were increased'), description: `<@${exec}> → **${role.name}**: ${criticalList(gained).join(', ')}` });
       return;
     }
-    try { await role.setPermissions(oldP, 'Kalkan: yetkisiz yetki yükseltme'); } catch { /* rol sırası yetersiz */ }
+    try { await role.setPermissions(oldP, 'Kalkan: unauthorized permission escalation'); } catch { /* rol sırası yetersiz */ }
     ctx.stat(guild.id, 'roleGuardRevert');
-    if (ctx.risk) await ctx.risk.signal(guild, exec, 40, `Rol yetkilerini yükseltti (${role.name})`);
+    if (ctx.risk) await ctx.risk.signal(guild, exec, 40, tx('Escalated role permissions ({name})', { name: role.name }));
     await ctx.alert({
-      guild, level: 'high', title: 'Yetkisiz yetki yükseltme geri alındı',
-      description: `<@${exec}> **${role.name}** rolüne kritik yetki ekledi (${criticalList(gained).join(', ')}). Geri alındı.`,
+      guild, level: 'high', title: tx('Unauthorized permission escalation was reverted'),
+      description: tx('<@{exec}> added critical permissions to role **{name}** ({join}). Reverted.', { exec, name: role.name, join: criticalList(gained).join(', ') }),
       key: `roleup:${exec}:${role.id}`,
     });
   }
 
   function botRow(gid, botId, execId) {
     return new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`kb:allow:${gid}:${botId}`).setLabel('Bu bota izin ver').setEmoji('✅').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`kb:restore:${gid}:${execId}`).setLabel('Kullanıcının yetkisini geri yükle').setEmoji('🔓').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`kb:allow:${gid}:${botId}`).setLabel(tx('Allow this bot')).setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`kb:restore:${gid}:${execId}`).setLabel(tx('Restore the user\'s permissions')).setEmoji('🔓').setStyle(ButtonStyle.Primary),
     );
   }
 
@@ -276,26 +279,26 @@ function init(ctx) {
     const allowedBot = (cfg.allowedBots || []).includes(botId);
     const trusted = ctx.isTrusted(guild, exec) && !(ctx.isNight(guild.id) && !ctx.isBotOwner(exec));
     if (!trusted && !allowedBot) {
-      let action = 'tespit edildi';
+      let action = tx('detected');
       if (member) {
-        try { await member.kick('Kalkan: yetkisiz bot ekleme'); action = 'bot sunucudan atıldı'; } catch { action = 'bot atılamadı (rol sırasını kontrol et)'; }
+        try { await member.kick('Kalkan: unauthorized bot addition'); action = tx('bot was kicked from the server'); } catch { action = tx('could not kick the bot (check role order)'); }
       }
       const seenKey = `${guild.id}:${exec}:${botId}`;
       const repeat = Date.now() - (botAddSeen.get(seenKey) || 0) < 30 * 60e3;
       botAddSeen.set(seenKey, Date.now());
       if (botAddSeen.size > 500) for (const [k, t] of botAddSeen) if (Date.now() - t > 30 * 60e3) botAddSeen.delete(k);
-      if (ctx.risk && !repeat) await ctx.risk.signal(guild, exec, 40, 'Yetkisiz bot ekledi');
+      if (ctx.risk && !repeat) await ctx.risk.signal(guild, exec, 40, tx('Added an unauthorized bot'));
       ctx.stat(guild.id, 'botKick');
       await ctx.alert({
-        guild, level: 'high', title: 'Yetkisiz bot ekleme',
-        description: `<@${exec}> sunucuya <@${botId}> botunu ekledi → ${action}.\nBotun kritik yetkileri: ${perms.join(', ') || 'yok'}${repeat ? '\nAynı bot kısa süre önce de eklenmişti; risk puanı tekrar artırılmadı.' : ''}\n\nBu bot güvenilirse aşağıdan izin ver, sonra yeniden eklenebilir.`,
+        guild, level: 'high', title: tx('Unauthorized bot addition'),
+        description: tx('<@{exec}> added bot <@{botId}> to the server → {action}.\nBot\'s critical permissions: {v}{v2}\n\nIf you trust this bot, allow it below; then it can be added again.', { exec, botId, action, v: perms.join(', ') || tx('none'), v2: repeat ? tx('\nThe same bot was also added a short while ago; the risk score was not raised again.') : '' }),
         key: `botadd:${botId}`,
         components: [botRow(guild.id, botId, exec)],
       });
     } else {
       await ctx.alert({
-        guild, level: perms.length ? 'warn' : 'info', title: allowedBot && !trusted ? 'İzinli bot eklendi' : 'Yeni bot eklendi',
-        description: `<@${exec}> → <@${botId}>\nKritik yetkiler: ${perms.join(', ') || 'yok'}${perms.length ? '\nBotun gerçekten bu yetkilere ihtiyacı var mı kontrol et.' : ''}`,
+        guild, level: perms.length ? 'warn' : 'info', title: allowedBot && !trusted ? tx('Allowed bot was added') : tx('New bot was added'),
+        description: tx('<@{exec}> → <@{botId}>\nCritical permissions: {perms}{note}', { exec, botId, perms: perms.join(', ') || tx('none'), note: perms.length ? tx('\nCheck whether the bot really needs these permissions.') : '' }),
       });
     }
   }
@@ -304,61 +307,61 @@ function init(ctx) {
   ctx.router.button('kb:', async (i) => {
     const [, act, gid, id] = i.customId.split(':');
     const guild = client.guilds.cache.get(gid);
-    if (!guild) return respond(i, '❌ Sunucuya erişilemiyor.');
+    if (!guild) return respond(i, tx('❌ Cannot access the server.'));
     const admin = ctx.canAdmin(guild, i.user.id);
     if (act === 'allow') {
-      if (!admin) return respond(i, '🔒 Bot izni yalnızca bot sahibi içindir.');
+      if (!admin) return respond(i, tx('🔒 Allowing bots is for the bot owner only.'));
       const cfg = ctx.gcfg(gid);
       cfg.allowedBots = cfg.allowedBots || [];
       if (!cfg.allowedBots.includes(id)) cfg.allowedBots.push(id);
       ctx.save();
       ctx.events.append(gid, { type: 'BOT_ALLOW', actor: i.user.id, target: id });
-      await ctx.alert({ guild, level: 'info', title: 'Bot izin listesine eklendi', description: `<@${i.user.id}> <@${id}> botuna izin verdi. Bot artık eklenince atılmaz; yeniden eklenebilir.` });
+      await ctx.alert({ guild, level: 'info', title: tx('Bot added to the allow list'), description: tx('<@{userId}> allowed bot <@{id}>. It will no longer be kicked when added; it can be added again.', { userId: i.user.id, id }) });
       try {
         const row = ActionRowBuilder.from(i.message.components[0]);
-        for (const b of row.components) if (b.data.custom_id === i.customId) b.setDisabled(true).setLabel('İzin verildi').setStyle(ButtonStyle.Secondary);
+        for (const b of row.components) if (b.data.custom_id === i.customId) b.setDisabled(true).setLabel(tx('Allowed')).setStyle(ButtonStyle.Secondary);
         return await i.update({ components: [row] });
       } catch {
-        return respond(i, '✅ Bot izin listesine eklendi. Şimdi yeniden ekleyebilirsin.');
+        return respond(i, tx('✅ Bot added to the allow list. You can add it again now.'));
       }
     }
     if (act === 'restore') {
-      if (!admin && !ctx.isTrusted(guild, i.user.id)) return respond(i, '🔒 Bu işlem yalnızca güvenilir yetkililer içindir.');
+      if (!admin && !ctx.isTrusted(guild, i.user.id)) return respond(i, tx('🔒 This action is for trusted staff only.'));
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const done = ctx.risk ? await ctx.risk.undo(guild, id, i.user.username) : [];
-      if (done === null) return respond(i, 'ℹ️ Üye sunucuda değil.');
+      if (done === null) return respond(i, tx('ℹ️ Member is not in the server.'));
       ctx.events.append(gid, { type: 'UNDO', actor: i.user.id, target: id });
-      await ctx.alert({ guild, level: 'info', title: 'Önlemler geri alındı', description: `<@${i.user.id}>, <@${id}> için otomatik önlemleri geri aldı.\n${done.join(', ') || 'Geri alınacak bir şey yoktu.'}` });
-      return respond(i, done.length ? `✅ ${done.join(', ')}.` : 'ℹ️ Geri alınacak bir şey yoktu.');
+      await ctx.alert({ guild, level: 'info', title: tx('Measures reverted'), description: tx('<@{userId}> reverted the automatic measures for <@{id}>.\n{v}', { userId: i.user.id, id, v: done.join(', ') || tx('There was nothing to revert.') }) });
+      return respond(i, done.length ? `✅ ${done.join(', ')}.` : tx('ℹ️ There was nothing to revert.'));
     }
   }, { dm: true });
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('bot-izin').setDescription('Eklenince atılmayacak (güvenilir) botlar')
+    new SlashCommandBuilder().setName('bot-allow').setDescription('Bots that will not be kicked when added (trusted)')
       .setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('ekle').setDescription('Bir bota izin ver (bot kimliği)')
-        .addStringOption((o) => o.setName('id').setDescription('Botun kullanıcı kimliği').setRequired(true)))
-      .addSubcommand((s) => s.setName('sil').setDescription('Bot iznini kaldır')
-        .addStringOption((o) => o.setName('id').setDescription('Botun kullanıcı kimliği').setRequired(true)))
-      .addSubcommand((s) => s.setName('liste').setDescription('İzinli botları göster')),
+      .addSubcommand((s) => s.setName('add').setDescription('Allow a bot (bot ID)')
+        .addStringOption((o) => o.setName('id').setDescription('The bot\'s user ID').setRequired(true)))
+      .addSubcommand((s) => s.setName('remove').setDescription('Remove a bot\'s allowance')
+        .addStringOption((o) => o.setName('id').setDescription('The bot\'s user ID').setRequired(true)))
+      .addSubcommand((s) => s.setName('list').setDescription('Show allowed bots')),
     async (i) => {
       const cfg = ctx.gcfg(i.guild.id);
       cfg.allowedBots = cfg.allowedBots || [];
       const sub = i.options.getSubcommand();
-      if (sub === 'liste') {
-        return respond(i, cfg.allowedBots.length ? `✅ İzinli botlar:\n${cfg.allowedBots.map((b) => `• <@${b}> (${code(b)})`).join('\n')}` : 'ℹ️ İzinli bot yok. Yetkisiz eklenen botlar atılır.');
+      if (sub === 'list') {
+        return respond(i, cfg.allowedBots.length ? tx('✅ Allowed bots:\n{join}', { join: cfg.allowedBots.map((b) => `• <@${b}> (${code(b)})`).join('\n') }) : tx('ℹ️ No allowed bots. Bots added without permission are kicked.'));
       }
       const id = (i.options.getString('id', true).match(/\d{15,25}/) || [])[0];
-      if (!id) return respond(i, '❌ Geçerli bir kullanıcı kimliği gir (15-25 haneli sayı).');
-      if (sub === 'ekle') {
+      if (!id) return respond(i, tx('❌ Enter a valid user ID (15-25 digit number).'));
+      if (sub === 'add') {
         if (!cfg.allowedBots.includes(id)) cfg.allowedBots.push(id);
         ctx.save();
         ctx.events.append(i.guild.id, { type: 'BOT_ALLOW', actor: i.user.id, target: id });
-        return respond(i, `✅ <@${id}> (${code(id)}) izinli. Bot şimdi eklenirse atılmaz.`);
+        return respond(i, tx('✅ <@{id}> ({code}) is allowed. The bot will not be kicked if added now.', { id, code: code(id) }));
       }
       cfg.allowedBots = cfg.allowedBots.filter((b) => b !== id);
       ctx.save();
-      return respond(i, `✅ <@${id}> izni kaldırıldı.`);
+      return respond(i, tx('✅ <@{id}> is no longer allowed.', { id }));
     },
     { access: 'admin' },
   );
@@ -382,15 +385,15 @@ function init(ctx) {
       const keys = (entry.changes || []).map((c) => c.key);
       if (keys.includes('vanity_url_code') || keys.includes('owner_id')) {
         await ctx.alert({
-          guild, level: 'high', title: 'Sunucu özel URL\'si / sahipliği değişti',
-          description: `<@${exec}> şu ayarları değiştirdi: ${keys.join(', ')}`, key: `guildupdate:${exec}`,
+          guild, level: 'high', title: tx('Server vanity URL / ownership changed'),
+          description: tx('<@{exec}> changed these settings: {join}', { exec, join: keys.join(', ') }), key: `guildupdate:${exec}`,
         });
       }
     }
   }
 
   client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
-    handleEntry(entry, guild).catch((e) => log.error('denetim günlüğü işleme hatası:', e));
+    handleEntry(entry, guild).catch((e) => log.error('audit log processing error:', e));
   });
 
   ctx.every(10 * 60e3, () => {

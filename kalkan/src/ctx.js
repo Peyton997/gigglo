@@ -1,9 +1,31 @@
 'use strict';
+const { tx } = require('./i18n');
 const { RateQueue, weekKey, inNightWindow } = require('./util');
 const { getGuildConfig } = require('./defaults');
 const { createRouter } = require('./router');
 const { createAlerts } = require('./alerts');
-const { t: i18n, DEFAULT_LOCALE } = require('./i18n');
+const { t: i18n, x: i18nX, runWith, normalize, DEFAULT_LOCALE } = require('./i18n');
+
+// The guild an event belongs to (message, member, role, channel, interaction, ban...) or null.
+function guildIdOf(args) {
+  for (const a of args) {
+    if (!a || typeof a !== 'object') continue;
+    const g = a.guildId || (a.guild && a.guild.id) || (a.member && a.member.guild && a.member.guild.id) || (a.user && a.guild && a.guild.id) || (a.id && (a.members || a.ownerId !== undefined || a.available !== undefined) && a.id); // the last form: the Guild itself (GuildDelete, GuildAuditLogEntryCreate's 2nd argument)
+    if (g) return g;
+  }
+  return null;
+}
+
+function localizeClient(ctx, client) {
+  const wrap = (name) => (event, fn) => client[name](event, function wrapped(...args) { return ctx.runIn(guildIdOf(args), () => fn.apply(this, args)); });
+  return new Proxy(client, {
+    get(target, prop) {
+      if (prop === 'on' || prop === 'once') return wrap(prop);
+      const v = target[prop];
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+}
 
 function createContext({ client, env, store, events, log }) {
   const metrics = { timers: {}, startedAt: Date.now() };
@@ -112,13 +134,13 @@ function createContext({ client, env, store, events, log }) {
           return true;
         });
       } catch (e) {
-        if (e && e.code !== 50007 && log.debug) log.debug('DM gönderilemedi:', userId, e.message);
+        if (e && e.code !== 50007 && log.debug) log.debug('DM could not be sent:', userId, e.message);
         return false;
       }
     },
 
     // Periyodik görev. Önceki tur bitmeden yenisi başlamaz (aynı görev iki kez çalışmasın); süre ve hata sayacı tutulur.
-    every(ms, fn, name = 'görev') {
+    every(ms, fn, name = 'job') {
       const m = (metrics.timers[name] ||= { runs: 0, errors: 0, skipped: 0, lastMs: 0, maxMs: 0, last: 0 });
       let running = false;
       const t = setInterval(() => {
@@ -126,7 +148,7 @@ function createContext({ client, env, store, events, log }) {
         running = true;
         const t0 = Date.now();
         Promise.resolve().then(fn)
-          .catch((e) => { m.errors++; log.error(`zamanlayıcı (${name}):`, e); })
+          .catch((e) => { m.errors++; log.error(`timer (${name}):`, e); })
           .finally(() => {
             running = false;
             m.runs++;
@@ -139,16 +161,31 @@ function createContext({ client, env, store, events, log }) {
       return t;
     },
 
-    // Çok dilli metin: ctx.t(guildId, 'anahtar', { değişken }). Dil sunucu ayarından (locale) gelir; varsayılan Türkçe.
-    t(gid, key, vars) {
+    // Language of a server: 'en' (default) or 'tr'. Set from Gigglo's /admin language setting (see kalkan-adapter.mjs).
+    localeOf(gid) {
       let locale = DEFAULT_LOCALE;
-      try { if (gid) locale = ctx.gcfg(gid).locale || DEFAULT_LOCALE; } catch { /* yoksay */ }
-      return i18n(locale, key, vars);
+      try { const g = gid && store.data.guilds[gid]; if (g) locale = g.locale || DEFAULT_LOCALE; } catch { /* ignore */ } // read-only: never creates a config for unknown ids
+      return normalize(locale);
+    },
+    // ctx.x(gid, 'English text {n}', { n }) -> text in the server's language (the English literal is the key; Turkish in locales/x-tr/).
+    // The first argument may also be a locale code ('en' | 'tr').
+    x(gidOrLocale, en, vars) {
+      const loc = ['en', 'tr', 'az'].includes(gidOrLocale) ? gidOrLocale : ctx.localeOf(gidOrLocale);
+      return i18nX(loc, en, vars);
+    },
+    // Runs fn with the server's language as the implicit locale for tx(...) (propagates through awaits and timers started inside fn).
+    runIn(gid, fn) {
+      return runWith(() => ctx.localeOf(gid), fn);
+    },
+    // Catalog text with a key: ctx.t(guildId, 'err.noPerm', { vars }).
+    t(gid, key, vars) {
+      return i18n(ctx.localeOf(gid), key, vars);
     },
   };
 
+  ctx.client = localizeClient(ctx, client); // every event handler registered through ctx.client runs in its server's language
   Object.assign(ctx, createAlerts(ctx));
   return ctx;
 }
 
-module.exports = { createContext };
+module.exports = { createContext, guildIdOf };

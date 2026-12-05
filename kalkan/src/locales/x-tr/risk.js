@@ -1,0 +1,27 @@
+'use strict';
+// Turkish texts for src/modules/risk.js (key = English source text).
+module.exports = {
+  "Suspicious behavior (risk score rose)": "Şüpheli davranış (risk skoru yükseldi)",
+  "Risk score for <@{userId}>: **{score}/100**.": "<@{userId}> için risk skoru **{score}/100**.",
+  "Reasons": "Gerekçeler",
+  "User": "Kullanıcı",
+  "Risk score": "Risk skoru",
+  "Suspicious behavior on an owner / bot owner account": "Sahip / bot sahibi hesabında şüpheli davranış",
+  "This account cannot be automatically contained. It may have been compromised. If you are not the owner, contact the owner immediately.": "Bu hesaba otomatik müdahale edilemez. Hesap ele geçirilmiş olabilir. Sahip değilsen hemen sahibe ulaş.",
+  "High risk score on an owner account": "Sahip hesabında yüksek risk skoru",
+  "Muted for 1 hour": "1 saat susturuldu",
+  "{size} critical roles were removed": "{size} kritik rol alındı",
+  "{del} messages deleted": "{del} mesaj silindi",
+  "Account may be compromised — automatic measures taken": "Hesap ele geçirilmiş olabilir — otomatik önlem alındı",
+  "All measures taken can be reverted. Staff decide: if needed, roles are returned with `/member rollback`.": "Alınan önlemlerin hepsi geri alınabilir. Karar yetkililerde: gerekirse `/member rollback` ile roller iade edilir.",
+  "Actions taken": "Alınan önlemler",
+  "Failed (the bot may lack permissions)": "Yapılamadı (bot yetkisi yetersiz olabilir)",
+  "Restore the user's permissions": "Kullanıcının yetkisini geri yükle",
+  "{n} roles returned": "{n} rol iade edildi",
+  "timeout removed": "susturma kaldırıldı",
+  "could not remove the timeout (permissions)": "susturma kaldırılamadı (yetki)",
+  "risk score reset": "risk skoru sıfırlandı",
+  "Admin action at an unusual hour ({typeName})": "Olağandışı saatte yönetici işlemi ({typeName})",
+  "Newly created account performed a critical action": "Yeni açılmış hesap kritik işlem yaptı",
+  "Newly joined member performed a critical action": "Yeni katılan üye kritik işlem yaptı",
+};
