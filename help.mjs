@@ -53,6 +53,11 @@ const CATEGORIES = [
     cmds: [], // filled from the Kalkan command list
   },
   {
+    id: 'mod', emoji: '🧹', name: L('Moderation', 'Moderasyon', 'Moderasiya'),
+    desc: L('Clean up chat with smart filters.', 'Sohbeti akıllı filtrelerle temizle.', 'Söhbəti ağıllı filtrlərlə təmizlə.'),
+    cmds: ['purge'],
+  },
+  {
     id: 'settings', emoji: '⚙️', name: L('Settings', 'Ayarlar', 'Ayarlar'),
     desc: L('Server settings and help.', 'Sunucu ayarları ve yardım.', 'Server ayarları və kömək.'),
     cmds: ['admin', 'ticket', 'help'],
