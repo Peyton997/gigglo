@@ -12,6 +12,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
+| `purge.mjs` | `/purge` chat cleaning with filters and confirmation. Tests: `bun test test/purge.test.mjs`. |
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
@@ -24,6 +25,12 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
 `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`, `YT_COOKIE` — optional (music).
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
+
+### Purge (chat cleaning)
+`/purge amount:<1-500> [filter] [user] [contains] [channel]` deletes recent messages with smart filters (needs **Manage Messages** for you and the bot).
+- Filters: all, humans only, bots only, with links, with invites, with attachments, with embeds, with mentions. Combine them with a specific user and/or a text snippet.
+- Looks through the latest 1000 messages for matches, skips pinned messages, and never touches messages older than 14 days (Discord cannot bulk delete them).
+- More than 100 matches ask for confirmation first (Delete / Cancel, only the person who ran it can press them). The result is shown only to you.
 
 ### Mines
 `/mines bet:<n> [size] [mines]` is an interactive game: click tiles on a button grid, every safe 💎 raises the multiplier, a 💣 ends the game and **Cash Out** takes the win.
