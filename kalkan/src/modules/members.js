@@ -41,7 +41,7 @@ function init(ctx) {
         store.save();
         return all.size;
       } catch (e) {
-        log.error(`üye senkronu başarısız (${guild.name}): ${e.message} — "Server Members Intent" açık mı?`);
+        log.error(`member sync failed (${guild.name}): ${e.message} — is "Server Members Intent" enabled?`);
         return 0;
       }
     },

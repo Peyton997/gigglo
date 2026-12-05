@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Baskın (raid) koruması: yeni hesap kapısı, toplu giriş tespiti, doğrulama kapısı, davet takibi, taklit hesap uyarısı.
 const {
   SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
@@ -8,7 +9,7 @@ const { respond, chunk, code, fmtDuration, parseDuration, unixRel, sleep } = req
 
 /* ------------------------------------------------------------ isim benzerliği (taklit tespiti) */
 const CONFUSABLE = {
-  '0': 'o', '1': 'i', 'l': 'i', '|': 'i', '!': 'i', 'ı': 'i', 'і': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's',
+  '0': 'o', '1': 'i', 'l': 'i', '|': 'i', '!': 'i', 'ı': 'i', 'і': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', // i18n-ok (detection data)
   'о': 'o', 'а': 'a', 'е': 'e', 'р': 'p', 'с': 'c', 'х': 'x', 'у': 'y', 'ѕ': 's', 'ј': 'j',
   // Kiril ve Yunan'dan Latin'e benzeyen ek harfler (küçük harfe çevrildikten sonra)
   'ԁ': 'd', 'ԛ': 'q', 'ԝ': 'w', 'ɡ': 'g', 'һ': 'h', 'к': 'k', 'м': 'm', 'н': 'h', 'т': 't', 'в': 'b', 'ѵ': 'v',
@@ -100,15 +101,15 @@ function init(ctx) {
     if (!hitId) return;
     const actions = [];
     if (cfg.raid.impersonation === 'timeout' && member.moderatable) {
-      await member.timeout(60 * 60e3, 'Kalkan: yetkili taklidi').then(() => actions.push('1 saat susturuldu')).catch(() => {});
+      await member.timeout(60 * 60e3, 'Kalkan: staff impersonation').then(() => actions.push(tx('Timed out for 1 hour'))).catch(() => {});
     } else if (cfg.raid.impersonation === 'kick' && member.kickable) {
-      await member.kick('Kalkan: yetkili taklidi').then(() => actions.push('sunucudan atıldı')).catch(() => {});
+      await member.kick('Kalkan: staff impersonation').then(() => actions.push(tx('kicked from the server'))).catch(() => {});
     }
-    if (ctx.risk) await ctx.risk.signal(guild, member.id, 25, 'Yetkili ismini taklit ediyor');
+    if (ctx.risk) await ctx.risk.signal(guild, member.id, 25, tx('Impersonating a staff member\'s name'));
     ctx.stat(guild.id, 'impersonation');
     await ctx.alert({
-      guild, level: 'high', title: 'Yetkili taklidi şüphesi',
-      description: `<@${member.id}> (\`${hitName}\`) ismi, <@${hitId}> yetkilisinin ismine çok benziyor.${actions.length ? `\nAlınan önlem: ${actions.join(', ')}` : ''}\nGerçek yetkili olup olmadığını **başka bir kanaldan** doğrula.`,
+      guild, level: 'high', title: tx('Possible staff impersonation'),
+      description: tx('<@{memberId}> (`{hitName}`)\'s name is very similar to the name of staff member <@{hitId}>.{v}\nVerify through **another channel** whether they really are staff.', { memberId: member.id, hitName, hitId, v: actions.length ? tx('\nAction taken: {join}', { join: actions.join(', ') }) : '' }),
       key: `imp:${member.id}`,
     });
   }
@@ -135,39 +136,39 @@ function init(ctx) {
           if (m && await hold(guild, m)) held++;
         }));
       }
-      if (held) actions.push(`${held} yeni üye ${cfg.raid.raidTimeoutMinutes} dk süreyle susturuldu`);
+      if (held) actions.push(tx('{held} new members timed out for {raidTimeoutMinutes} min', { held, raidTimeoutMinutes: cfg.raid.raidTimeoutMinutes }));
       await ctx.alert({
-        guild, level: 'high', title: 'BASKIN MODU AÇILDI',
-        description: `Sebep: ${reason}\nSüre: ${fmtDuration(mins * 60e3)}\nBu sürede katılan herkes ${cfg.raid.raidTimeoutMinutes} dk susturulur.${actions.length ? `\n${actions.join('\n')}` : ''}\n\nBittiğinde: \`/raid birak\` (gerçek üyeleri serbest bırakır) veya \`/raid at\` (hepsini atar).`,
+        guild, level: 'high', title: tx('RAID MODE ACTIVATED'),
+        description: tx('Reason: {reason}\nDuration: {fmtDuration}\nEveryone who joins during this time is timed out for {raidTimeoutMinutes} min.{v}\n\nWhen it\'s over: `/raid release` (frees genuine members) or `/raid kick` (kicks everyone).', { reason, fmtDuration: fmtDuration(mins * 60e3), raidTimeoutMinutes: cfg.raid.raidTimeoutMinutes, v: actions.length ? `\n${actions.join('\n')}` : '' }),
         key: 'raid-on',
       });
       return { held };
     },
-    async deactivate(guild, by = 'süre doldu') {
+    async deactivate(guild, by = tx('time expired')) {
       const cfg = ctx.gcfg(guild.id);
       if (!cfg.raid.active) return false;
       cfg.raid.active = false;
       cfg.raid.until = 0;
       ctx.save();
       await ctx.alert({
-        guild, level: 'ok', title: 'Baskın modu kapandı',
-        description: `Kapatan: ${by}\nTutulan üye sayısı: **${cfg.raid.held.length}** — gerçek üyeleri bırakmak için \`/raid birak\`, hepsini atmak için \`/raid at\`.`,
+        guild, level: 'ok', title: tx('Raid mode ended'),
+        description: tx('Ended by: {by}\nMembers held: **{length}** — use `/raid release` to free genuine members or `/raid kick` to kick them all.', { by, length: cfg.raid.held.length }),
       });
       return true;
     },
-    async markVerified(guild, userId, via = 'buton') {
+    async markVerified(guild, userId, via = 'button') {
       const cfg = ctx.gcfg(guild.id);
       const member = await guild.members.fetch(userId).catch(() => null);
       if (!member) return false;
       let changed = false;
       const un = cfg.raid.unverifiedRoleId;
       if (un && member.roles.cache.has(un)) {
-        await member.roles.remove(un, `Kalkan: doğrulandı (${via})`).catch(() => {});
+        await member.roles.remove(un, `Kalkan: verified (${via})`).catch(() => {});
         changed = true;
       }
       const ver = cfg.raid.verifiedRoleId;
       if (ver && guild.roles.cache.has(ver) && !member.roles.cache.has(ver)) {
-        await member.roles.add(ver, `Kalkan: doğrulandı (${via})`).catch(() => {});
+        await member.roles.add(ver, `Kalkan: verified (${via})`).catch(() => {});
         changed = true;
       }
       const reg = ctx.members.ensure(guild.id, userId);
@@ -188,7 +189,7 @@ function init(ctx) {
     let ok = false;
     try {
       if (member.moderatable) {
-        await member.timeout(cfg.raid.raidTimeoutMinutes * 60e3, 'Kalkan: baskın modu');
+        await member.timeout(cfg.raid.raidTimeoutMinutes * 60e3, 'Kalkan: raid mode');
         ok = true;
       }
     } catch { /* yetki yetersiz */ }
@@ -226,7 +227,7 @@ function init(ctx) {
 
     // Doğrulama kapısı
     if (cfg.raid.unverifiedRoleId && guild.roles.cache.has(cfg.raid.unverifiedRoleId)) {
-      await member.roles.add(cfg.raid.unverifiedRoleId, 'Kalkan: doğrulama bekliyor').catch(() => {});
+      await member.roles.add(cfg.raid.unverifiedRoleId, 'Kalkan: awaiting verification').catch(() => {});
     }
 
     // Baskın tespiti
@@ -234,7 +235,7 @@ function init(ctx) {
     if (ctx.isNight(guild.id)) th = Math.max(3, Math.floor(th / 2));
     const inWindow = list.filter((j) => now - j.t < cfg.raid.joinWindowSec * 1000).length;
     if (!isRaid(guild.id) && inWindow >= th) {
-      await raidApi.activate(guild, `${cfg.raid.joinWindowSec} sn içinde ${inWindow} kişi katıldı`);
+      await raidApi.activate(guild, tx('{inWindow} people joined within {joinWindowSec} s', { inWindow, joinWindowSec: cfg.raid.joinWindowSec }));
     }
     if (isRaid(guild.id)) {
       await hold(guild, member);
@@ -244,20 +245,20 @@ function init(ctx) {
     // Yeni hesap kapısı
     if (young && cfg.raid.newAccountAction !== 'off' && !isRaid(guild.id)) {
       const act = cfg.raid.newAccountAction;
-      const label = `${ageDays < 1 ? `${Math.max(1, Math.round(ageDays * 24))} saatlik` : `${Math.floor(ageDays)} günlük`} hesap`;
+      const label = tx('{v} account', { v: ageDays < 1 ? tx('{max}-hour-old', { max: Math.max(1, Math.round(ageDays * 24)) }) : tx('{floor}-day-old', { floor: Math.floor(ageDays) }) });
       if (act === 'timeout' && member.moderatable) {
-        await member.timeout(60 * 60e3, 'Kalkan: çok yeni hesap').catch(() => {});
+        await member.timeout(60 * 60e3, 'Kalkan: account too new').catch(() => {});
       } else if (act === 'kick' && member.kickable) {
         await Promise.race([
-          ctx.dm(member.id, `**${guild.name}** sunucusuna giremedin: hesabın ${cfg.raid.minAccountAgeDays} günden yeni. Birkaç gün sonra tekrar deneyebilirsin.`),
+          ctx.dm(member.id, tx('You can\'t join **{name}** yet: your account is newer than {minAccountAgeDays} days. You can try again in a few days.', { name: guild.name, minAccountAgeDays: cfg.raid.minAccountAgeDays })),
           sleep(4000),
         ]);
-        await member.kick('Kalkan: çok yeni hesap').catch(() => {});
+        await member.kick('Kalkan: account too new').catch(() => {});
       }
-      if (ctx.risk) await ctx.risk.signal(guild, member.id, 15, `Çok yeni hesap (${label})`);
+      if (ctx.risk) await ctx.risk.signal(guild, member.id, 15, tx('Account too new ({label})', { label }));
       ctx.stat(guild.id, 'youngAccount');
-      await ctx.logEmbed(guild, new EmbedBuilder().setColor(0xf1c40f).setTitle('Yeni hesap katıldı')
-        .setDescription(`<@${member.id}> (${code(member.user.username)}) — ${label}\nİşlem: ${act === 'flag' ? 'yalnızca işaretlendi' : act}`));
+      await ctx.logEmbed(guild, new EmbedBuilder().setColor(0xf1c40f).setTitle(tx('New account joined'))
+        .setDescription(tx('<@{memberId}> ({code}) — {label}\nAction: {v}', { memberId: member.id, code: code(member.user.username), label, v: act === 'flag' ? tx('flagged only') : act })));
     }
 
     // Davet çiftliği: aynı davetle çok sayıda yeni hesap
@@ -269,8 +270,8 @@ function init(ctx) {
       const youngCount = arr.filter((x) => x.young).length;
       if (youngCount >= cfg.raid.inviteFarmCount) {
         await ctx.alert({
-          guild, level: 'warn', title: 'Davet çiftliği şüphesi',
-          description: `\`${inv.code}\` davetiyle 15 dk içinde **${youngCount}** yeni hesap (7 günden genç) katıldı.${inv.inviterId ? `\nDaveti oluşturan: <@${inv.inviterId}>` : ''}`,
+          guild, level: 'warn', title: tx('Invite farming suspected'),
+          description: tx('The `{code}` invite brought in **{youngCount}** new accounts (under 7 days old) within 15 min.{v}', { code: inv.code, youngCount, v: inv.inviterId ? tx('\nInvite created by: <@{inviterId}>', { inviterId: inv.inviterId }) : '' }),
           key: `farm:${inv.code}`,
         });
       }
@@ -279,7 +280,7 @@ function init(ctx) {
     await checkImpersonation(member);
   }
 
-  client.on(Events.GuildMemberAdd, (m) => { onJoin(m).catch((e) => log.error('katılma işleme hatası:', e)); });
+  client.on(Events.GuildMemberAdd, (m) => { onJoin(m).catch((e) => log.error('join handling error:', e)); });
   client.on(Events.GuildMemberUpdate, (oldM, newM) => {
     if (oldM.displayName === newM.displayName && oldM.user.username === newM.user.username) return;
     staffCache.delete(newM.guild.id);
@@ -295,14 +296,14 @@ function init(ctx) {
       const cfg = ctx.gcfg(ch.guild.id);
       const rid = cfg.raid.unverifiedRoleId;
       if (!rid || ch.id === cfg.raid.verifyChannelId || !ch.guild.roles.cache.has(rid)) return;
-      ch.permissionOverwrites.edit(rid, { ViewChannel: false }, { reason: 'Kalkan: doğrulama kapısı' }).catch(() => {});
+      ch.permissionOverwrites.edit(rid, { ViewChannel: false }, { reason: 'Kalkan: verification gate' }).catch(() => {});
     } catch { /* yoksay */ }
   });
 
   ctx.every(30e3, async () => {
     for (const guild of client.guilds.cache.values()) {
       const r = ctx.gcfg(guild.id).raid;
-      if (r.active && r.until <= Date.now()) await raidApi.deactivate(guild);
+      if (r.active && r.until <= Date.now()) await ctx.runIn(guild.id, () => raidApi.deactivate(guild));
     }
     const now = Date.now();
     for (const [gid, arr] of joinLog) {
@@ -321,141 +322,141 @@ function init(ctx) {
     if (!i.guild) return;
     if (i.customId === 'verify:oauth') {
       const link = ctx.oauth && ctx.oauth.personalLink ? ctx.oauth.personalLink(i.guildId, i.user.id) : null;
-      if (!link) return respond(i, 'ℹ️ Hesapla doğrulama şu an kapalı. Lütfen **Doğrula** düğmesini kullan.');
+      if (!link) return respond(i, tx('ℹ️ Account verification is currently off. Please use the **Verify** button.'));
       return respond(i, [
-        '🔐 **Hesapla doğrulama**',
-        `1) Şu bağlantıyı aç ve izin ver: ${link}`,
-        ctx.oauth.mode() === 'manual' ? '2) Sayfada görünen **kodu** kopyalayıp bu sunucuda `/hesap kod` komutuna yapıştır.' : '2) İşlem bitince otomatik doğrulanırsın.',
-        'Şifren istenmez, mesajların okunmaz. Verilerini istediğin an `/hesap sil` ile silebilirsin.',
+        tx('🔐 **Verify with your account**'),
+        tx('1) Open this link and grant access: {link}', { link }),
+        ctx.oauth.mode() === 'manual' ? tx('2) Copy the **code** shown on the page and paste it into `/account code` in this server.') : tx('2) Once that\'s done you\'ll be verified automatically.'),
+        tx('Your password is never requested and your messages are never read. You can delete your data any time with `/account unlink`.'),
       ].join('\n'));
     }
     if (i.customId !== 'verify:basic') return;
     const now = Date.now();
-    if (now - (verifyCool.get(i.user.id) || 0) < 3000) return respond(i, '⏳ Biraz yavaş :)');
+    if (now - (verifyCool.get(i.user.id) || 0) < 3000) return respond(i, tx('⏳ Slow down a little :)'));
     verifyCool.set(i.user.id, now);
     if (isRaid(i.guildId)) {
-      return respond(i, '🛡️ Sunucu şu an baskın koruması altında; doğrulama geçici olarak durdu. Birkaç dakika sonra tekrar dene.');
+      return respond(i, tx('🛡️ The server is currently under raid protection; verification is temporarily paused. Please try again in a few minutes.'));
     }
     await i.deferReply({ flags: MessageFlags.Ephemeral });
-    const changed = await raidApi.markVerified(i.guild, i.user.id, 'buton');
-    return respond(i, changed ? '✅ Doğrulandın, hoş geldin!' : '✅ Zaten doğrulanmışsın.');
+    const changed = await raidApi.markVerified(i.guild, i.user.id, 'button');
+    return respond(i, changed ? tx('✅ You\'re verified, welcome!') : tx('✅ You\'re already verified.'));
   });
 
   /* ------------------------------------------------------------ komutlar */
   ctx.router.add(
     new SlashCommandBuilder()
       .setName('raid')
-      .setDescription('Baskın (raid) koruması')
+      .setDescription('Raid protection')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
       .setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('durum').setDescription('Baskın koruması durumunu göster'))
-      .addSubcommand((s) => s.setName('ac').setDescription('Baskın modunu elle aç')
-        .addStringOption((o) => o.setName('sure').setDescription('Süre (örn. 30dk, 2sa). Varsayılan: ayardaki süre').setMaxLength(20)))
-      .addSubcommand((s) => s.setName('kapat').setDescription('Baskın modunu kapat'))
-      .addSubcommand((s) => s.setName('birak').setDescription('Baskın sırasında tutulan üyelerin susturmasını kaldır'))
-      .addSubcommand((s) => s.setName('at').setDescription('Baskın sırasında tutulan tüm üyeleri at (yalnızca bot sahipleri)')),
+      .addSubcommand((s) => s.setName('status').setDescription('Show raid protection status'))
+      .addSubcommand((s) => s.setName('on').setDescription('Turn raid mode on manually')
+        .addStringOption((o) => o.setName('duration').setDescription('Duration (e.g. 30m, 2h). Default: the configured duration').setMaxLength(20)))
+      .addSubcommand((s) => s.setName('off').setDescription('Turn raid mode off'))
+      .addSubcommand((s) => s.setName('release').setDescription('Remove the timeout from members held during the raid'))
+      .addSubcommand((s) => s.setName('kick').setDescription('Kick every member held during the raid (bot owners only)')),
     async (i) => {
       const sub = i.options.getSubcommand();
       const guild = i.guild;
       const cfg = ctx.gcfg(guild.id);
-      if (sub === 'durum') {
+      if (sub === 'status') {
         const active = isRaid(guild.id);
         const recent = (joinLog.get(guild.id) || []).filter((j) => Date.now() - j.t < 60e3).length;
-        const e = new EmbedBuilder().setColor(active ? 0xe74c3c : 0x2ecc71).setTitle(active ? '🚨 Baskın modu AÇIK' : '🛡️ Baskın modu kapalı')
+        const e = new EmbedBuilder().setColor(active ? 0xe74c3c : 0x2ecc71).setTitle(active ? tx('🚨 Raid mode is ON') : tx('🛡️ Raid mode is off'))
           .addFields(
-            { name: 'Son 1 dk giriş', value: String(recent), inline: true },
-            { name: 'Tutulan üye', value: String(cfg.raid.held.length), inline: true },
-            { name: 'Bitiş', value: active ? unixRel(cfg.raid.until) : '-', inline: true },
-            { name: 'Eşik', value: `${cfg.raid.joinWindowSec} sn içinde ${cfg.raid.joinThreshold} giriş${ctx.isNight(guild.id) ? ' (gece modu: yarısı)' : ''}`, inline: false },
-            { name: 'Yeni hesap kapısı', value: `${cfg.raid.minAccountAgeDays} günden genç → ${cfg.raid.newAccountAction}`, inline: false },
-            { name: 'Doğrulama kapısı', value: cfg.raid.unverifiedRoleId ? `Açık (<@&${cfg.raid.unverifiedRoleId}>)` : 'Kapalı (`/dogrulama kur`)', inline: false },
+            { name: tx('Joins in the last minute'), value: String(recent), inline: true },
+            { name: tx('Members held'), value: String(cfg.raid.held.length), inline: true },
+            { name: tx('Ends'), value: active ? unixRel(cfg.raid.until) : '-', inline: true },
+            { name: tx('Threshold'), value: tx('{joinThreshold} joins within {joinWindowSec} s{v}', { joinThreshold: cfg.raid.joinThreshold, joinWindowSec: cfg.raid.joinWindowSec, v: ctx.isNight(guild.id) ? tx(' (night mode: half)') : '' }), inline: false },
+            { name: tx('New-account gate'), value: tx('Younger than {minAccountAgeDays} days → {newAccountAction}', { minAccountAgeDays: cfg.raid.minAccountAgeDays, newAccountAction: cfg.raid.newAccountAction }), inline: false },
+            { name: tx('Verification gate'), value: cfg.raid.unverifiedRoleId ? tx('On (<@&{unverifiedRoleId}>)', { unverifiedRoleId: cfg.raid.unverifiedRoleId }) : tx('Off (`/verification setup`)'), inline: false },
           );
         return respond(i, { embeds: [e] });
       }
-      if (!ctx.isTrusted(guild, i.user.id)) return respond(i, '🔒 Bu işlem yalnızca güvenilir kişiler içindir.');
+      if (!ctx.isTrusted(guild, i.user.id)) return respond(i, tx('🔒 This action is for trusted users only.'));
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      if (sub === 'ac') {
-        const raw = i.options.getString('sure');
+      if (sub === 'on') {
+        const raw = i.options.getString('duration');
         const ms = raw ? parseDuration(raw) : cfg.raid.raidMinutes * 60e3;
-        if (!ms) return respond(i, '❌ Süre anlaşılamadı. Örnek: `30dk`, `2sa`.');
-        const r = await raidApi.activate(guild, `Elle açıldı (<@${i.user.id}>)`, Math.round(ms / 60e3));
-        return respond(i, r.already ? 'ℹ️ Baskın modu zaten açıktı; süre uzatıldı.' : '🚨 Baskın modu açıldı.');
+        if (!ms) return respond(i, tx('❌ Couldn\'t understand the duration. Example: `30m`, `2h`.'));
+        const r = await raidApi.activate(guild, tx('Turned on manually (<@{userId}>)', { userId: i.user.id }), Math.round(ms / 60e3));
+        return respond(i, r.already ? tx('ℹ️ Raid mode was already on; the duration has been extended.') : tx('🚨 Raid mode is on.'));
       }
-      if (sub === 'kapat') {
+      if (sub === 'off') {
         const ok = await raidApi.deactivate(guild, `<@${i.user.id}>`);
-        return respond(i, ok ? '✅ Baskın modu kapatıldı.' : 'ℹ️ Baskın modu zaten kapalıydı.');
+        return respond(i, ok ? tx('✅ Raid mode is off.') : tx('ℹ️ Raid mode was already off.'));
       }
-      if (sub === 'birak') {
+      if (sub === 'release') {
         let n = 0;
         for (const grp of chunk([...cfg.raid.held], 5)) {
           await Promise.all(grp.map(async (id) => {
             const m = await guild.members.fetch(id).catch(() => null);
-            if (m) { await m.timeout(null, 'Kalkan: baskın sonrası bırakıldı').then(() => { n++; }).catch(() => {}); }
+            if (m) { await m.timeout(null, 'Kalkan: released after raid').then(() => { n++; }).catch(() => {}); }
           }));
         }
         const total = cfg.raid.held.length;
         cfg.raid.held = [];
         ctx.save();
-        return respond(i, `✅ ${total} kişilik listeden ${n} kişinin susturması kaldırıldı.`);
+        return respond(i, tx('✅ Removed the timeout from {n} of the {total} people on the list.', { n, total }));
       }
-      if (!ctx.canAdmin(guild, i.user.id)) return respond(i, '🔒 Toplu atma yalnızca bot sahipleri içindir.');
+      if (!ctx.canAdmin(guild, i.user.id)) return respond(i, tx('🔒 Mass kick is for bot owners only.'));
       let n = 0;
       for (const grp of chunk([...cfg.raid.held], 5)) {
         await Promise.all(grp.map(async (id) => {
           const m = await guild.members.fetch(id).catch(() => null);
-          if (m && m.kickable && !ctx.isTrusted(guild, id)) await m.kick('Kalkan: baskın').then(() => { n++; }).catch(() => {});
+          if (m && m.kickable && !ctx.isTrusted(guild, id)) await m.kick('Kalkan: raid').then(() => { n++; }).catch(() => {});
         }));
       }
       cfg.raid.held = [];
       ctx.save();
-      return respond(i, `👢 ${n} üye sunucudan atıldı.`);
+      return respond(i, tx('👢 {n} members kicked from the server.', { n }));
     },
   );
 
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('dogrulama')
-      .setDescription('Yeni üyeler için doğrulama kapısı')
+      .setName('verification')
+      .setDescription('Verification gate for new members')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
       .setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('kur').setDescription('Doğrulama kapısını kur (yeni üyeler yalnızca doğrulama kanalını görür)')
-        .addChannelOption((o) => o.setName('kanal').setDescription('Doğrulama mesajının gideceği kanal (boşsa yeni açılır)').addChannelTypes(ChannelType.GuildText)))
-      .addSubcommand((s) => s.setName('durum').setDescription('Doğrulama kapısı durumu'))
-      .addSubcommand((s) => s.setName('kaldir').setDescription('Doğrulama kapısını kaldır')),
+      .addSubcommand((s) => s.setName('setup').setDescription('Set up the verification gate (new members only see the verification channel)')
+        .addChannelOption((o) => o.setName('channel').setDescription('Channel for the verification message (created if empty)').addChannelTypes(ChannelType.GuildText)))
+      .addSubcommand((s) => s.setName('status').setDescription('Verification gate status'))
+      .addSubcommand((s) => s.setName('remove').setDescription('Remove the verification gate')),
     async (i) => {
-      if (!ctx.canAdmin(i.guild, i.user.id)) return respond(i, '🔒 Bu ayarı yalnızca bot sahipleri değiştirebilir.');
+      if (!ctx.canAdmin(i.guild, i.user.id)) return respond(i, tx('🔒 Only bot owners can change this setting.'));
       const guild = i.guild;
       const cfg = ctx.gcfg(guild.id);
       const sub = i.options.getSubcommand();
-      if (sub === 'durum') {
+      if (sub === 'status') {
         const role = cfg.raid.unverifiedRoleId && guild.roles.cache.get(cfg.raid.unverifiedRoleId);
-        if (!role) return respond(i, 'ℹ️ Doğrulama kapısı kurulu değil. Kurmak için `/dogrulama kur`.');
-        return respond(i, `✅ Kurulu.\nRol: <@&${role.id}> (${role.members.size} kişide)\nKanal: ${cfg.raid.verifyChannelId ? `<#${cfg.raid.verifyChannelId}>` : '-'}`);
+        if (!role) return respond(i, tx('ℹ️ The verification gate isn\'t set up. Use `/verification setup` to set it up.'));
+        return respond(i, tx('✅ Set up.\nRole: <@&{roleId}> ({size} members)\nChannel: {v}', { roleId: role.id, size: role.members.size, v: cfg.raid.verifyChannelId ? `<#${cfg.raid.verifyChannelId}>` : '-' }));
       }
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      if (sub === 'kaldir') {
+      if (sub === 'remove') {
         const role = cfg.raid.unverifiedRoleId && guild.roles.cache.get(cfg.raid.unverifiedRoleId);
-        if (role) await role.delete('Kalkan: doğrulama kapısı kaldırıldı').catch(() => {});
+        if (role) await role.delete('Kalkan: verification gate removed').catch(() => {});
         if (cfg.raid.verifyCreatedChannel && cfg.raid.verifyChannelId) {
           const ch = guild.channels.cache.get(cfg.raid.verifyChannelId);
-          if (ch) await ch.delete('Kalkan: doğrulama kapısı kaldırıldı').catch(() => {});
+          if (ch) await ch.delete('Kalkan: verification gate removed').catch(() => {});
         }
         cfg.raid.unverifiedRoleId = null;
         cfg.raid.verifyChannelId = null;
         cfg.raid.verifyCreatedChannel = false;
         ctx.save();
-        return respond(i, '✅ Doğrulama kapısı kaldırıldı. Rol silindi; rolü taşıyanlar artık tüm kanalları görür.');
+        return respond(i, tx('✅ Verification gate removed. The role was deleted; members who had it can now see all channels.'));
       }
       // kur
       let role = cfg.raid.unverifiedRoleId ? guild.roles.cache.get(cfg.raid.unverifiedRoleId) : null;
       try {
         if (!role) {
-          role = await guild.roles.create({ name: 'Doğrulanmamış', permissions: [], mentionable: false, reason: 'Kalkan: doğrulama kapısı' });
+          role = await guild.roles.create({ name: 'Unverified', permissions: [], mentionable: false, reason: 'Kalkan: verification gate' });
         }
-        let ch = i.options.getChannel('kanal');
+        let ch = i.options.getChannel('channel');
         let created = false;
         if (!ch) {
-          ch = await guild.channels.create({ name: 'dogrulama', type: ChannelType.GuildText, reason: 'Kalkan: doğrulama kapısı' });
+          ch = await guild.channels.create({ name: 'verification', type: ChannelType.GuildText, reason: 'Kalkan: verification gate' });
           created = true;
         }
         cfg.raid.unverifiedRoleId = role.id;
@@ -467,29 +468,29 @@ function init(ctx) {
         let failed = 0;
         const targets = [...guild.channels.cache.values()].filter((c) => c.permissionOverwrites && !c.isThread() && c.id !== ch.id);
         for (const grp of chunk(targets, 5)) {
-          await Promise.all(grp.map((c) => c.permissionOverwrites.edit(role, { ViewChannel: false }, { reason: 'Kalkan: doğrulama kapısı' })
+          await Promise.all(grp.map((c) => c.permissionOverwrites.edit(role, { ViewChannel: false }, { reason: 'Kalkan: verification gate' })
             .then(() => { done++; }).catch(() => { failed++; })));
         }
         await ch.permissionOverwrites.edit(role, {
           ViewChannel: true, ReadMessageHistory: true, SendMessages: false, AddReactions: false,
-        }, { reason: 'Kalkan: doğrulama kapısı' }).catch(() => {});
-        if (created) await ch.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false }, { reason: 'Kalkan: doğrulama kapısı' }).catch(() => {});
+        }, { reason: 'Kalkan: verification gate' }).catch(() => {});
+        if (created) await ch.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false }, { reason: 'Kalkan: verification gate' }).catch(() => {});
 
-        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('verify:basic').setLabel('Doğrula').setEmoji('✅').setStyle(ButtonStyle.Success));
+        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('verify:basic').setLabel(tx('Verify')).setEmoji('✅').setStyle(ButtonStyle.Success));
         const oauthMode = ctx.oauth && ctx.oauth.mode ? ctx.oauth.mode() : 'off';
         const oauthUrl = oauthMode === 'server' ? ctx.oauth.verifyUrl(guild.id) : null;
-        if (oauthUrl) row.addComponents(new ButtonBuilder().setLabel('Hesapla doğrula (önerilen)').setEmoji('🔐').setStyle(ButtonStyle.Link).setURL(oauthUrl));
-        else if (oauthMode === 'manual') row.addComponents(new ButtonBuilder().setCustomId('verify:oauth').setLabel('Hesapla doğrula (önerilen)').setEmoji('🔐').setStyle(ButtonStyle.Primary));
-        const embed = new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Sunucuya hoş geldin!')
+        if (oauthUrl) row.addComponents(new ButtonBuilder().setLabel(tx('Verify with your account (recommended)')).setEmoji('🔐').setStyle(ButtonStyle.Link).setURL(oauthUrl));
+        else if (oauthMode === 'manual') row.addComponents(new ButtonBuilder().setCustomId('verify:oauth').setLabel(tx('Verify with your account (recommended)')).setEmoji('🔐').setStyle(ButtonStyle.Primary));
+        const embed = new EmbedBuilder().setColor(0x2ecc71).setTitle(tx('✅ Welcome to the server!'))
           .setDescription([
-            'Sunucuyu görmek için aşağıdaki düğmeye bas.',
-            oauthMode !== 'off' ? '\n🔐 **Hesapla doğrula**: Discord hesabınla giriş yaparsın. Sunucu bir saldırıya uğrarsa seni yedek sunucuya hızlıca taşıyabiliriz. Şifren hiçbir zaman istenmez; `/hesap sil` ile verini istediğin an silebilirsin.' : null,
-            '\n⚠️ Bu kanal dışında kimseden dosya (.jar, .exe, .zip) veya link açma. Yetkililer asla senden dosya çalıştırmanı istemez.',
+            tx('Press the button below to see the server.'),
+            oauthMode !== 'off' ? tx('\n🔐 **Verify with your account**: you sign in with your Discord account. If the server is ever attacked, we can move you quickly to the backup server. Your password is never requested; you can delete your data any time with `/account unlink`.') : null,
+            tx('\n⚠️ Don\'t open files (.jar, .exe, .zip) or links from anyone outside this channel. Staff will never ask you to run a file.'),
           ].filter(Boolean).join('\n'));
         await ch.send({ embeds: [embed], components: [row] });
-        return respond(i, `✅ Doğrulama kapısı kuruldu: <#${ch.id}>\n${done} kanal yeni üyelere kapatıldı${failed ? `, ${failed} kanalda yetki hatası oldu (bot rolünü yukarı taşı)` : ''}.\nEski üyeler etkilenmez; yalnızca bundan sonra katılanlar <@&${role.id}> rolüyle başlar.`);
+        return respond(i, tx('✅ Verification gate set up: <#{chId}>\n{done} channels closed to new members{v}.\nExisting members are not affected; only people who join from now on start with the <@&{roleId}> role.', { chId: ch.id, done, v: failed ? tx(', {failed} channels had permission errors (move the bot\'s role up)', { failed }) : '', roleId: role.id }));
       } catch (e) {
-        return respond(i, `❌ Kurulamadı: ${e.message}\nBotun "Rolleri Yönet" ve "Kanalları Yönet" yetkisi olmalı.`);
+        return respond(i, tx('❌ Setup failed: {message}\nThe bot needs the "Manage Roles" and "Manage Channels" permissions.', { message: e.message }));
       }
     },
   );

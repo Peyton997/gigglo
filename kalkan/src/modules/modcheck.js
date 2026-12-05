@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // /modkontrol: dosyayı ÇALIŞTIRMADAN hash'ler, Modrinth + VirusTotal'e sorar, jar içini statik tarar.
 const { SlashCommandBuilder, EmbedBuilder, InteractionContextType, MessageFlags } = require('discord.js');
 const AdmZip = require('adm-zip');
@@ -15,16 +16,16 @@ const UA = { 'User-Agent': 'kalkan-bot/1.0 (discord security bot)' };
 function scanJar(buf) {
   const out = { isZip: false, entries: 0, loaders: [], embedded: [], indicators: [], score: 0, notes: [] };
   let zip;
-  try { zip = new AdmZip(buf); } catch { out.notes.push('ZIP/JAR olarak açılamadı'); return out; }
+  try { zip = new AdmZip(buf); } catch { out.notes.push(tx('Could not be opened as a ZIP/JAR')); return out; }
   out.isZip = true;
   let entries;
-  try { entries = zip.getEntries(); } catch { out.notes.push('Arşiv okunamadı'); return out; }
+  try { entries = zip.getEntries(); } catch { out.notes.push(tx('Archive could not be read')); return out; }
   out.entries = entries.length;
-  if (entries.length > 20000) { out.notes.push('Çok fazla dosya içeriyor, tarama atlandı'); out.score += 2; return out; }
+  if (entries.length > 20000) { out.notes.push(tx('Contains too many files, scan skipped')); out.score += 2; return out; }
 
   const names = entries.map((e) => e.entryName);
   out.loaders = LOADER_FILES.filter((f) => names.includes(f));
-  if (!out.loaders.length) { out.score += 1; out.notes.push('Bilinen bir mod/plugin tanım dosyası yok'); }
+  if (!out.loaders.length) { out.score += 1; out.notes.push(tx('No known mod/plugin descriptor file')); }
   out.embedded = names.filter((n) => EMBEDDED_EXEC_RE.test(n)).slice(0, 10);
   if (out.embedded.length) out.score += 4;
 
@@ -35,9 +36,9 @@ function scanJar(buf) {
     if (!/\.(class|json|yml|toml|properties|txt|xml|cfg)$/i.test(e.entryName)) continue;
     const size = e.header.size;
     if (size > 5 * 1024 * 1024) continue;
-    if (e.header.compressedSize > 0 && size / e.header.compressedSize > 300) { out.notes.push('Aşırı sıkıştırılmış bir dosya atlandı'); continue; }
+    if (e.header.compressedSize > 0 && size / e.header.compressedSize > 300) { out.notes.push(tx('A highly compressed file was skipped')); continue; }
     total += size;
-    if (total > 60 * 1024 * 1024) { out.notes.push('Tarama boyut sınırında durdu'); break; }
+    if (total > 60 * 1024 * 1024) { out.notes.push(tx('Scan stopped at the size limit')); break; }
     let data;
     try { data = e.getData(); } catch { continue; }
     for (const ind of JAR_INDICATORS) {
@@ -48,7 +49,7 @@ function scanJar(buf) {
   return out;
 }
 
-const verdict = (score) => (score >= 6 ? { label: 'YÜKSEK RİSK', color: 0xe74c3c } : score >= 3 ? { label: 'ORTA RİSK', color: 0xe67e22 } : { label: 'Düşük belirti', color: 0x2ecc71 });
+const verdict = (score) => (score >= 6 ? { label: tx('HIGH RISK'), color: 0xe74c3c } : score >= 3 ? { label: tx('MEDIUM RISK'), color: 0xe67e22 } : { label: tx('Low indicators'), color: 0x2ecc71 });
 
 async function modrinthLookup(sha1hex) {
   try {
@@ -94,17 +95,17 @@ function init(ctx) {
 
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('modkontrol')
-      .setDescription('Mod/plugin dosyasını çalıştırmadan güvenlik kontrolünden geçir')
-      .addAttachmentOption((o) => o.setName('dosya').setDescription('Kontrol edilecek .jar / .zip dosyası').setRequired(true))
+      .setName('scan-file')
+      .setDescription('Run a security check on a mod/plugin file without executing it')
+      .addAttachmentOption((o) => o.setName('file').setDescription('The .jar / .zip file to check').setRequired(true))
       .setContexts(InteractionContextType.Guild),
     async (i) => {
-      if (tooFast(i.user.id)) return respond(i, '⏳ Lütfen birkaç saniye bekleyip tekrar dene.');
-      const att = i.options.getAttachment('dosya', true);
+      if (tooFast(i.user.id)) return respond(i, tx('⏳ Please wait a few seconds and try again.'));
+      const att = i.options.getAttachment('file', true);
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      if (att.size > MAX_BYTES) return respond(i, '❌ Dosya çok büyük (en fazla 25 MB).');
+      if (att.size > MAX_BYTES) return respond(i, tx('❌ The file is too large (25 MB max).'));
       let buf;
-      try { buf = await downloadLimited(att.url, MAX_BYTES, { allowHosts: CDN_HOSTS }); } catch (e) { return respond(i, `❌ Dosya indirilemedi: ${e.message}`); }
+      try { buf = await downloadLimited(att.url, MAX_BYTES, { allowHosts: CDN_HOSTS }); } catch (e) { return respond(i, tx('❌ Could not download the file: {message}', { message: e.message })); }
 
       const h256 = sha256(buf);
       const h1 = sha1(buf);
@@ -112,52 +113,52 @@ function init(ctx) {
       const scan = scanJar(buf);
       let score = scan.score;
       const notes = [];
-      if (mr && mr.found) { notes.push('Modrinth\'te kayıtlı resmi dosya ile birebir aynı'); score = Math.max(0, score - 3); }
-      else if (mr && !mr.found) { notes.push('Modrinth\'te kayıtlı DEĞİL'); score += 1; }
-      if (vt && vt.found && (vt.malicious >= 3)) { score += 8; notes.push(`VirusTotal: ${vt.malicious} motor zararlı buldu`); }
+      if (mr && mr.found) { notes.push(tx('Identical to the official file registered on Modrinth')); score = Math.max(0, score - 3); }
+      else if (mr && !mr.found) { notes.push(tx('NOT registered on Modrinth')); score += 1; }
+      if (vt && vt.found && (vt.malicious >= 3)) { score += 8; notes.push(tx('VirusTotal: {malicious} engines flagged it as malicious', { malicious: vt.malicious })); }
       else if (vt && vt.found && vt.malicious + vt.suspicious > 0) { score += 3; }
       const known = ctx.blocklist && ctx.blocklist.hasHash(h256);
-      if (known) { score += 10; notes.push(`Bu dosyanın hash'i kara listede (${known.reason || 'neden yok'})`); }
+      if (known) { score += 10; notes.push(tx('This file\'s hash is on the blocklist ({v})', { v: known.reason || tx('no reason given') })); }
       const v = verdict(score);
 
       const embed = new EmbedBuilder()
         .setColor(v.color)
-        .setTitle(`🔎 Dosya kontrolü: ${v.label}`)
+        .setTitle(tx('🔎 File check: {label}', { label: v.label }))
         .setDescription(`**${truncate(att.name, 100)}** — ${(att.size / 1024).toFixed(1)} KB`)
         .addFields(
           { name: 'SHA-256', value: code(h256) },
-          { name: 'Modrinth', value: mr == null ? 'Sorgulanamadı' : mr.found ? `✅ ${mr.project} ${mr.version || ''}\n${mr.url}` : '❌ Kayıtlı değil (resmi kaynaktan indirilmemiş olabilir)', inline: false },
-          { name: 'VirusTotal', value: !ctx.env.vtKey ? 'API anahtarı tanımlı değil' : vt == null ? 'Sorgulanamadı' : vt.found ? `${vt.malicious} zararlı / ${vt.suspicious} şüpheli\nhttps://www.virustotal.com/gui/file/${h256}` : 'Kayıt yok (dosya hiç taranmamış)', inline: false },
+          { name: 'Modrinth', value: mr == null ? tx('Could not be queried') : mr.found ? `✅ ${mr.project} ${mr.version || ''}\n${mr.url}` : tx('❌ Not registered (it may not have been downloaded from the official source)'), inline: false },
+          { name: 'VirusTotal', value: !ctx.env.vtKey ? tx('No API key configured') : vt == null ? tx('Could not be queried') : vt.found ? tx('{malicious} malicious / {suspicious} suspicious\nhttps://www.virustotal.com/gui/file/{h256}', { malicious: vt.malicious, suspicious: vt.suspicious, h256 }) : tx('No record (the file has never been scanned)'), inline: false },
           {
-            name: 'Statik tarama',
+            name: tx('Static scan'),
             value: scan.isZip
               ? truncate([
-                `Dosya sayısı: ${scan.entries}`,
-                `Tanım dosyası: ${scan.loaders.length ? scan.loaders.join(', ') : 'yok'}`,
-                scan.embedded.length ? `⚠️ İçinde çalıştırılabilir dosya: ${scan.embedded.join(', ')}` : null,
-                scan.indicators.length ? `⚠️ Göstergeler:\n${scan.indicators.map((x) => `• ${x}`).join('\n')}` : 'Bilinen zararlı göstergesi bulunmadı',
+                tx('Files: {entries}', { entries: scan.entries }),
+                tx('Descriptor file: {v}', { v: scan.loaders.length ? scan.loaders.join(', ') : tx('none') }),
+                scan.embedded.length ? tx('⚠️ Contains executable files: {join}', { join: scan.embedded.join(', ') }) : null,
+                scan.indicators.length ? tx('⚠️ Indicators:\n{join}', { join: scan.indicators.map((x) => `• ${x}`).join('\n') }) : tx('No known malicious indicators found'),
                 ...scan.notes.map((n) => `ℹ️ ${n}`),
               ].filter(Boolean).join('\n'), 1000)
-              : `ZIP/JAR değil. ${scan.notes.join(' ')}`,
+              : tx('Not a ZIP/JAR. {join}', { join: scan.notes.join(' ') }),
           },
         )
-        .setFooter({ text: '“Düşük belirti” güvenli demek DEĞİLDİR. Emin değilsen çalıştırma; resmi kaynaktan (Modrinth/CurseForge) indir.' });
-      if (notes.length) embed.addFields({ name: 'Notlar', value: notes.map((n) => `• ${n}`).join('\n') });
+        .setFooter({ text: tx('"Low indicators" does NOT mean safe. If you\'re unsure, don\'t run it; download it from the official source (Modrinth/CurseForge).') });
+      if (notes.length) embed.addFields({ name: tx('Notes'), value: notes.map((n) => `• ${n}`).join('\n') });
       return respond(i, { embeds: [embed] });
     },
   );
 
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('linkkontrol')
-      .setDescription('Bir bağlantıyı AÇMADAN kontrol et')
-      .addStringOption((o) => o.setName('url').setDescription('Kontrol edilecek bağlantı').setRequired(true).setMaxLength(500))
+      .setName('scan-link')
+      .setDescription('Check a link WITHOUT opening it')
+      .addStringOption((o) => o.setName('url').setDescription('The link to check').setRequired(true).setMaxLength(500))
       .setContexts(InteractionContextType.Guild),
     async (i) => {
-      if (tooFast(i.user.id)) return respond(i, '⏳ Lütfen birkaç saniye bekleyip tekrar dene.');
+      if (tooFast(i.user.id)) return respond(i, tx('⏳ Please wait a few seconds and try again.'));
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const info = L.parse(i.options.getString('url', true));
-      if (!info) return respond(i, '❌ Geçerli bir bağlantı değil.');
+      if (!info) return respond(i, tx('❌ Not a valid link.'));
       const cfg = ctx.gcfg(i.guildId);
       const opts = {
         allowDomains: cfg.automod.links.allowDomains, blockInvites: cfg.automod.links.blockInvites,
@@ -169,20 +170,20 @@ function init(ctx) {
       if (c.action === 'resolve') {
         final = await L.resolveShortener(info.url);
         const fi = final ? L.parse(final) : null;
-        c = fi ? L.classify(fi, opts) : { action: 'block', type: 'shortener', detail: 'Kısaltılmış bağlantı çözülemedi' };
+        c = fi ? L.classify(fi, opts) : { action: 'block', type: 'shortener', detail: tx('Could not resolve the shortened link') };
       }
       const vt = await vtUrlLookup(ctx.env, final || info.url);
       const ok = c.action === 'allow';
       const embed = new EmbedBuilder()
         .setColor(ok ? 0x2ecc71 : 0xe74c3c)
-        .setTitle(ok ? '✅ Bu sunucuda izinli bağlantı türü' : '🚫 Bu sunucuda engellenecek bağlantı')
+        .setTitle(ok ? tx('✅ Link type allowed on this server') : tx('🚫 Link that would be blocked on this server'))
         .addFields(
-          { name: 'Alan adı', value: code(info.hostBare) },
-          { name: 'Tür', value: `${c.type}${c.detail ? ` — ${c.detail}` : ''}` },
+          { name: tx('Domain'), value: code(info.hostBare) },
+          { name: tx('Type'), value: `${c.type}${c.detail ? ` — ${c.detail}` : ''}` },
         );
-      if (final) embed.addFields({ name: 'Kısaltılmış bağlantının hedefi', value: code(truncate(final, 200).replace(/^http/, 'hxxp')) });
-      if (vt) embed.addFields({ name: 'VirusTotal', value: vt.found ? `${vt.malicious} zararlı / ${vt.suspicious} şüpheli` : 'Kayıt yok' });
-      embed.setFooter({ text: 'Bağlantı açılmadı. “İzinli” = sunucu kuralına uygun; güvenli olduğunu garanti etmez.' });
+      if (final) embed.addFields({ name: tx('Destination of the shortened link'), value: code(truncate(final, 200).replace(/^http/, 'hxxp')) });
+      if (vt) embed.addFields({ name: 'VirusTotal', value: vt.found ? tx('{malicious} malicious / {suspicious} suspicious', { malicious: vt.malicious, suspicious: vt.suspicious }) : tx('No record') });
+      embed.setFooter({ text: tx('The link was not opened. "Allowed" = complies with the server\'s rules; it does not guarantee it is safe.') });
       return respond(i, { embeds: [embed] });
     },
   );

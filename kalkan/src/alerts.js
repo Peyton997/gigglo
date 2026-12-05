@@ -17,7 +17,7 @@ function createAlerts(ctx) {
       await ch.send({ allowedMentions: { parse: [] }, ...payload });
       return true;
     } catch (e) {
-      if (log.debug) log.debug('kanala mesaj gönderilemedi:', e.message);
+      if (log.debug) log.debug('could not send message to channel:', e.message);
       return false;
     }
   }
@@ -94,7 +94,7 @@ function createAlerts(ctx) {
       }
       if (ctx.events) ctx.events.append(gid, { type: 'ALERT', level, name: title });
     } catch (e) {
-      log.error('uyarı gönderilemedi:', e);
+      log.error('could not send alert:', e);
     }
   }
 

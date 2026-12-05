@@ -1,4 +1,4 @@
-// Gigglo AI (Gemini): chat (/ai sor, @mention), screenshots / text files, and the security helpers used by Kalkan's
+// Gigglo AI (Gemini): chat (/ai ask, @mention), screenshots / text files, and the security helpers used by Kalkan's
 // AI guard (globalThis.__AI.classifyMessage / analyzeFile). Adapted from the Veon AI bot: same model fallback chain,
 // per-model cooldowns and layered rate limits, rewritten for Gigglo (EN/TR/AZ, no extra database tables besides one switch).
 // Installed by app.ts through globalThis.__loadAI (see install()). Needs env AI_API_KEY (or GEMINI_API_KEY).
@@ -365,7 +365,7 @@ const T = {
   auth: L('The AI key is not accepted. The bot owner must check AI_API_KEY.', 'AI anahtarı kabul edilmedi. Bot sahibi AI_API_KEY değerini kontrol etmeli.', 'AI açarı qəbul edilmədi. Bot sahibi AI_API_KEY dəyərini yoxlamalıdır.'),
   blocked: L('I cannot answer that one.', 'Buna cevap veremem.', 'Buna cavab verə bilmərəm.'),
   fail: L('Something went wrong with the AI. Try again.', 'Yapay zekâda bir sorun oldu. Tekrar dene.', 'Süni intellektdə problem oldu. Yenidən yoxla.'),
-  empty: L('Ask me something! Use /ai sor, or mention me with a question (you can attach a screenshot or a code file).', 'Bir şey sor! /ai sor yaz ya da beni etiketleyip soru sor (ekran görüntüsü veya kod dosyası da ekleyebilirsin).', 'Nəsə soruş! /ai sor yaz və ya məni etiketləyib sual ver (ekran görüntüsü və ya kod faylı da əlavə edə bilərsən).'),
+  empty: L('Ask me something! Use /ai ask, or mention me with a question (you can attach a screenshot or a code file).', 'Bir şey sor! /ai ask yaz ya da beni etiketleyip soru sor (ekran görüntüsü veya kod dosyası da ekleyebilirsin).', 'Nəsə soruş! /ai ask yaz və ya məni etiketləyib sual ver (ekran görüntüsü və ya kod faylı da əlavə edə bilərsən).'),
   skipped: L('(I could not read: {files})', '(Okuyamadığım dosya: {files})', '(Oxuya bilmədiyim fayl: {files})'),
   reset: L('🧹 Done, I forgot our recent chat.', '🧹 Tamam, son konuşmamızı unuttum.', '🧹 Oldu, son söhbətimizi unutdum.'),
   admin_only: L('🔒 Only server admins can change this.', '🔒 Bunu sadece sunucu yöneticileri değiştirebilir.', '🔒 Bunu yalnız server adminləri dəyişə bilər.'),
@@ -465,22 +465,22 @@ export async function install(G, opts = {}) {
   /* ---- /ai ---- */
   G.def({
     data: new SlashCommandBuilder().setName('ai').setDescription('Chat with Gigglo AI: questions, code help, screenshots')
-      .addSubcommand((s) => s.setName('sor').setDescription('Ask the AI anything (you can attach a screenshot or a code file)')
-        .addStringOption((o) => o.setName('soru').setDescription('Your question').setRequired(true).setMaxLength(1500))
-        .addAttachmentOption((o) => o.setName('dosya').setDescription('Screenshot (png/jpg/webp) or text/code file')))
-      .addSubcommand((s) => s.setName('sifirla').setDescription('Make the AI forget our recent chat'))
-      .addSubcommand((s) => s.setName('ayar').setDescription('Turn the AI on or off for this server (admins)')
-        .addBooleanOption((o) => o.setName('acik').setDescription('On or off').setRequired(true)))
-      .addSubcommand((s) => s.setName('durum').setDescription('AI status and today\'s usage (admins)')),
+      .addSubcommand((s) => s.setName('ask').setDescription('Ask the AI anything (you can attach a screenshot or a code file)')
+        .addStringOption((o) => o.setName('question').setDescription('Your question').setRequired(true).setMaxLength(1500))
+        .addAttachmentOption((o) => o.setName('file').setDescription('Screenshot (png/jpg/webp) or text/code file')))
+      .addSubcommand((s) => s.setName('reset').setDescription('Make the AI forget our recent chat'))
+      .addSubcommand((s) => s.setName('toggle').setDescription('Turn the AI on or off for this server (admins)')
+        .addBooleanOption((o) => o.setName('enabled').setDescription('On or off').setRequired(true)))
+      .addSubcommand((s) => s.setName('status').setDescription('AI status and today\'s usage (admins)')),
     slashOnly: true,
     async execute(e) {
       const lang = await getLang(e.guildId);
       const sub = e.options.getSubcommand();
-      if (sub === 'sifirla') { history.delete(histKey(e.guildId, e.user.id)); return e.reply(ephemeral(tt(lang, 'reset'))); }
-      if (sub === 'ayar' || sub === 'durum') {
+      if (sub === 'reset') { history.delete(histKey(e.guildId, e.user.id)); return e.reply(ephemeral(tt(lang, 'reset'))); }
+      if (sub === 'toggle' || sub === 'status') {
         if (!isAdmin(e)) return e.reply(ephemeral(tt(lang, 'admin_only')));
-        if (sub === 'ayar') {
-          const on = e.options.getBoolean('acik', true);
+        if (sub === 'toggle') {
+          const on = e.options.getBoolean('enabled', true);
           await store.set(e.guildId, on); offCache.delete(e.guildId);
           return e.reply(ephemeral(tt(lang, on ? 'set_on' : 'set_off')));
         }
@@ -494,10 +494,10 @@ export async function install(G, opts = {}) {
         ].filter(Boolean);
         return e.reply(ephemeral(lines.join('\n')));
       }
-      // sor
+      // ask
       await e.deferReply();
-      const att = e.options.getAttachment('dosya');
-      const r = await answer({ userId: e.user.id, guildId: e.guildId, name: e.member?.displayName || e.user.username, text: e.options.getString('soru', true), attachments: att ? [att] : [], lang });
+      const att = e.options.getAttachment('file');
+      const r = await answer({ userId: e.user.id, guildId: e.guildId, name: e.member?.displayName || e.user.username, text: e.options.getString('question', true), attachments: att ? [att] : [], lang });
       if (r.error) return e.editReply({ content: errText(lang, r), allowedMentions: { parse: [] } });
       const chunks = splitMessage(withSkipped(lang, r));
       await e.editReply({ content: chunks[0], allowedMentions: { parse: [] } });

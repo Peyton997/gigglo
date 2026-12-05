@@ -1,17 +1,18 @@
 'use strict';
 const { PermissionFlagsBits: P, MessageFlags } = require('discord.js');
+const { tx } = require('./i18n');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ------------------------------------------------------------------ süre */
-// sn = saniye, dk/m = dakika, sa/s/h = saat, g/d = gün, hf/w = hafta   (örn. 2s = 2 saat, 30dk, 1g 2sa)
-const UNIT_MS = { sn: 1e3, dk: 6e4, m: 6e4, sa: 36e5, s: 36e5, h: 36e5, g: 864e5, d: 864e5, hf: 6048e5, w: 6048e5 };
+// s = seconds, m/min = minutes, h = hours, d = days, w = weeks   (e.g. 30m, 2h, 1d 2h). Turkish units still work: sn, dk, sa, g, hf.
+const UNIT_MS = { s: 1e3, sn: 1e3, m: 6e4, min: 6e4, dk: 6e4, h: 36e5, sa: 36e5, d: 864e5, g: 864e5, w: 6048e5, hf: 6048e5 };
 
 function parseDuration(input) {
   if (input === null || input === undefined) return null;
   const str = String(input).trim().toLowerCase().replace(',', '.');
   if (!str) return null;
-  const re = /(\d+(?:\.\d+)?)\s*(sn|dk|sa|hf|s|h|m|g|d|w)(?![a-zçğıöşü])/g;
+  const re = /(\d+(?:\.\d+)?)\s*(sn|dk|sa|hf|min|s|h|m|g|d|w)(?![a-zçğıöşü])/g;
   let total = 0;
   let consumed = '';
   let m;
@@ -24,17 +25,17 @@ function parseDuration(input) {
 }
 
 function fmtDuration(ms) {
-  if (!(ms > 0)) return '0 sn';
+  if (!(ms > 0)) return tx('0 s');
   let s = Math.floor(ms / 1000);
   const d = Math.floor(s / 86400); s %= 86400;
   const h = Math.floor(s / 3600); s %= 3600;
   const m = Math.floor(s / 60); s %= 60;
   const parts = [];
-  if (d) parts.push(`${d} g`);
-  if (h) parts.push(`${h} sa`);
-  if (m) parts.push(`${m} dk`);
-  if (s && !d && !h) parts.push(`${s} sn`);
-  return parts.join(' ') || '0 sn';
+  if (d) parts.push(tx('{d} d', { d }));
+  if (h) parts.push(tx('{h} h', { h }));
+  if (m) parts.push(tx('{m} min', { m }));
+  if (s && !d && !h) parts.push(tx('{s} s', { s }));
+  return parts.join(' ') || tx('0 s');
 }
 
 function minutesOfDay(tz, date = new Date()) {
@@ -120,15 +121,15 @@ class RateQueue {
 
 /* ------------------------------------------------------------------ yetkiler */
 const CRIT_DEFS = [
-  ['Administrator', 'Yönetici'],
-  ['ManageGuild', 'Sunucuyu Yönet'],
-  ['ManageRoles', 'Rolleri Yönet'],
-  ['ManageChannels', 'Kanalları Yönet'],
-  ['ManageWebhooks', 'Webhookları Yönet'],
-  ['BanMembers', 'Üyeleri Yasakla'],
-  ['KickMembers', 'Üyeleri At'],
-  ['ManageGuildExpressions', 'İfadeleri Yönet'],
-].filter(([k]) => P[k] !== undefined).map(([k, tr]) => ({ key: k, bit: P[k], tr }));
+  ['Administrator', 'Administrator'],
+  ['ManageGuild', 'Manage Server'],
+  ['ManageRoles', 'Manage Roles'],
+  ['ManageChannels', 'Manage Channels'],
+  ['ManageWebhooks', 'Manage Webhooks'],
+  ['BanMembers', 'Ban Members'],
+  ['KickMembers', 'Kick Members'],
+  ['ManageGuildExpressions', 'Manage Expressions'],
+].filter(([k]) => P[k] !== undefined).map(([k, en]) => ({ key: k, bit: P[k], en }));
 
 const CRIT_MASK = CRIT_DEFS.reduce((a, d) => a | d.bit, 0n);
 
@@ -140,8 +141,8 @@ const toBig = (v) => {
 
 function criticalList(perms) {
   const b = toBig(perms);
-  if ((b & P.Administrator) === P.Administrator) return ['Yönetici'];
-  return CRIT_DEFS.filter((d) => (b & d.bit) === d.bit).map((d) => d.tr);
+  if ((b & P.Administrator) === P.Administrator) return [tx('Administrator')];
+  return CRIT_DEFS.filter((d) => (b & d.bit) === d.bit).map((d) => tx(d.en));
 }
 const hasCritical = (perms) => criticalList(perms).length > 0;
 

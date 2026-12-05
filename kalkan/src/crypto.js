@@ -33,7 +33,7 @@ function candidatesFrom(secret) {
   const s = String(secret || '').trim();
   if (!s) return [];
   if (HEX64.test(s)) return [Buffer.from(s, 'hex')];
-  if (s.length < MIN_PASSPHRASE) throw new Error(`DATA_KEY en az ${MIN_PASSPHRASE} karakter olmalı (ya da 64 haneli hex anahtar). Rastgele üret: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`);
+  if (s.length < MIN_PASSPHRASE) throw new Error(`DATA_KEY must be at least ${MIN_PASSPHRASE} characters (or a 64-digit hex key). Generate one randomly: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`);
   return [
     crypto.scryptSync(s, 'kalkan.v2.data-key', 32, { N: 16384, r: 8, p: 1 }),
     crypto.createHash('sha256').update(s).digest(), // v1 uyumluluğu: yalnızca çözmek için
@@ -41,7 +41,7 @@ function candidatesFrom(secret) {
 }
 
 function add(list, key) {
-  if (key.length !== 32) throw new Error('Şifreleme anahtarı 32 bayt olmalı');
+  if (key.length !== 32) throw new Error('The encryption key must be 32 bytes');
   if (!list.some((k) => k.key.equals(key))) list.push({ id: idOf(key), key });
 }
 
@@ -58,7 +58,7 @@ function initKey(env) {
     const f = path.join(env.dataDir, '.key');
     if (fs.existsSync(f)) {
       const k = Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'hex');
-      if (k.length !== 32) throw new Error('data/.key bozuk (64 hex karakter / 32 bayt olmalı)');
+      if (k.length !== 32) throw new Error('data/.key is corrupt (must be 64 hex characters / 32 bytes)');
       add(list, k);
       source = 'file';
     } else {
@@ -75,7 +75,7 @@ function initKey(env) {
 }
 
 function needKey() {
-  if (!KEYS.length) throw new DecryptError('NOT_READY', 'Şifreleme anahtarı başlatılmadı (initKey)');
+  if (!KEYS.length) throw new DecryptError('NOT_READY', 'The encryption key was not initialized (initKey)');
 }
 
 function encryptBuffer(buf) {
@@ -107,19 +107,19 @@ function openV1(key, data) {
 function decryptBuffer(data) {
   needKey();
   if (!Buffer.isBuffer(data)) data = Buffer.from(data);
-  if (data.length < 28) throw new DecryptError('BAD_DATA', 'Şifreli veri bozuk (çok kısa)');
+  if (data.length < 28) throw new DecryptError('BAD_DATA', 'Encrypted data is corrupt (too short)');
   if (data.length >= HEADER + 28 && data.subarray(0, 4).equals(MAGIC)) {
     const id = data.subarray(4, HEADER);
     const k = KEYS.find((x) => x.id.equals(id));
     if (k) {
-      try { return openV2(k.key, data); } catch { throw new DecryptError('BAD_DATA', 'Veri bozulmuş ya da değiştirilmiş (GCM doğrulaması başarısız)'); }
+      try { return openV2(k.key, data); } catch { throw new DecryptError('BAD_DATA', 'Data is corrupt or was tampered with (GCM verification failed)'); }
     }
     // Eski biçimli bir veri tesadüfen "KLK2" ile başlıyor olabilir (≈ 2^-32); aşağıda denenir.
   }
   for (const { key } of KEYS) {
     try { return openV1(key, data); } catch { /* sıradaki anahtar */ }
   }
-  throw new DecryptError('KEY_MISSING', 'Bu veri başka bir anahtarla şifrelenmiş. Doğru DATA_KEY / data/.key gerekli (eski anahtarı DATA_KEY_OLD içine yaz).');
+  throw new DecryptError('KEY_MISSING', 'This data was encrypted with a different key. The correct DATA_KEY / data/.key is required (put the old key in DATA_KEY_OLD).');
 }
 
 const encrypt = (text) => encryptBuffer(Buffer.from(String(text), 'utf8')).toString('base64');

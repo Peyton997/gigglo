@@ -17,7 +17,7 @@ test('scanJar: temiz bir Fabric modu düşük puan alır', () => {
   assert.equal(r.isZip, true);
   assert.deepEqual(r.loaders, ['fabric.mod.json']);
   assert.equal(r.score, 0);
-  assert.equal(verdict(r.score).label, 'Düşük belirti');
+  assert.equal(verdict(r.score).label, 'Low indicators');
 });
 
 test('scanJar: webhook + PowerShell + gömülü exe yüksek risk verir', () => {
@@ -29,7 +29,7 @@ test('scanJar: webhook + PowerShell + gömülü exe yüksek risk verir', () => {
   assert.ok(r.indicators.some((x) => /webhook/i.test(x)), 'webhook yakalanmalı');
   assert.ok(r.embedded.length === 1);
   assert.ok(r.score >= 6);
-  assert.equal(verdict(r.score).label, 'YÜKSEK RİSK');
+  assert.equal(verdict(r.score).label, 'HIGH RISK');
 });
 
 test('scanJar: tanım dosyası olmayan arşiv şüpheli sayılır, ZIP olmayan veri çökertmez', () => {
@@ -41,7 +41,7 @@ test('scanJar: tanım dosyası olmayan arşiv şüpheli sayılır, ZIP olmayan v
 
 test('scanJar: zip bombası benzeri aşırı sıkıştırma atlanır', () => {
   const r = scanJar(jar({ 'plugin.yml': 'x', 'bomb.txt': 'A'.repeat(4 * 1024 * 1024) }));
-  assert.ok(r.notes.some((n) => /sıkıştırılmış/.test(n)));
+  assert.ok(r.notes.some((n) => /highly compressed/.test(n)));
 });
 
 test('sniff: gerçek dosya türünü bayttan anlar', () => {
@@ -55,8 +55,8 @@ test('sniff: gerçek dosya türünü bayttan anlar', () => {
 });
 
 test('mismatchOf: resim/metin gibi görünen çalıştırılabilir yakalanır', () => {
-  assert.match(mismatchOf('png', 'exe'), /gerçek içerik: exe/);
-  assert.match(mismatchOf('txt', 'class'), /gerçek içerik/);
+  assert.match(mismatchOf('png', 'exe'), /actual content is: exe/);
+  assert.match(mismatchOf('txt', 'class'), /actual content is/);
   assert.equal(mismatchOf('jar', 'zip'), null);
   assert.equal(mismatchOf('png', null), null);
 });

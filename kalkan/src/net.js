@@ -52,9 +52,9 @@ function makeGuardedLookup(resolve = dns.lookup) {
     if (typeof options === 'function') { cb = options; options = {}; }
     resolve(hostname, { ...options, all: true }, (err, addrs) => {
       if (err) return cb(err);
-      if (!addrs || !addrs.length) return cb(new Error('Alan adı çözülemedi'));
+      if (!addrs || !addrs.length) return cb(new Error('Could not resolve the domain'));
       const bad = addrs.find((x) => isPrivateIp(x.address));
-      if (bad) return cb(Object.assign(new Error('Özel/yerel adrese erişim engellendi'), { code: 'EBLOCKED' }));
+      if (bad) return cb(Object.assign(new Error('Access to private/local addresses is blocked'), { code: 'EBLOCKED' }));
       if (options && options.all) return cb(null, addrs);
       return cb(null, addrs[0].address, addrs[0].family);
     });
@@ -83,16 +83,16 @@ async function safeGet(url, opts = {}) {
 
   let u = new URL(url);
   for (let hop = 0; hop <= maxHops; hop++) {
-    if (!schemes.includes(u.protocol)) throw new Error('Yalnızca HTTPS desteklenir');
-    if (u.username || u.password) throw new Error('Kimlik bilgisi içeren adres reddedildi');
-    if (!hostAllowed(u.hostname.toLowerCase(), allowHosts)) throw new Error('İzin verilmeyen kaynak');
-    if (!allowPrivate && isPrivateHost(u.hostname)) throw new Error('Özel/yerel adrese erişim engellendi');
+    if (!schemes.includes(u.protocol)) throw new Error('Only HTTPS is supported');
+    if (u.username || u.password) throw new Error('Address containing credentials was rejected');
+    if (!hostAllowed(u.hostname.toLowerCase(), allowHosts)) throw new Error('Disallowed source');
+    if (!allowPrivate && isPrivateHost(u.hostname)) throw new Error('Access to private/local addresses is blocked');
     const left = deadline - Date.now();
-    if (left <= 0) throw new Error('Zaman aşımı');
+    if (left <= 0) throw new Error('Timed out');
 
     const res = await new Promise((resolve, reject) => {
       const req = request(u, { method: 'GET', headers: { 'Accept-Encoding': 'identity', 'User-Agent': 'Kalkan/1.1', ...headers }, lookup, timeout: left }, resolve);
-      req.on('timeout', () => req.destroy(new Error('Zaman aşımı')));
+      req.on('timeout', () => req.destroy(new Error('Timed out')));
       req.on('error', reject);
       req.end();
     });
@@ -100,20 +100,20 @@ async function safeGet(url, opts = {}) {
     if (REDIRECT.has(res.statusCode) && res.headers.location) {
       res.resume();
       res.destroy();
-      try { u = new URL(res.headers.location, u); } catch { throw new Error('Geçersiz yönlendirme'); }
+      try { u = new URL(res.headers.location, u); } catch { throw new Error('Invalid redirect'); }
       continue;
     }
 
     const enc = String(res.headers['content-encoding'] || '').toLowerCase();
-    if (enc && enc !== 'identity') { res.destroy(); throw new Error('Sıkıştırılmış yanıt desteklenmiyor'); }
+    if (enc && enc !== 'identity') { res.destroy(); throw new Error('Compressed responses are not supported'); }
     const len = Number(res.headers['content-length'] || 0);
-    if (len && len > maxBytes && !truncate) { res.destroy(); throw new Error('Dosya çok büyük'); }
+    if (len && len > maxBytes && !truncate) { res.destroy(); throw new Error('File too large'); }
 
     return new Promise((resolve, reject) => {
       const chunks = [];
       let total = 0;
       let done = false;
-      const timer = setTimeout(() => finish(new Error('Zaman aşımı')), Math.max(1, deadline - Date.now()));
+      const timer = setTimeout(() => finish(new Error('Timed out')), Math.max(1, deadline - Date.now()));
       function finish(err, truncated = false) {
         if (done) return;
         done = true;
@@ -126,14 +126,14 @@ async function safeGet(url, opts = {}) {
       res.on('data', (c) => {
         total += c.length;
         chunks.push(c);
-        if (total > maxBytes) finish(truncate ? null : new Error('Dosya çok büyük'), true);
+        if (total > maxBytes) finish(truncate ? null : new Error('File too large'), true);
       });
       res.on('end', () => finish(null));
       res.on('error', (e) => finish(e));
-      res.on('aborted', () => finish(new Error('Bağlantı kesildi')));
+      res.on('aborted', () => finish(new Error('Connection was dropped')));
     });
   }
-  throw new Error('Çok fazla yönlendirme');
+  throw new Error('Too many redirects');
 }
 
 async function download(url, maxBytes, { timeoutMs = 20000, allowHosts = null, transport } = {}) {

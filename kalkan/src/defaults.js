@@ -1,10 +1,11 @@
 'use strict';
 // Sunucu başına varsayılan ayarlar. Eksik anahtarlar ilk erişimde otomatik tamamlanır.
 
-const DEFAULT_RECOVERY_MESSAGE =
-  '**{sunucu}** sunucusuna şu anda erişilemiyor. Bu bir güvenlik olayı olabilir.\n\n' +
-  'Lütfen aşağıdaki yedek sunucuya katıl ve duyuruları oradan takip et.\n' +
-  'Bu süreçte kimseden gelen link / dosya açma. Resmi duyurular yalnızca bu mesajdaki yedek sunucudan yapılır.';
+// The default text now lives in modules/recovery.js (localized); this constant only recognizes messages saved by older versions.
+const LEGACY_RECOVERY_MESSAGE = // i18n-ok
+  '**{sunucu}** sunucusuna şu anda erişilemiyor. Bu bir güvenlik olayı olabilir.\n\n' + // i18n-ok
+  'Lütfen aşağıdaki yedek sunucuya katıl ve duyuruları oradan takip et.\n' + // i18n-ok
+  'Bu süreçte kimseden gelen link / dosya açma. Resmi duyurular yalnızca bu mesajdaki yedek sunucudan yapılır.'; // i18n-ok
 
 const DEFAULTS = {
   channels: { log: null, alert: null, quarantine: null, watch: null, honeypot: [] },
@@ -19,7 +20,7 @@ const DEFAULTS = {
     events: true, community: true, starboard: true, xp: true, birthdays: true,
   },
   automod: {
-    profanity: { enabled: true, level: 'orta', custom: [], allow: [] },
+    profanity: { enabled: true, level: 'medium', custom: [], allow: [] },
     links: { enabled: true, allowDomains: [], blockInvites: true, allowInviteCodes: [], scamHosts: [], newMemberHours: 0 },
     ads: { enabled: true, selfDomains: [] },
     spam: {
@@ -66,7 +67,7 @@ const DEFAULTS = {
     impersonation: 'alert', inviteFarmCount: 5,
   },
   roleGuard: { mode: 'revert', timeLockHours: 0, allowAdminIds: [] },
-  night: { enabled: false, start: '01:00', end: '07:00', tz: 'Asia/Baku' },
+  night: { enabled: false, start: '01:00', end: '07:00', tz: 'UTC' },
   risk: { alertAt: 40, containAt: 70 },
   jit: { roleId: null, approvers: [], eligible: [], maxHours: 4 },
   watch: { autoReports: 3, defaultDays: 7, maxDays: 30 },
@@ -74,7 +75,7 @@ const DEFAULTS = {
   backup: { intervalHours: 6, keep: 10 },
   recovery: {
     backupGuildId: null, linkEnc: null, pending: null, delayHours: 12,
-    message: DEFAULT_RECOVERY_MESSAGE, autoBroadcast: true, lastBroadcast: null,
+    message: '', // empty = default text (localized) autoBroadcast: true, lastBroadcast: null,
     name: null, ownerId: null,
   },
   // AI koruma (Gemini): off | alert | delete. Varsayılan kapalı; /ai-koruma ile açılır.
@@ -94,20 +95,20 @@ const DEFAULTS = {
   },
   welcome: {
     enabled: false, channel: null, leaveChannel: null, autoRole: null, botRole: null, dm: false,
-    title: 'Hoş geldin, {kullanici}!', message: '**{sunucu}** sunucusuna katıldın. Sen {sayi}. üyesin.\nKuralları okumayı unutma.',
-    leaveMessage: '**{ad}** sunucudan ayrıldı.', color: '#3498db', image: null,
+    title: 'Welcome, {user}!', message: 'You joined **{server}**. You are member #{count}.\nDon\'t forget to read the rules.',
+    leaveMessage: '**{name}** left the server.', color: '#3498db', image: null,
     botPolicy: 'alert', // alert = bildir | kick = onaysız botu at | allow
-    rules: { enabled: false, roleId: null, channelId: null, messageId: null, text: 'Sunucu kurallarını okudum ve kabul ediyorum.' },
+    rules: { enabled: false, roleId: null, channelId: null, messageId: null, text: 'I have read and accept the server rules.' },
     reportChannel: null,
   },
   tickets: {
     enabled: false, categoryId: null, logChannel: null, panelChannel: null, panelMessageId: null,
     maxOpenPerUser: 2, cooldownSec: 120, closedKeepHours: 24,
-    types: [{ id: 'destek', label: 'Destek', emoji: '🛠️', staffRoles: [], description: 'Genel yardım' }],
+    types: [{ id: 'support', label: 'Support', emoji: '🛠️', staffRoles: [], description: 'General help' }],
   },
   selfroles: { panels: {} },
   suggest: { enabled: false, channel: null, reviewRoleIds: [], counter: 0 },
-  events: { reminderChannel: null, tz: 'Asia/Baku', reminders: [60, 10] },
+  events: { reminderChannel: null, tz: 'UTC', reminders: [60, 10] },
   community: {
     customCommands: {}, faq: [],
     starboard: { enabled: false, channel: null, emoji: '⭐', threshold: 3, selfStar: false },
@@ -145,4 +146,4 @@ function getGuildConfig(store, guildId) {
   return cfg;
 }
 
-module.exports = { DEFAULTS, DEFAULT_RECOVERY_MESSAGE, fillDefaults, getGuildConfig, clone };
+module.exports = { DEFAULTS, LEGACY_RECOVERY_MESSAGE, fillDefaults, getGuildConfig, clone };

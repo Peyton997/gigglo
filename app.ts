@@ -30,8 +30,9 @@ const dir = import.meta.dir;
 (globalThis as any).__loadTicket = async () => { const m = await import(dir + '/ticket.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadAI = async () => { const m = await import(dir + '/ai.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
-// Kalkan security module: only when KALKAN=1 (needs the Server Members intent enabled in the Discord Developer Portal).
-if (Bun.env.KALKAN === '1') {
+// Kalkan security module: on by default in every server (needs the Server Members intent enabled in the Discord
+// Developer Portal). Set KALKAN=0 to switch it off completely.
+if (Bun.env.KALKAN !== '0') {
   (globalThis as any).__loadKalkan = async () => { const m = await import(dir + '/kalkan-adapter.mjs'); await m.load(); };
 }
 try {

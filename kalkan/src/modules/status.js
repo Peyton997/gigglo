@@ -1,22 +1,24 @@
 'use strict';
+const { tx } = require('../i18n');
 // /durum, /guvenlik (güvenlik duruşu puanı), /audit, /uye + haftalık rapor.
 const os = require('os');
 const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, InteractionContextType, PermissionsBitField, MessageFlags } = require('discord.js');
 const { respond, truncate, code, fmtDuration, weekKey, toBig, CRIT_MASK } = require('../util');
 
-const NEEDED = [
-  ['ViewAuditLog', 'Denetim günlüğünü görüntüle'], ['ManageRoles', 'Rolleri yönet'], ['ManageChannels', 'Kanalları yönet'],
-  ['KickMembers', 'Üyeleri at'], ['BanMembers', 'Üyeleri yasakla'], ['ModerateMembers', 'Üyeleri sustur'],
-  ['ManageMessages', 'Mesajları yönet'], ['ManageGuild', 'Sunucuyu yönet (davetler)'],
-  ['ViewChannel', 'Kanalları gör'], ['SendMessages', 'Mesaj gönder'], ['EmbedLinks', 'Bağlantı yerleştir'], ['AttachFiles', 'Dosya ekle'],
+// Built on every use so the labels follow the server language.
+const needed = () => [
+  ['ViewAuditLog', tx('View audit log')], ['ManageRoles', tx('Manage roles')], ['ManageChannels', tx('Manage channels')],
+  ['KickMembers', tx('Kick members')], ['BanMembers', tx('Ban members')], ['ModerateMembers', tx('Timeout members')],
+  ['ManageMessages', tx('Manage messages')], ['ManageGuild', tx('Manage server (invites)')],
+  ['ViewChannel', tx('View channels')], ['SendMessages', tx('Send messages')], ['EmbedLinks', tx('Embed links')], ['AttachFiles', tx('Attach files')],
 ];
 
-const STAT_LABELS = {
-  blocked: 'Engellenen mesaj', antinukeTrigger: 'Anti-nuke tetiklenmesi', panic: 'Panik modu', raid: 'Baskın modu', raidJoin: 'Baskın sırasında tutulan üye',
-  youngAccount: 'Genç hesap işlemi', impersonation: 'Taklit uyarısı', honeypot: 'Bal küpü yakalaması', riskAlert: 'Risk uyarısı', riskContain: 'Otomatik müdahale',
-  roleGuardRevert: 'Geri alınan rol değişikliği', botKick: 'Atılan yetkisiz bot', blocklistHit: 'Kara liste eşleşmesi', watchAdd: 'İzlemeye alınan', watchRisky: 'İzlenenden riskli dosya',
-  reports: 'Kullanıcı ihbarı', verified: 'Doğrulanan üye', backup: 'Alınan yedek', jitGrant: 'Süreli yetki verildi',
-};
+const statLabels = () => ({
+  blocked: tx('Blocked messages'), antinukeTrigger: tx('Anti-nuke triggers'), panic: tx('Panic mode'), raid: tx('Raid mode'), raidJoin: tx('Members held during a raid'),
+  youngAccount: tx('Young-account actions'), impersonation: tx('Impersonation alerts'), honeypot: tx('Honeypot catches'), riskAlert: tx('Risk alerts'), riskContain: tx('Automatic interventions'),
+  roleGuardRevert: tx('Reverted role changes'), botKick: tx('Unauthorized bots kicked'), blocklistHit: tx('Blocklist matches'), watchAdd: tx('Watchlist additions'), watchRisky: tx('Risky files from watched users'),
+  reports: tx('User reports'), verified: tx('Members verified'), backup: tx('Backups taken'), jitGrant: tx('Time-limited access granted'),
+});
 
 function init(ctx) {
   const { client, env, store, log } = ctx;
@@ -33,41 +35,41 @@ function init(ctx) {
     // Bot yetkileri ve rol sırası
     const perms = me ? me.permissions : new PermissionsBitField();
     const admin = perms.has(PermissionFlagsBits.Administrator);
-    const missing = NEEDED.filter(([p]) => !admin && !perms.has(PermissionFlagsBits[p])).map(([, t]) => t);
-    add('Bot yetkileri', 12, !missing.length, `Botta eksik yetki var: ${missing.join(', ')}.`);
+    const missing = needed().filter(([p]) => !admin && !perms.has(PermissionFlagsBits[p])).map(([, t]) => t);
+    add(tx('Bot permissions'), 12, !missing.length, tx('The bot is missing permissions: {join}.', { join: missing.join(', ') }));
     if (me) {
       const above = guild.roles.cache.filter((r) => r.position > me.roles.highest.position && !r.managed && r.id !== guild.id);
       const strong = above.filter((r) => toBig(r.permissions) & CRIT_MASK);
-      add('Bot rolü yeterince yüksekte', 8, strong.size === 0,
-        `${strong.size} yetkili rol botun üstünde (${strong.first() ? strong.first().name : ''}…). Bot rolünü sürükleyip en üste yakın bir yere koy; yoksa bu rollere müdahale edemez.`);
+      add(tx('Bot role is high enough'), 8, strong.size === 0,
+        tx('{size} roles with strong permissions are above the bot\'s role ({v}…). Drag the bot\'s role near the top; otherwise it can\'t act on these roles.', { size: strong.size, v: strong.first() ? strong.first().name : '' }));
     }
 
     // @everyone ve yönetici sayısı
     const everyoneCrit = toBig(guild.roles.everyone.permissions) & CRIT_MASK;
-    add('@everyone tehlikeli yetki içermiyor', 10, !everyoneCrit, '@everyone rolünde kritik yetki var (yönetici, rol/kanal yönetimi, atma/yasaklama…). Hemen kaldır.');
+    add(tx('@everyone has no dangerous permissions'), 10, !everyoneCrit, tx('The @everyone role has critical permissions (administrator, manage roles/channels, kick/ban…). Remove them right away.'));
     const adminHumans = guild.members.cache.filter((m) => !m.user.bot && m.permissions.has(PermissionFlagsBits.Administrator) && m.id !== guild.ownerId);
-    add('Yönetici sayısı makul', 6, adminHumans.size <= 3, `${adminHumans.size} kişide Yönetici yetkisi var. Gerçekten gerekenle sınırla; geri kalanına süreli yetki (/yetki) kullan.`);
+    add(tx('Reasonable number of administrators'), 6, adminHumans.size <= 3, tx('{size} people have the Administrator permission. Limit it to those who really need it, and use time-limited access (/elevate) for the rest.', { size: adminHumans.size }));
     const adminBots = guild.members.cache.filter((m) => m.user.bot && m.id !== client.user.id && m.permissions.has(PermissionFlagsBits.Administrator));
-    add('Başka botlarda Yönetici yok', 6, adminBots.size === 0, `${adminBots.size} botta Yönetici yetkisi var (${adminBots.map((m) => m.user.username).slice(0, 3).join(', ')}). Gerekli yetkilerle değiştir.`);
+    add(tx('No other bots have Administrator'), 6, adminBots.size === 0, tx('{size} bots have the Administrator permission ({join}). Replace it with only the permissions they need.', { size: adminBots.size, join: adminBots.map((m) => m.user.username).slice(0, 3).join(', ') }));
 
     // Sunucu ayarları
-    add('Yetkili işlemler için 2FA zorunlu', 8, guild.mfaLevel === 1, 'Sunucu Ayarları → Güvenlik: "Moderatörler için 2FA gerektir" seçeneğini aç (yalnızca sunucu sahibi açabilir).');
-    add('Doğrulama seviyesi', 4, guild.verificationLevel >= 2, 'Doğrulama seviyesini en az "Orta" yap.');
-    add('Uygunsuz içerik filtresi', 3, guild.explicitContentFilter >= 2, 'Tüm üyelerin medyasını tara seçeneğini aç.');
+    add(tx('2FA required for staff actions'), 8, guild.mfaLevel === 1, tx('Server Settings → Safety Setup: turn on "Require 2FA for moderator actions" (only the server owner can turn it on).'));
+    add(tx('Verification level'), 4, guild.verificationLevel >= 2, tx('Set the verification level to at least "Medium".'));
+    add(tx('Explicit content filter'), 3, guild.explicitContentFilter >= 2, tx('Turn on the option to scan media from all members.'));
 
     // Kalkan ayarları
-    add('Uyarı/log kanalı', 8, !!(cfg.channels.alert || cfg.channels.log), 'Uyarı kanalı yok: /ayar kanal ile belirle (yalnızca yetkililerin gördüğü bir kanal).');
-    add('Anti-nuke açık', 8, !!cfg.modules.antinuke, 'Anti-nuke kapalı: /ayar modul ile aç.');
-    add('Rol koruması açık', 4, !!cfg.modules.roleGuard, 'Rol koruması kapalı.');
+    add(tx('Alert/log channel'), 8, !!(cfg.channels.alert || cfg.channels.log), tx('No alert channel: set one with /config channel (a channel only staff can see).'));
+    add(tx('Anti-nuke is on'), 8, !!cfg.modules.antinuke, tx('Anti-nuke is off: turn it on with /config module.'));
+    add(tx('Role protection is on'), 4, !!cfg.modules.roleGuard, tx('Role protection is off.'));
     const last = ctx.backup ? ctx.backup.list(guild.id).slice(-1)[0] : null;
-    add('Yakın tarihli yedek', 7, !!last && Date.now() - last.at < Math.max(cfg.backup.intervalHours, 1) * 3 * 3600e3, last ? `Son yedek ${fmtDuration(Date.now() - last.at)} önce. /yedek al ile yenile.` : 'Hiç yedek yok. /yedek al çalıştır.');
-    add('Bal küpü kanalı', 3, cfg.channels.honeypot.length > 0, 'Bal küpü kanalı yok: /honeypot ile kur (sahte kanal, yazan otomatik yakalanır).');
-    add('Doğrulama kapısı', 4, !!cfg.raid.unverifiedRoleId, '/dogrulama kur ile yeni üyeleri doğrulama kanalına yönlendir.');
-    add('Güvenilir liste küçük', 3, cfg.trusted.length <= 5, `Güvenilir listede ${cfg.trusted.length} kişi var; bu hesaplar anti-nuke'tan muaf. Sayıyı azalt.`);
+    add(tx('Recent backup'), 7, !!last && Date.now() - last.at < Math.max(cfg.backup.intervalHours, 1) * 3 * 3600e3, last ? tx('The last backup was {fmtDuration} ago. Refresh it with /backup create.', { fmtDuration: fmtDuration(Date.now() - last.at) }) : tx('There are no backups. Run /backup create.'));
+    add(tx('Honeypot channel'), 3, cfg.channels.honeypot.length > 0, tx('No honeypot channel: set one up with /honeypot (a fake channel; whoever writes in it is caught automatically).'));
+    add(tx('Verification gate'), 4, !!cfg.raid.unverifiedRoleId, tx('Send new members to the verification channel with /verification setup.'));
+    add(tx('Trusted list is small'), 3, cfg.trusted.length <= 5, tx('There are {length} people on the trusted list; these accounts are exempt from anti-nuke. Reduce the number.', { length: cfg.trusted.length }));
 
     // İki anahtarlı kurtarma
-    add('Yedek sahip(ler) tanımlı', 6, env.backupOwnerIds.length > 0, '.env içinde BACKUP_OWNER_IDS yok: ikinci anahtar olmadan kurtarma tek hesaba bağlı.');
-    add('Yedek sunucu tanımlı', 6, !!cfg.recovery.backupGuildId, 'Yedek sunucu yok: /kurtarma hedef ile ekle (sunucu silinirse üyelere buradan haber verilir).');
+    add(tx('Backup owner(s) defined'), 6, env.backupOwnerIds.length > 0, tx('There is no BACKUP_OWNER_IDS in .env: without a second key, recovery depends on a single account.'));
+    add(tx('Backup server defined'), 6, !!cfg.recovery.backupGuildId, tx('There is no backup server: add one with /recovery target (members are notified there if the server is deleted).'));
 
     const total = checks.reduce((a, c) => a + c.w, 0);
     const got = checks.reduce((a, c) => a + (c.ok ? c.w : 0), 0);
@@ -75,10 +77,10 @@ function init(ctx) {
   }
 
   function grade(score) {
-    if (score >= 90) return { label: 'Çok güçlü', color: 0x2ecc71, icon: '🟢' };
-    if (score >= 75) return { label: 'İyi', color: 0x2ecc71, icon: '🟢' };
-    if (score >= 55) return { label: 'Orta', color: 0xf1c40f, icon: '🟡' };
-    return { label: 'Zayıf', color: 0xe74c3c, icon: '🔴' };
+    if (score >= 90) return { label: tx('Very strong'), color: 0x2ecc71, icon: '🟢' };
+    if (score >= 75) return { label: tx('Good'), color: 0x2ecc71, icon: '🟢' };
+    if (score >= 55) return { label: tx('Medium'), color: 0xf1c40f, icon: '🟡' };
+    return { label: tx('Weak'), color: 0xe74c3c, icon: '🔴' };
   }
 
   /* ------------------------------------------------------------ haftalık rapor */
@@ -92,12 +94,12 @@ function init(ctx) {
     const stats = (wk && all[wk]) || {};
     const lines = Object.entries(stats).sort((a, b) => b[1] - a[1]).map(([k, v]) => {
       const [base, sub] = k.split(':');
-      return `• ${STAT_LABELS[base] || base}${sub ? ` (${sub})` : ''}: **${v}**`;
+      return `• ${statLabels()[base] || base}${sub ? ` (${sub})` : ''}: **${v}**`;
     });
     const p = await posture(guild).catch(() => null);
-    const embed = new EmbedBuilder().setColor(0x3498db).setTitle(`📊 Haftalık güvenlik raporu${wk ? ` — ${wk}` : ''}`).setTimestamp()
-      .setDescription(lines.length ? truncate(lines.join('\n'), 3500) : 'Bu hafta kayda değer bir olay yok. 🎉');
-    if (p) embed.addFields({ name: 'Güvenlik duruşu', value: `${grade(p.score).icon} **${p.score}/100** — ${grade(p.score).label}\n\`/guvenlik\` ile ayrıntıları gör.` });
+    const embed = new EmbedBuilder().setColor(0x3498db).setTitle(tx('📊 Weekly security report{v}', { v: wk ? ` — ${wk}` : '' })).setTimestamp()
+      .setDescription(lines.length ? truncate(lines.join('\n'), 3500) : tx('Nothing noteworthy happened this week. 🎉'));
+    if (p) embed.addFields({ name: tx('Security posture'), value: tx('{icon} **{score}/100** — {label}\nSee the details with `/security`.', { icon: grade(p.score).icon, score: p.score, label: grade(p.score).label }) });
     await ctx.logEmbed(guild, embed, 'log');
     cfg.report.lastAt = Date.now();
     ctx.save();
@@ -106,41 +108,41 @@ function init(ctx) {
 
   ctx.status = { posture, weekly };
   ctx.every(6 * 3600e3, async () => {
-    for (const g of client.guilds.cache.values()) await weekly(g).catch((e) => log.error('haftalık rapor:', e));
-  }, 'haftalık rapor');
+    for (const g of client.guilds.cache.values()) await Promise.resolve(ctx.runIn(g.id, () => weekly(g))).catch((e) => log.error('weekly report:', e));
+  }, 'weekly-report');
 
   /* ------------------------------------------------------------ /durum */
-  const MODULES = [
-    ['members', 'Üye kaydı'], ['risk', 'Risk skoru'], ['antinuke', 'Anti-nuke'], ['panic', 'Panik'], ['raid', 'Baskın/doğrulama'], ['backup', 'Yedekleme'],
-    ['recovery', 'Kurtarma'], ['oauth', 'Hesap bağlama'], ['jit', 'Süreli yetki'], ['watch', 'İzleme'], ['blocklist', 'Kara liste'], ['incident', 'Olay analizi'],
+  const modulesList = () => [
+    ['members', tx('Member record')], ['risk', tx('Risk score')], ['antinuke', 'Anti-nuke'], ['panic', tx('Panic')], ['raid', tx('Raid/verification')], ['backup', tx('Backups')],
+    ['recovery', tx('Recovery')], ['oauth', tx('Account linking')], ['jit', tx('Time-limited access')], ['watch', tx('Watching')], ['blocklist', tx('Blocklist')], ['incident', tx('Incident analysis')],
   ];
 
   ctx.router.add(
-    new SlashCommandBuilder().setName('durum').setDescription('Botun çalışma durumu ve modüller')
+    new SlashCommandBuilder().setName('status').setDescription('Bot status and modules')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setContexts(InteractionContextType.Guild),
     async (i) => {
       const guild = i.guild;
       const cfg = ctx.gcfg(guild.id);
       const me = guild.members.me;
       const mem = process.memoryUsage();
-      const mods = MODULES.map(([k, t]) => `${ctx[k] ? '✅' : '❌'} ${t}`).join('\n');
+      const mods = modulesList().map(([k, t]) => `${ctx[k] ? '✅' : '❌'} ${t}`).join('\n');
       const last = ctx.backup ? ctx.backup.list(guild.id).slice(-1)[0] : null;
-      const miss = me ? NEEDED.filter(([p]) => !me.permissions.has(PermissionFlagsBits[p]) && !me.permissions.has(PermissionFlagsBits.Administrator)).map(([, t]) => t) : [];
-      const embed = new EmbedBuilder().setColor(miss.length ? 0xf1c40f : 0x2ecc71).setTitle(`🛡️ ${env.botName} durumu`).setTimestamp()
+      const miss = me ? needed().filter(([p]) => !me.permissions.has(PermissionFlagsBits[p]) && !me.permissions.has(PermissionFlagsBits.Administrator)).map(([, t]) => t) : [];
+      const embed = new EmbedBuilder().setColor(miss.length ? 0xf1c40f : 0x2ecc71).setTitle(tx('🛡️ {name} status', { name: env.botName })).setTimestamp()
         .addFields(
-          { name: 'Çalışma', value: `Açık kalma: ${fmtDuration(Date.now() - startedAt)}\nGecikme: ${Math.round(client.ws.ping)} ms\nBellek: ${(mem.rss / 1048576).toFixed(0)} MB • Node ${process.versions.node}\nSistem: ${os.platform()} ${os.arch()}`, inline: true },
-          { name: 'Kayıtlar', value: `Sunucu: ${client.guilds.cache.size}\nÜye kaydı: ${ctx.members ? ctx.members.count(guild.id) : 0}\nBağlı hesap (OAuth): ${ctx.oauth ? ctx.oauth.count(guild.id) : 0}\nİzlenen: ${ctx.watch ? ctx.watch.list(guild.id).length : 0}\nKara liste: ${ctx.blocklist ? ctx.blocklist.counts().users : 0} kişi`, inline: true },
-          { name: 'Durum', value: `Panik: ${cfg.panic.active ? '🛑 AÇIK' : 'kapalı'}\nBaskın: ${ctx.raid && ctx.raid.isRaid(guild.id) ? '🚨 AKTİF' : 'yok'}\nSon yedek: ${last ? `<t:${Math.floor(last.at / 1000)}:R>` : 'yok'}\nGece modu: ${cfg.night.enabled ? 'açık' : 'kapalı'}`, inline: true },
-          { name: 'Modüller', value: mods, inline: false },
+          { name: tx('Runtime'), value: tx('Uptime: {fmtDuration}\nLatency: {round} ms\nMemory: {toFixed} MB • Node {node}\nSystem: {platform} {arch}', { fmtDuration: fmtDuration(Date.now() - startedAt), round: Math.round(client.ws.ping), toFixed: (mem.rss / 1048576).toFixed(0), node: process.versions.node, platform: os.platform(), arch: os.arch() }), inline: true },
+          { name: tx('Records'), value: tx('Servers: {size}\nMember records: {v}\nLinked accounts (OAuth): {v2}\nWatched: {v3}\nBlocklist: {v4} people', { size: client.guilds.cache.size, v: ctx.members ? ctx.members.count(guild.id) : 0, v2: ctx.oauth ? ctx.oauth.count(guild.id) : 0, v3: ctx.watch ? ctx.watch.list(guild.id).length : 0, v4: ctx.blocklist ? ctx.blocklist.counts().users : 0 }), inline: true },
+          { name: tx('Status'), value: tx('Panic: {v}\nRaid: {v2}\nLast backup: {v3}\nNight mode: {v4}', { v: cfg.panic.active ? tx('🛑 ON') : tx('off'), v2: ctx.raid && ctx.raid.isRaid(guild.id) ? tx('🚨 ACTIVE') : tx('none'), v3: last ? `<t:${Math.floor(last.at / 1000)}:R>` : tx('none'), v4: cfg.night.enabled ? tx('on') : tx('off') }), inline: true },
+          { name: tx('Modules'), value: mods, inline: false },
         );
-      if (miss.length) embed.addFields({ name: '⚠️ Eksik bot yetkileri', value: truncate(miss.join(', '), 1000) });
+      if (miss.length) embed.addFields({ name: tx('⚠️ Missing bot permissions'), value: truncate(miss.join(', '), 1000) });
       return respond(i, { embeds: [embed] });
     },
   );
 
   /* ------------------------------------------------------------ /guvenlik */
   ctx.router.add(
-    new SlashCommandBuilder().setName('guvenlik').setDescription('Sunucunun güvenlik duruşu: puan ve öneriler')
+    new SlashCommandBuilder().setName('security').setDescription('The server\'s security posture: score and recommendations')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setContexts(InteractionContextType.Guild),
     async (i) => {
       await i.deferReply({ flags: MessageFlags.Ephemeral });
@@ -148,30 +150,30 @@ function init(ctx) {
       const g = grade(p.score);
       const bad = p.checks.filter((c) => !c.ok).sort((a, b) => b.w - a.w);
       const good = p.checks.filter((c) => c.ok);
-      const embed = new EmbedBuilder().setColor(g.color).setTitle(`${g.icon} Güvenlik puanı: ${p.score}/100 — ${g.label}`).setTimestamp();
+      const embed = new EmbedBuilder().setColor(g.color).setTitle(tx('{icon} Security score: {score}/100 — {label}', { icon: g.icon, score: p.score, label: g.label })).setTimestamp();
       embed.setDescription(bad.length
-        ? truncate(bad.slice(0, 8).map((c) => `❌ **${c.name}** _(önem ${c.w})_\n${c.tip}`).join('\n\n'), 3800)
-        : 'Kontrol ettiğim her şey yolunda. 🎉');
-      if (good.length) embed.addFields({ name: `Tamam (${good.length})`, value: truncate(good.map((c) => `✅ ${c.name}`).join('\n'), 1000) });
-      embed.setFooter({ text: 'Puan yalnızca botun görebildiği ayarlara dayanır; Discord dışı riskleri (cihaz güvenliği, mod/dosya) ölçmez.' });
+        ? truncate(bad.slice(0, 8).map((c) => tx('❌ **{name}** _(severity {w})_\n{tip}', { name: c.name, w: c.w, tip: c.tip })).join('\n\n'), 3800)
+        : tx('Everything I checked looks fine. 🎉'));
+      if (good.length) embed.addFields({ name: tx('OK ({length})', { length: good.length }), value: truncate(good.map((c) => `✅ ${c.name}`).join('\n'), 1000) });
+      embed.setFooter({ text: tx('The score is based only on settings the bot can see; it does not measure risks outside Discord (device security, mods/files).') });
       return respond(i, { embeds: [embed] });
     },
   );
 
   /* ------------------------------------------------------------ /audit */
   ctx.router.add(
-    new SlashCommandBuilder().setName('audit').setDescription('Kalkan olay kayıtları')
+    new SlashCommandBuilder().setName('audit').setDescription('Kalkan event log')
       .setDefaultMemberPermissions(PermissionFlagsBits.ViewAuditLog).setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('son').setDescription('Son kayıtları göster')
-        .addIntegerOption((o) => o.setName('adet').setDescription('Kaç kayıt? (varsayılan 15)').setMinValue(1).setMaxValue(30))
-        .addUserOption((o) => o.setName('kullanici').setDescription('Yalnızca bu kişiyle ilgili'))),
+      .addSubcommand((s) => s.setName('recent').setDescription('Show recent records')
+        .addIntegerOption((o) => o.setName('count').setDescription('How many records? (default 15)').setMinValue(1).setMaxValue(30))
+        .addUserOption((o) => o.setName('user').setDescription('Only about this person'))),
     async (i) => {
-      const n = i.options.getInteger('adet') || 15;
-      const u = i.options.getUser('kullanici');
+      const n = i.options.getInteger('count') || 15;
+      const u = i.options.getUser('user');
       let ev = ctx.events.read(i.guild.id, { since: Date.now() - 7 * 864e5, limit: 4000 }).filter((e) => !String(e.type).startsWith('WATCH_'));
       if (u) ev = ev.filter((e) => e.actor === u.id || e.target === u.id);
       ev = ev.slice(-n).reverse();
-      if (!ev.length) return respond(i, 'ℹ️ Kayıt bulunamadı.');
+      if (!ev.length) return respond(i, tx('ℹ️ No records found.'));
       const lines = ev.map((e) => `<t:${Math.floor(e.t / 1000)}:R> **${e.type}**${e.actor ? ` <@${e.actor}>` : ''}${e.target && e.target !== e.actor ? ` → ${code(e.target)}` : ''}${e.name ? ` ${truncate(String(e.name).replace(/\n/g, ' '), 50)}` : ''}`);
       return respond(i, truncate(lines.join('\n'), 1950));
     },
@@ -179,48 +181,48 @@ function init(ctx) {
 
   /* ------------------------------------------------------------ /uye */
   ctx.router.add(
-    new SlashCommandBuilder().setName('uye').setDescription('Üye kaydı ve geri alma')
+    new SlashCommandBuilder().setName('member').setDescription('Member record and rollback')
       .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('bilgi').setDescription('Üyenin Kalkan kaydını göster')
-        .addUserOption((o) => o.setName('kullanici').setDescription('Üye').setRequired(true)))
-      .addSubcommand((s) => s.setName('geri-al').setDescription('Otomatik alınan önlemleri geri al (roller, susturma, risk skoru)')
-        .addUserOption((o) => o.setName('kullanici').setDescription('Üye').setRequired(true))),
+      .addSubcommand((s) => s.setName('info').setDescription('Show a member\'s Kalkan record')
+        .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true)))
+      .addSubcommand((s) => s.setName('rollback').setDescription('Undo automatic measures (roles, timeout, risk score)')
+        .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true))),
     async (i) => {
       const guild = i.guild;
       const sub = i.options.getSubcommand();
-      const u = i.options.getUser('kullanici', true);
+      const u = i.options.getUser('user', true);
       const m = ctx.members.get(guild.id, u.id);
-      if (sub === 'bilgi') {
+      if (sub === 'info') {
         const risk = ctx.risk ? ctx.risk.explain(guild.id, u.id) : { score: 0, reasons: [] };
         const mem = guild.members.cache.get(u.id) || (await guild.members.fetch(u.id).catch(() => null));
         const embed = new EmbedBuilder().setColor(risk.score >= 40 ? 0xe67e22 : 0x3498db).setTitle(`👤 ${truncate(u.username, 60)}`).setThumbnail(u.displayAvatarURL({ size: 128 }))
           .addFields(
-            { name: 'Kimlik', value: `${code(u.id)}${u.bot ? ' • 🤖 bot' : ''}`, inline: true },
-            { name: 'Hesap yaşı', value: `<t:${Math.floor(u.createdTimestamp / 1000)}:R>`, inline: true },
-            { name: 'Sunucuya katıldı', value: mem && mem.joinedTimestamp ? `<t:${Math.floor(mem.joinedTimestamp / 1000)}:R>` : m && m.left ? `Ayrıldı <t:${Math.floor(m.left / 1000)}:R>` : 'bilinmiyor', inline: true },
-            { name: 'Etkinlik', value: m ? `${m.msgs} mesaj • ${m.links} link • ${m.files} dosya` : 'kayıt yok', inline: true },
-            { name: 'Risk skoru', value: `${risk.score}/100${risk.reasons.length ? `\n${truncate(risk.reasons.slice(-4).map((r) => `• ${r}`).join('\n'), 400)}` : ''}`, inline: true },
-            { name: 'Durum', value: [
-              ctx.watch && ctx.watch.isActive(guild.id, u.id) ? '👁 izleniyor' : null,
-              ctx.blocklist && ctx.blocklist.check(u.id) ? '⛔ kara listede' : null,
-              ctx.oauth && ctx.oauth.has(u.id) ? '🔗 hesap bağlı' : null,
-              m && m.verified ? '✅ doğrulandı' : null,
-              mem && mem.communicationDisabledUntilTimestamp > Date.now() ? '🔇 susturulmuş' : null,
-              m && m.stripped && m.stripped.length ? `🔒 ${m.stripped.length} rolü alınmış` : null,
+            { name: tx('Identity'), value: `${code(u.id)}${u.bot ? ' • 🤖 bot' : ''}`, inline: true },
+            { name: tx('Account age'), value: `<t:${Math.floor(u.createdTimestamp / 1000)}:R>`, inline: true },
+            { name: tx('Joined the server'), value: mem && mem.joinedTimestamp ? `<t:${Math.floor(mem.joinedTimestamp / 1000)}:R>` : m && m.left ? tx('Left <t:{floor}:R>', { floor: Math.floor(m.left / 1000) }) : tx('unknown'), inline: true },
+            { name: tx('Activity'), value: m ? tx('{msgs} messages • {links} links • {files} files', { msgs: m.msgs, links: m.links, files: m.files }) : tx('no record'), inline: true },
+            { name: tx('Risk score'), value: `${risk.score}/100${risk.reasons.length ? `\n${truncate(risk.reasons.slice(-4).map((r) => `• ${r}`).join('\n'), 400)}` : ''}`, inline: true },
+            { name: tx('Status'), value: [
+              ctx.watch && ctx.watch.isActive(guild.id, u.id) ? tx('👁 watched') : null,
+              ctx.blocklist && ctx.blocklist.check(u.id) ? tx('⛔ on the blocklist') : null,
+              ctx.oauth && ctx.oauth.has(u.id) ? tx('🔗 account linked') : null,
+              m && m.verified ? tx('✅ verified') : null,
+              mem && mem.communicationDisabledUntilTimestamp > Date.now() ? tx('🔇 timed out') : null,
+              m && m.stripped && m.stripped.length ? tx('🔒 {length} roles taken away', { length: m.stripped.length }) : null,
             ].filter(Boolean).join('\n') || 'normal', inline: true },
           );
         return respond(i, { embeds: [embed] });
       }
       // geri-al
-      if (!ctx.isTrusted(guild, i.user.id)) return respond(i, '🔒 Bu işlem yalnızca güvenilir yetkililer içindir.');
+      if (!ctx.isTrusted(guild, i.user.id)) return respond(i, tx('🔒 This action is for trusted staff only.'));
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const done = ctx.risk ? await ctx.risk.undo(guild, u.id, i.user.username) : [];
-      if (done === null) return respond(i, 'ℹ️ Üye sunucuda değil.');
+      if (done === null) return respond(i, tx('ℹ️ The member is not in the server.'));
       ctx.events.append(guild.id, { type: 'UNDO', actor: i.user.id, target: u.id });
-      await ctx.alert({ guild, level: 'info', title: 'Önlemler geri alındı', description: `<@${i.user.id}>, <@${u.id}> için otomatik önlemleri geri aldı.\n${done.join(', ') || 'Geri alınacak bir şey yoktu.'}` });
-      return respond(i, done.length ? `✅ ${done.join(', ')}.` : 'ℹ️ Geri alınacak bir şey yoktu.');
+      await ctx.alert({ guild, level: 'info', title: tx('Measures undone'), description: tx('<@{userId}> undid the automatic measures for <@{uId}>.\n{v}', { userId: i.user.id, uId: u.id, v: done.join(', ') || tx('There was nothing to undo.') }) });
+      return respond(i, done.length ? `✅ ${done.join(', ')}.` : tx('ℹ️ There was nothing to undo.'));
     },
   );
 }
 
-module.exports = { name: 'status', init, NEEDED, STAT_LABELS };
+module.exports = { name: 'status', init, get NEEDED() { return needed(); }, get STAT_LABELS() { return statLabels(); } };

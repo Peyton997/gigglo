@@ -1,4 +1,5 @@
 'use strict';
+const { tx, currentLocale } = require('../i18n');
 // Sunucu yedeği: roller, kanallar, izinler, üye-rol eşleşmesi. Şifreli + sıkıştırılmış dosyalar.
 // Geri yükleme yalnızca EKLER: var olan hiçbir şeyi silmez veya değiştirmez. Mesajlar yedeklenmez.
 const fs = require('fs');
@@ -53,7 +54,7 @@ const byPos = (a, b) => (a.position - b.position) || String(a.id).localeCompare(
 
 function fmtLocal(at, tz = 'UTC') {
   try {
-    return new Intl.DateTimeFormat('tr-TR', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(new Date(at));
+    return new Intl.DateTimeFormat(currentLocale() === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(new Date(at));
   } catch {
     return new Date(at).toISOString().slice(0, 16).replace('T', ' ');
   }
@@ -90,7 +91,7 @@ function init(ctx) {
   function latestSnapshot(gid) {
     const list = metaList(gid);
     for (let i = list.length - 1; i >= 0; i--) {
-      try { const s = readSnapshot(gid, list[i].id); if (s) return s; } catch (e) { log.warn(`yedek okunamadı (${list[i].id}): ${e.message}`); }
+      try { const s = readSnapshot(gid, list[i].id); if (s) return s; } catch (e) { log.warn(`could not read backup (${list[i].id}): ${e.message}`); }
     }
     return null;
   }
@@ -142,8 +143,8 @@ function init(ctx) {
           if (Date.now() - (lastSkipAlert.get(guild.id) || 0) > 6 * 3600e3) {
             lastSkipAlert.set(guild.id, Date.now());
             await ctx.alert({
-              guild, level: 'warn', title: 'Otomatik yedek atlandı',
-              description: `Kanal/rol sayısı ani düştü (kanal ${last.channels}→${snap.channels.length}, rol ${last.roles}→${snap.roles.length}). Saldırı olabilir; eski yedekler korunuyor.\nDüzen bilerek değiştiyse yeni durumu \`/yedek al\` ile elle kaydet.`,
+              guild, level: 'warn', title: tx('Automatic backup skipped'),
+              description: tx('The number of channels/roles dropped suddenly (channels {channels}→{length}, roles {roles}→{length2}). This may be an attack; older backups are kept.\nIf the change was intentional, save the new state manually with `/backup create`.', { channels: last.channels, length: snap.channels.length, roles: last.roles, length2: snap.roles.length }),
             });
           }
           return null;
@@ -168,8 +169,8 @@ function init(ctx) {
           if (!cfg.modules.autoBackup || cfg.panic.active) continue;
           const last = metaList(guild.id).slice(-1)[0];
           if (last && Date.now() - last.at < cfg.backup.intervalHours * 3600e3) continue;
-          await api.snapshot(guild, { auto: true });
-        } catch (e) { log.error(`otomatik yedek hatası (${guild.name}):`, e); }
+          await ctx.runIn(guild.id, () => api.snapshot(guild, { auto: true }));
+        } catch (e) { log.error(`automatic backup error (${guild.name}):`, e); }
       }
     },
 
@@ -180,7 +181,7 @@ function init(ctx) {
       const roleDefs = roles.map((id) => t('roles', id) || (snap && snap.roles.find((r) => r.id === id))).filter(Boolean);
       const chDefs = channels.map((id) => t('channels', id) || (snap && snap.channels.find((c) => c.id === id))).filter(Boolean);
       if (!roleDefs.length && !chDefs.length) return null;
-      return recreate(guild, snap, roleDefs, chDefs, { reason: 'Kalkan: anti-nuke geri yükleme' });
+      return recreate(guild, snap, roleDefs, chDefs, { reason: 'Kalkan: anti-nuke restore' });
     },
   };
   ctx.backup = api;
@@ -327,8 +328,8 @@ function init(ctx) {
           const m = guild.members.cache.get(uid) || await guild.members.fetch(uid).catch(() => null);
           if (m) { await m.roles.add(add, reason).then(() => { res.assigned++; }).catch(() => {}); }
         }))).then(() => ctx.alert({
-          guild, level: 'ok', title: 'Rol üyelikleri geri yüklendi',
-          description: `${res.assigned}/${jobs.length} üyeye geri verildi (yeniden oluşturulan ${createdRoles.length} rol için).`,
+          guild, level: 'ok', title: tx('Role memberships restored'),
+          description: tx('Restored for {assigned}/{length} members (for the {length2} recreated roles).', { assigned: res.assigned, length: jobs.length, length2: createdRoles.length }),
         })).catch(() => {});
       }
     }
@@ -373,101 +374,101 @@ function init(ctx) {
   }
 
   /* ------------------------------------------------------------ komutlar */
-  const targetGid = (i) => (i.options.getString('sunucu-id') || '').replace(/\D/g, '') || i.guildId;
+  const targetGid = (i) => (i.options.getString('server-id') || '').replace(/\D/g, '') || i.guildId;
 
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('yedek')
-      .setDescription('Sunucu yedekleri (roller, kanallar, izinler)')
+      .setName('backup')
+      .setDescription('Server backups (roles, channels, permissions)')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
       .setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('al').setDescription('Şimdi yedek al'))
-      .addSubcommand((s) => s.setName('liste').setDescription('Yedekleri listele')
-        .addStringOption((o) => o.setName('sunucu-id').setDescription('Başka bir sunucunun yedekleri (silinmiş sunucu için)').setMaxLength(25)))
-      .addSubcommand((s) => s.setName('geri-yukle').setDescription('Eksik rol ve kanalları yedekten geri oluştur (silme yapmaz)')
-        .addStringOption((o) => o.setName('yedek-id').setDescription('Hangi yedek? (boşsa en yenisi)').setAutocomplete(true))
-        .addStringOption((o) => o.setName('sunucu-id').setDescription('Yedeğin ait olduğu sunucu (silinmiş sunucuyu yeni sunucuya taşırken)').setMaxLength(25))),
+      .addSubcommand((s) => s.setName('create').setDescription('Create a backup now'))
+      .addSubcommand((s) => s.setName('list').setDescription('Yedekleri listele')
+        .addStringOption((o) => o.setName('server-id').setDescription('Backups of another server (for a deleted server)').setMaxLength(25)))
+      .addSubcommand((s) => s.setName('restore').setDescription('Recreate missing roles and channels from a backup (never deletes anything)')
+        .addStringOption((o) => o.setName('backup-id').setDescription('Which backup? (latest if empty)').setAutocomplete(true))
+        .addStringOption((o) => o.setName('server-id').setDescription('The server the backup belongs to (when moving a deleted server to a new server)').setMaxLength(25))),
     async (i) => {
-      if (!ctx.canAdmin(i.guild, i.user.id)) return respond(i, '🔒 Yedekleme yalnızca bot sahipleri içindir.');
+      if (!ctx.canAdmin(i.guild, i.user.id)) return respond(i, tx('🔒 Backups are for bot owners only.'));
       const guild = i.guild;
       const cfg = ctx.gcfg(guild.id);
       const sub = i.options.getSubcommand();
-      if (sub === 'al') {
+      if (sub === 'create') {
         await i.deferReply({ flags: MessageFlags.Ephemeral });
         const meta = await api.snapshot(guild, { by: i.user.id });
-        return respond(i, `✅ Yedek alındı: \`${meta.id}\`\n${meta.channels} kanal, ${meta.roles} rol, ${meta.members} üyenin rol bilgisi • ${(meta.size / 1024).toFixed(1)} KB (şifreli)${meta.panic ? '\n⚠️ Panik modu açıkken alındı: kanal izinleri kilitli halde kaydedildi.' : ''}`);
+        return respond(i, tx('✅ Backup created: `{metaId}`\n{channels} channels, {roles} roles, role info of {members} members • {toFixed} KB (encrypted){v}', { metaId: meta.id, channels: meta.channels, roles: meta.roles, members: meta.members, toFixed: (meta.size / 1024).toFixed(1), v: meta.panic ? tx('\n⚠️ Taken while panic mode was on: channel permissions were saved in their locked state.') : '' }));
       }
       const gid = targetGid(i);
-      if (sub === 'liste') {
+      if (sub === 'list') {
         const list = metaList(gid).slice(-10).reverse();
-        if (!list.length) return respond(i, 'ℹ️ Bu sunucu için yedek yok.');
-        const lines = list.map((m) => `\`${m.id}\` • ${fmtLocal(m.at, cfg.night.tz)} • ${m.channels} kanal / ${m.roles} rol${m.auto ? ' • otomatik' : ''}`);
-        return respond(i, `**Yedekler (${gid})**\n${lines.join('\n')}`);
+        if (!list.length) return respond(i, tx('ℹ️ There are no backups for this server.'));
+        const lines = list.map((m) => tx('`{mId}` • {fmtLocal} • {channels} channels / {roles} roles{v}', { mId: m.id, fmtLocal: fmtLocal(m.at, cfg.night.tz), channels: m.channels, roles: m.roles, v: m.auto ? tx(' • automatic') : '' }));
+        return respond(i, tx('**Backups ({gid})**\n{lines}', { gid, lines: lines.join('\n') }));
       }
       // geri-yukle
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      const id = i.options.getString('yedek-id') || (metaList(gid).slice(-1)[0] || {}).id;
-      if (!id) return respond(i, '❌ Bu sunucu için yedek bulunamadı.');
+      const id = i.options.getString('backup-id') || (metaList(gid).slice(-1)[0] || {}).id;
+      if (!id) return respond(i, tx('❌ No backup found for this server.'));
       let snap;
-      try { snap = readSnapshot(gid, id); } catch (e) { return respond(i, `❌ Yedek okunamadı (şifreleme anahtarı değişmiş olabilir): ${e.message}`); }
-      if (!snap) return respond(i, '❌ Yedek bulunamadı.');
+      try { snap = readSnapshot(gid, id); } catch (e) { return respond(i, tx('❌ The backup could not be read (the encryption key may have changed): {message}', { message: e.message })); }
+      if (!snap) return respond(i, tx('❌ Backup not found.'));
       const plan = planRestore(guild, snap);
-      if (!plan.rolesToMake.length && !plan.channelsToMake.length) return respond(i, '✅ Yedekteki her şey zaten sunucuda var; yapılacak bir şey yok.');
-      const embed = new EmbedBuilder().setColor(0xe67e22).setTitle('Yedekten geri yükleme önizlemesi')
-        .setDescription(`Yedek: \`${id}\` • ${fmtLocal(snap.takenAt, cfg.night.tz)} • kaynak: **${snap.name}**\nYalnızca **eksik** olanlar oluşturulur; var olan hiçbir şey silinmez/değiştirilmez.`)
+      if (!plan.rolesToMake.length && !plan.channelsToMake.length) return respond(i, tx('✅ Everything in the backup already exists in the server; nothing to do.'));
+      const embed = new EmbedBuilder().setColor(0xe67e22).setTitle(tx('Restore from backup: preview'))
+        .setDescription(tx('Backup: `{id}` • {fmtLocal} • source: **{name}**\nOnly what is **missing** is created; nothing that exists is deleted or changed.', { id, fmtLocal: fmtLocal(snap.takenAt, cfg.night.tz), name: snap.name }))
         .addFields(
-          { name: `Oluşturulacak roller (${plan.rolesToMake.length})`, value: truncate(plan.rolesToMake.map((r) => r.name).join(', ') || '-', 900) },
-          { name: `Oluşturulacak kanallar (${plan.channelsToMake.length})`, value: truncate(plan.channelsToMake.map((c) => c.name).join(', ') || '-', 900) },
-          { name: 'Not', value: 'Mesajlar geri gelmez. Rol sırasını ve izinleri sonra kontrol et. Rol üyelikleri arka planda iade edilir.' },
+          { name: tx('Roles to create ({length})', { length: plan.rolesToMake.length }), value: truncate(plan.rolesToMake.map((r) => r.name).join(', ') || '-', 900) },
+          { name: tx('Channels to create ({length})', { length: plan.channelsToMake.length }), value: truncate(plan.channelsToMake.map((c) => c.name).join(', ') || '-', 900) },
+          { name: tx('Note'), value: tx('Messages do not come back. Check role order and permissions afterwards. Role memberships are restored in the background.') },
         );
       const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`backup:go:${gid}:${id}:${i.user.id}`).setLabel('Onayla ve geri yükle').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`backup:no:${i.user.id}`).setLabel('Vazgeç').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`backup:go:${gid}:${id}:${i.user.id}`).setLabel(tx('Confirm and restore')).setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`backup:no:${i.user.id}`).setLabel(tx('Cancel')).setStyle(ButtonStyle.Secondary),
       );
       return respond(i, { embeds: [embed], components: [row] });
     },
   );
 
-  ctx.router.autocomplete('yedek', async (i) => {
+  ctx.router.autocomplete('backup', async (i) => {
     if (!ctx.canAdmin(i.guild, i.user.id)) return [];
-    const gid = (i.options.getString('sunucu-id') || i.guildId || '').replace(/\D/g, '');
+    const gid = (i.options.getString('server-id') || i.guildId || '').replace(/\D/g, '');
     const tz = i.guildId ? ctx.gcfg(i.guildId).night.tz : 'UTC';
     return metaList(gid).slice(-25).reverse().map((m) => ({
-      name: `${fmtLocal(m.at, tz)} · ${m.channels} kanal · ${m.roles} rol${m.auto ? ' · otomatik' : ''}`.slice(0, 100), value: m.id,
+      name: tx('{fmtLocal} · {channels} channels · {roles} roles{v}', { fmtLocal: fmtLocal(m.at, tz), channels: m.channels, roles: m.roles, v: m.auto ? tx(' · automatic') : '' }).slice(0, 100), value: m.id,
     }));
   });
 
   ctx.router.button('backup:', async (i) => {
     const parts = i.customId.split(':');
     if (parts[1] === 'no') {
-      if (parts[2] !== i.user.id) return respond(i, '🔒 Bu düğme sana ait değil.');
-      return i.update({ content: 'Vazgeçildi.', embeds: [], components: [] });
+      if (parts[2] !== i.user.id) return respond(i, tx('🔒 This button isn\'t yours.'));
+      return i.update({ content: tx('Cancelled.'), embeds: [], components: [] });
     }
     if (parts[1] !== 'go') return;
     const [, , gid, id, uid] = parts;
-    if (uid !== i.user.id || !ctx.canAdmin(i.guild, i.user.id)) return respond(i, '🔒 Bu düğme sana ait değil.');
+    if (uid !== i.user.id || !ctx.canAdmin(i.guild, i.user.id)) return respond(i, tx('🔒 This button isn\'t yours.'));
     await i.deferUpdate();
     let snap;
-    try { snap = readSnapshot(gid, id); } catch (e) { return i.editReply({ content: `❌ Yedek okunamadı: ${e.message}`, embeds: [], components: [] }); }
-    if (!snap) return i.editReply({ content: '❌ Yedek bulunamadı.', embeds: [], components: [] });
-    await i.editReply({ content: '⏳ Geri yükleme başladı; kanal sayısına göre birkaç dakika sürebilir…', embeds: [], components: [] });
+    try { snap = readSnapshot(gid, id); } catch (e) { return i.editReply({ content: tx('❌ The backup could not be read: {message}', { message: e.message }), embeds: [], components: [] }); }
+    if (!snap) return i.editReply({ content: tx('❌ Backup not found.'), embeds: [], components: [] });
+    await i.editReply({ content: tx('⏳ Restore started; depending on the number of channels it may take a few minutes…'), embeds: [], components: [] });
     const plan = planRestore(i.guild, snap);
-    const res = await recreate(i.guild, snap, plan.rolesToMake, plan.channelsToMake, { reason: `Kalkan: yedekten geri yükleme (${id})` });
+    const res = await recreate(i.guild, snap, plan.rolesToMake, plan.channelsToMake, { reason: `Kalkan: restore from backup (${id})` });
     await ctx.alert({
-      guild: i.guild, level: 'info', title: 'Yedekten geri yükleme tamamlandı',
-      description: `<@${i.user.id}> yedek \`${id}\` ile ${res.roles} rol ve ${res.channels} kanal oluşturdu.${res.failedRoles.length || res.failedChannels.length ? `\nBaşarısız: ${[...res.failedRoles, ...res.failedChannels].join(', ')}` : ''}`,
+      guild: i.guild, level: 'info', title: tx('Restore from backup completed'),
+      description: tx('<@{userId}> created {roles} roles and {channels} channels from backup `{id}`.{v}', { userId: i.user.id, roles: res.roles, channels: res.channels, id, v: res.failedRoles.length || res.failedChannels.length ? tx('\nFailed: {join}', { join: [...res.failedRoles, ...res.failedChannels].join(', ') }) : '' }),
     });
     const lines = [
-      `✅ ${res.roles} rol, ${res.channels} kanal oluşturuldu${res.partial ? ` (${res.partial} kanal basitleştirilmiş haliyle)` : ''}.`,
-      res.queued ? `👥 ${res.queued} üyeye rolleri arka planda iade ediliyor.` : null,
-      res.failedRoles.length ? `⚠️ Oluşturulamayan roller: ${truncate(res.failedRoles.join(', '), 300)}` : null,
-      res.failedChannels.length ? `⚠️ Oluşturulamayan kanallar: ${truncate(res.failedChannels.join(', '), 300)}` : null,
-      'Rol sırasını ve kanal izinlerini gözden geçirmeyi unutma.',
+      tx('✅ Created {roles} roles and {channels} channels{v}.', { roles: res.roles, channels: res.channels, v: res.partial ? tx(' ({partial} channels in a simplified form)', { partial: res.partial }) : '' }),
+      res.queued ? tx('👥 Returning roles to {queued} members in the background.', { queued: res.queued }) : null,
+      res.failedRoles.length ? tx('⚠️ Roles that could not be created: {truncate}', { truncate: truncate(res.failedRoles.join(', '), 300) }) : null,
+      res.failedChannels.length ? tx('⚠️ Channels that could not be created: {truncate}', { truncate: truncate(res.failedChannels.join(', '), 300) }) : null,
+      tx('Don\'t forget to review role order and channel permissions.'),
     ].filter(Boolean);
     return i.editReply({ content: lines.join('\n'), embeds: [], components: [] });
   });
 
-  ctx.every(30 * 60e3, () => api.autoTick(), 'otomatik-yedek');
+  ctx.every(30 * 60e3, () => api.autoTick(), 'automatic-backup');
   ctx.every(30 * 60e3, () => {
     const cut = Date.now() - 6 * 3600e3;
     for (const m of [tomb.channels, tomb.roles]) for (const [k, v] of m) if (v.at < cut) m.delete(k);

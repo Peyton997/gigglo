@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Kurtarma: sunucu silinirse (ya da bot atılırsa) GÖNÜLLÜ KAYIT olanlara (/izin-ver ya da hesap bağlama) DM duyurusu + yedek sunucu bağlantısı.
 // Kayıt olmayan üyeye toplu/izinsiz DM gönderilmez (Discord kuralları + gizlilik); izin /izni-iptal ile geri çekilebilir.
 // İki anahtar: yedek sunucu hedefi değişikliği 12 saat bekler; diğer anahtar (OWNER_IDS ↔ BACKUP_OWNER_IDS) onaylayabilir ya da iptal eder.
@@ -8,7 +9,11 @@ const {
 } = require('discord.js');
 const { encrypt, decrypt, randomId } = require('../crypto');
 const { respond, truncate, unixRel, fmtDuration } = require('../util');
-const { DEFAULT_RECOVERY_MESSAGE } = require('../defaults');
+const { LEGACY_RECOVERY_MESSAGE } = require('../defaults');
+
+// Default announcement text (built on use so it follows the server language). `{server}` is the server-name placeholder; the old `{sunucu}` still works.
+const defaultMessage = (name) => tx('**{name}** is currently unreachable. This may be a security incident.\n\nPlease join the backup server below and follow announcements there.\nDo not open links/files from anyone in the meantime. Official announcements are made only from the backup server in this message.', { name });
+const messageOf = (r) => (r.message && r.message !== LEGACY_RECOVERY_MESSAGE ? String(r.message) : null);
 const L = require('./links');
 
 function normalizeInvite(s) {
@@ -48,7 +53,7 @@ function init(ctx) {
       .find((c) => c && c.type === ChannelType.GuildText && me && c.permissionsFor(me).has(PermissionFlagsBits.CreateInstantInvite));
     if (!pick) return null;
     try {
-      const inv = await pick.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Kalkan: kurtarma duyurusu' });
+      const inv = await pick.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Kalkan: recovery announcement' });
       return `https://discord.gg/${inv.code}`;
     } catch { return null; }
   }
@@ -59,18 +64,18 @@ function init(ctx) {
   function buildPayload(job, uid) {
     const cfg = ctx.gcfg(job.gid);
     const r = cfg.recovery;
-    const name = job.name || 'Sunucu';
-    const text = String(r.message || DEFAULT_RECOVERY_MESSAGE).replaceAll('{sunucu}', name);
+    const name = job.name || tx('Server');
+    const text = messageOf(r) ? messageOf(r).replaceAll('{server}', name).replaceAll('{sunucu}', name) /* i18n-ok */ : defaultMessage(name);
     const embed = new EmbedBuilder().setColor(job.drill ? 0xf1c40f : 0xe74c3c)
-      .setTitle(`${job.drill ? '🧪 TATBİKAT — ' : '⚠️ '}${truncate(name, 80)} — önemli duyuru`)
+      .setTitle(tx('{v}{truncate} — important announcement', { v: job.drill ? tx('🧪 DRILL — ') : '⚠️ ', truncate: truncate(name, 80) }))
       .setDescription(truncate(text, 3500))
-      .setFooter({ text: job.drill ? 'Bu bir tatbikattır; gerçek bir duyuru değildir.' : `${env.botName} tarafından otomatik gönderildi` });
+      .setFooter({ text: job.drill ? tx('This is a drill; it is not a real announcement.') : tx('Sent automatically by {botName}', { botName: env.botName }) });
     const row = new ActionRowBuilder();
     let url = null;
     try { url = job.linkEnc ? decrypt(job.linkEnc) : null; } catch { url = null; }
-    if (url) row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Yedek sunucuya katıl').setEmoji('🔗').setURL(url));
+    if (url) row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(tx('Join the backup server')).setEmoji('🔗').setURL(url));
     if (r.backupGuildId && ctx.oauth && ctx.oauth.has(uid)) {
-      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Success).setCustomId(`rec:join:${job.gid}`).setLabel('Beni otomatik ekle').setEmoji('⚡'));
+      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Success).setCustomId(`rec:join:${job.gid}`).setLabel(tx('Add me automatically')).setEmoji('⚡'));
     }
     return row.components.length ? { embeds: [embed], components: [row] } : { embeds: [embed] };
   }
@@ -98,17 +103,17 @@ function init(ctx) {
         store.save();
       }
       await ctx.alert({
-        guildId: job.gid, level: 'ok', title: job.drill ? 'Tatbikat DM\'i gönderildi' : (stopped ? 'Kurtarma duyurusu durduruldu' : 'Kurtarma duyurusu tamamlandı'),
-        description: `Gönderilen: **${job.sent}** • Gönderilemeyen (DM kapalı vb.): **${job.failed}** • İzni geri çeken (atlandı): **${job.skipped || 0}** • Toplam: ${job.queue.length}`,
+        guildId: job.gid, level: 'ok', title: job.drill ? tx('Drill DM sent') : (stopped ? tx('Recovery announcement stopped') : tx('Recovery announcement completed')),
+        description: tx('Sent: **{sent}** • Could not send (DMs closed, etc.): **{failed}** • Withdrew consent (skipped): **{v}** • Total: {length}', { sent: job.sent, failed: job.failed, v: job.skipped || 0, length: job.queue.length }),
       });
     } catch (e) {
-      log.error('kurtarma duyurusu hatası:', e);
+      log.error('recovery announcement error:', e);
     } finally {
       running.delete(job.id);
     }
   }
 
-  async function startBroadcast(gid, { by = 'otomatik', drillUid = null } = {}) {
+  async function startBroadcast(gid, { by = 'auto', drillUid = null } = {}) {
     const cfg = ctx.gcfg(gid);
     if (!drillUid) {
       const open = Object.values(jobs()).find((j) => j.gid === gid && !j.closed && !j.drill);
@@ -119,7 +124,7 @@ function init(ctx) {
     let linkEnc = currentLinkEnc(cfg);
     if (!linkEnc) { const u = await makeInvite(cfg); if (u) linkEnc = encrypt(u); }
     const job = {
-      id: randomId(4), gid, name: cfg.recovery.name || 'Sunucu', by, startedAt: Date.now(), queue, idx: 0, sent: 0, failed: 0,
+      id: randomId(4), gid, name: cfg.recovery.name || tx('Server'), by, startedAt: Date.now(), queue, idx: 0, sent: 0, failed: 0,
       closed: false, drill: !!drillUid, linkEnc,
     };
     jobs()[job.id] = job;
@@ -131,16 +136,16 @@ function init(ctx) {
   /* ------------------------------------------------------------ sunucu kaybı */
   async function askOwners(gid, name, members, verdict) {
     const cfg = ctx.gcfg(gid);
-    const embed = new EmbedBuilder().setColor(0xe74c3c).setTitle(`🛑 ${truncate(name, 60)} sunucusuna erişim kayboldu`)
+    const embed = new EmbedBuilder().setColor(0xe74c3c).setTitle(tx('🛑 Access to {truncate} has been lost', { truncate: truncate(name, 60) }))
       .setDescription([
-        `Sunucu **silinmiş** ya da bot **atılmış** olabilir; otomatik olarak ayırt edilemedi (doğrulanmış ${verdict.checked || 0} üye kontrol edildi).`,
-        `Duyuruyu almayı kabul etmiş (gönüllü kayıtlı) üye: **${members}**. DM gönderilsin mi?`,
-        `Yedek sunucu: ${cfg.recovery.backupGuildId ? `\`${cfg.recovery.backupGuildId}\`` : 'ayarlı değil'}`,
-        'Gönderim yaklaşık 1 saniye aralıkla yapılır (hız sınırlarına takılmamak için).',
+        tx('The server may have been **deleted** or the bot may have been **kicked**; it could not be told apart automatically ({v} verified members were checked).', { v: verdict.checked || 0 }),
+        tx('Members who agreed to receive the announcement (voluntarily registered): **{members}**. Send the DMs?', { members }),
+        tx('Backup server: {v}', { v: cfg.recovery.backupGuildId ? `\`${cfg.recovery.backupGuildId}\`` : tx('not set') }),
+        tx('Sending is done at roughly 1-second intervals (to avoid rate limits).'),
       ].join('\n'));
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`rec:send:${gid}`).setLabel('Duyuruyu gönder').setStyle(ButtonStyle.Danger),
-      new ButtonBuilder().setCustomId(`rec:skip:${gid}`).setLabel('Gönderme').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`rec:send:${gid}`).setLabel(tx('Send the announcement')).setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(`rec:skip:${gid}`).setLabel(tx('Don\'t send')).setStyle(ButtonStyle.Secondary),
     );
     for (const id of ownerIdsFor(cfg)) ctx.dm(id, { embeds: [embed], components: [row] }).catch(() => {});
   }
@@ -155,34 +160,34 @@ function init(ctx) {
     const name = cfg.recovery.name || gid;
     const members = audienceOf(gid).length;
     await ctx.alert({
-      guildId: gid, level: 'critical', title: `Sunucuya erişim kayboldu: ${name}`,
-      description: 'Sunucu silinmiş ya da bot sunucudan atılmış olabilir. Durum kontrol ediliyor…', key: `gone:${gid}`,
+      guildId: gid, level: 'critical', title: tx('Access to the server was lost: {name}', { name }),
+      description: tx('The server may have been deleted or the bot may have been kicked. Checking the status…'), key: `gone:${gid}`,
     });
     if (members < 1) {
-      await ctx.alert({ guildId: gid, level: 'warn', title: `Duyuru gönderilecek gönüllü kayıt yok: ${name}`, description: 'Hiç kimse kurtarma bildirimine kayıt olmamış; DM gönderilmedi. İleride üyelerin `/izin-ver` kullanmasını ya da hesabını bağlamasını teşvik et.' });
+      await ctx.alert({ guildId: gid, level: 'warn', title: tx('No voluntary registrations to send the announcement to: {name}', { name }), description: tx('Nobody has registered for the recovery notice; no DMs were sent. In the future, encourage members to use `/opt-in` or link their account.') });
       return;
     }
     // Aynı olay için üyelere ikinci kez DM yağmasın (yinelenen GuildDelete olayı ya da bot yeniden eklenip çıkarılırsa).
     const lb = cfg.recovery.lastBroadcast;
     if (lb && Date.now() - lb.at < 24 * 3600e3) {
-      await ctx.alert({ guildId: gid, level: 'warn', title: `Duyuru yeniden gönderilmedi: ${name}`, description: `Son 24 saat içinde zaten ${lb.sent} kişiye duyuru gönderilmişti. Gerekirse elle: \`/kurtarma duyur\`.` });
+      await ctx.alert({ guildId: gid, level: 'warn', title: tx('Announcement not re-sent: {name}', { name }), description: tx('An announcement was already sent to {sent} people in the last 24 hours. If needed, send it manually: `/recovery announce`.', { sent: lb.sent }) });
       return;
     }
     let verdict = { verdict: 'unknown', checked: 0 };
-    try { verdict = await ctx.oauth.checkGuildGone(gid); } catch (e) { log.warn('sunucu durumu denetlenemedi:', e.message); }
+    try { verdict = await ctx.oauth.checkGuildGone(gid); } catch (e) { log.warn('could not check server status:', e.message); }
     if (verdict.verdict === 'exists') {
-      await ctx.alert({ guildId: gid, level: 'critical', title: `Bot sunucudan atıldı: ${name}`, description: 'Sunucu hâlâ mevcut (doğrulanmış üyelerin listesinde görünüyor). Duyuru GÖNDERİLMEDİ. Botu yeniden ekle ve neden atıldığını incele.' });
+      await ctx.alert({ guildId: gid, level: 'critical', title: tx('The bot was kicked from the server: {name}', { name }), description: tx('The server still exists (it appears in the verified members\' server lists). The announcement was NOT sent. Re-add the bot and investigate why it was kicked.') });
       return;
     }
     if (verdict.verdict === 'gone' && cfg.recovery.autoBroadcast) {
-      await ctx.alert({ guildId: gid, level: 'critical', title: `Sunucunun SİLİNDİĞİ doğrulandı: ${name}`, description: `${verdict.checked} doğrulanmış üyenin sunucu listesinde artık yok. ${members} gönüllü kayıtlı kişiye duyuru başlatılıyor.` });
-      await startBroadcast(gid, { by: 'otomatik' });
+      await ctx.alert({ guildId: gid, level: 'critical', title: tx('The server was confirmed DELETED: {name}', { name }), description: tx('It is no longer in the server lists of {checked} verified members. Starting the announcement for {members} voluntarily registered people.', { checked: verdict.checked, members }) });
+      await startBroadcast(gid, { by: 'auto' });
       return;
     }
     await askOwners(gid, name, members, verdict);
   }
 
-  client.on(Events.GuildDelete, (guild) => { handleGuildGone(guild).catch((e) => log.error('GuildDelete işleme hatası:', e)); });
+  client.on(Events.GuildDelete, (guild) => { handleGuildGone(guild).catch((e) => log.error('GuildDelete handling error:', e)); });
   client.on(Events.GuildUpdate, (_o, g) => {
     const r = ctx.gcfg(g.id).recovery;
     if (r.name !== g.name || r.ownerId !== g.ownerId) { r.name = g.name; r.ownerId = g.ownerId; ctx.save(); }
@@ -203,8 +208,8 @@ function init(ctx) {
     ctx.save();
     const g = client.guilds.cache.get(gid);
     await ctx.alert({
-      guild: g || undefined, guildId: gid, level: 'high', title: 'Kurtarma hedefi (yedek sunucu) güncellendi',
-      description: `Yeni yedek sunucu: \`${p.backupGuildId || '-'}\`${p.linkEnc ? ' • davet bağlantısı ayarlandı' : ''}\nÖneren: <@${p.by}> • ${how}`,
+      guild: g || undefined, guildId: gid, level: 'high', title: tx('Recovery target (backup server) updated'),
+      description: tx('New backup server: `{v}`{v2}\nSuggested by: <@{by}> • {how}', { v: p.backupGuildId || '-', v2: p.linkEnc ? tx(' • invite link set') : '', by: p.by, how }),
     });
     return true;
   }
@@ -213,18 +218,18 @@ function init(ctx) {
     const cfg = ctx.gcfg(gid);
     const approvers = (p.key === 'main' ? env.backupOwnerIds : env.ownerIds).filter((id) => id !== p.by);
     const informed = (p.key === 'main' ? env.ownerIds : env.backupOwnerIds).filter((id) => id !== p.by);
-    const embed = new EmbedBuilder().setColor(0xe67e22).setTitle('Kurtarma hedefi değişikliği önerildi')
+    const embed = new EmbedBuilder().setColor(0xe67e22).setTitle(tx('Recovery target change proposed'))
       .setDescription([
-        `Sunucu: **${truncate(name, 60)}**`,
-        `Öneren: <@${p.by}>`,
-        `Yeni yedek sunucu: \`${p.backupGuildId || '-'}\`${p.linkEnc ? ' • yeni davet bağlantısı' : ''}`,
-        `Otomatik uygulanma: ${unixRel(p.applyAt)} (${fmtDuration(cfg.recovery.delayHours * 3600e3)} bekleme)`,
-        'Bu değişikliği **sen yapmadıysan hemen iptal et**: hesap ele geçirilmiş olabilir.',
+        tx('Server: **{truncate}**', { truncate: truncate(name, 60) }),
+        tx('Proposed by: <@{by}>', { by: p.by }),
+        tx('New backup server: `{v}`{v2}', { v: p.backupGuildId || '-', v2: p.linkEnc ? tx(' • new invite link') : '' }),
+        tx('Applies automatically: {unixRel} ({fmtDuration} delay)', { unixRel: unixRel(p.applyAt), fmtDuration: fmtDuration(cfg.recovery.delayHours * 3600e3) }),
+        tx('If **you did not make this change, cancel it right away**: the account may have been compromised.'),
       ].join('\n'));
     const rowFor = (canApprove) => {
       const row = new ActionRowBuilder();
-      if (canApprove) row.addComponents(new ButtonBuilder().setCustomId(`rec:ok:${p.id}`).setLabel('Onayla (hemen uygula)').setStyle(ButtonStyle.Success));
-      row.addComponents(new ButtonBuilder().setCustomId(`rec:cancel:${p.id}`).setLabel('İptal et').setStyle(ButtonStyle.Danger));
+      if (canApprove) row.addComponents(new ButtonBuilder().setCustomId(`rec:ok:${p.id}`).setLabel(tx('Approve (apply now)')).setStyle(ButtonStyle.Success));
+      row.addComponents(new ButtonBuilder().setCustomId(`rec:cancel:${p.id}`).setLabel(tx('Cancel the change')).setStyle(ButtonStyle.Danger));
       return row;
     };
     for (const id of approvers) ctx.dm(id, { embeds: [embed], components: [rowFor(true)] }).catch(() => {});
@@ -237,62 +242,62 @@ function init(ctx) {
 
     if (act === 'join') {
       const now = Date.now();
-      if (now - (joinCool.get(i.user.id) || 0) < 5000) return respond(i, '⏳ Biraz bekle.');
+      if (now - (joinCool.get(i.user.id) || 0) < 5000) return respond(i, tx('⏳ Wait a moment.'));
       joinCool.set(i.user.id, now);
       const cfg = ctx.gcfg(arg);
       const bg = cfg.recovery.backupGuildId;
-      if (!bg) return respond(i, 'ℹ️ Yedek sunucu henüz ayarlanmamış. Yöneticilerin duyurusunu bekle.');
+      if (!bg) return respond(i, tx('ℹ️ The backup server hasn\'t been set yet. Wait for the admins\' announcement.'));
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const r = await ctx.oauth.addToGuild(i.user.id, bg);
-      if (r.ok) return respond(i, r.already ? '✅ Zaten yedek sunucudasın.' : '✅ Yedek sunucuya eklendin! Discord\'u açıp kontrol et.');
-      return respond(i, '⚠️ Otomatik eklenemedi. Mesajdaki **Yedek sunucuya katıl** bağlantısını kullan.');
+      if (r.ok) return respond(i, r.already ? tx('✅ You\'re already in the backup server.') : tx('✅ You\'ve been added to the backup server! Open Discord and check.'));
+      return respond(i, tx('⚠️ Could not add you automatically. Use the **Join the backup server** link in the message.'));
     }
 
     if (act === 'ok' || act === 'cancel') {
       const found = Object.keys(store.data.guilds).map((g) => [g, ctx.gcfg(g).recovery.pending]).find(([, p]) => p && p.id === arg);
-      if (!found) return respond(i, 'ℹ️ Bu istek artık geçerli değil (uygulanmış ya da iptal edilmiş).');
+      if (!found) return respond(i, tx('ℹ️ This request is no longer valid (it has been applied or cancelled).'));
       const [gid, p] = found;
       const isOwner = ctx.isBotOwner(i.user.id) || ctx.isBackupOwner(i.user.id);
-      if (!isOwner) return respond(i, '🔒 Bu düğme sana ait değil.');
+      if (!isOwner) return respond(i, tx('🔒 This button isn\'t yours.'));
       if (act === 'cancel') {
         ctx.gcfg(gid).recovery.pending = null;
         ctx.save();
-        await ctx.alert({ guildId: gid, level: 'high', title: 'Kurtarma hedefi değişikliği İPTAL edildi', description: `İptal eden: <@${i.user.id}> • Öneren: <@${p.by}>` });
-        return i.update({ content: '❌ Değişiklik iptal edildi.', embeds: [], components: [] });
+        await ctx.alert({ guildId: gid, level: 'high', title: tx('Recovery target change CANCELLED'), description: tx('Cancelled by: <@{userId}> • Proposed by: <@{by}>', { userId: i.user.id, by: p.by }) });
+        return i.update({ content: tx('❌ The change was cancelled.'), embeds: [], components: [] });
       }
       const otherKey = p.key === 'main' ? ctx.isBackupOwner(i.user.id) && !ctx.isBotOwner(i.user.id) : ctx.isBotOwner(i.user.id);
-      if (!otherKey || i.user.id === p.by) return respond(i, '🔒 Değişikliği yalnızca **diğer anahtar** sahibi onaylayabilir.');
+      if (!otherKey || i.user.id === p.by) return respond(i, tx('🔒 Only the **other key** holder can approve the change.'));
       await applyPending(gid, `onaylayan: <@${i.user.id}>`);
-      return i.update({ content: '✅ Onaylandı ve uygulandı.', embeds: [], components: [] });
+      return i.update({ content: tx('✅ Approved and applied.'), embeds: [], components: [] });
     }
 
     if (act === 'send' || act === 'skip') {
-      if (!canConfirm(arg, i.user.id)) return respond(i, '🔒 Bu düğme sana ait değil.');
-      if (act === 'skip') return i.update({ content: '👍 Duyuru gönderilmeyecek.', embeds: [], components: [] });
-      await i.update({ content: '⏳ Duyuru başlatılıyor…', embeds: [], components: [] });
+      if (!canConfirm(arg, i.user.id)) return respond(i, tx('🔒 This button isn\'t yours.'));
+      if (act === 'skip') return i.update({ content: tx('👍 The announcement will not be sent.'), embeds: [], components: [] });
+      await i.update({ content: tx('⏳ Starting the announcement…'), embeds: [], components: [] });
       const r = await startBroadcast(arg, { by: `<@${i.user.id}>` });
-      return i.editReply({ content: r.already ? 'ℹ️ Zaten devam eden bir duyuru var.' : r.empty ? 'ℹ️ Gönüllü kayıtlı kimse yok; DM gönderilmedi.' : `📨 Duyuru başladı: ${r.job.queue.length} gönüllü kayıtlı kişi. Bitince haber vereceğim.` });
+      return i.editReply({ content: r.already ? tx('ℹ️ An announcement is already in progress.') : r.empty ? tx('ℹ️ Nobody has registered voluntarily; no DMs were sent.') : tx('📨 Announcement started: {length} voluntarily registered people. I\'ll let you know when it\'s done.', { length: r.job.queue.length }) });
     }
   });
 
   /* ------------------------------------------------------------ komutlar */
   ctx.router.add(
     new SlashCommandBuilder()
-      .setName('kurtarma')
-      .setDescription('Sunucu kaybı durumunda üyelere duyuru ve yedek sunucu')
+      .setName('recovery')
+      .setDescription('Announcement and backup server for members if the server is lost')
       .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
       .setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('durum').setDescription('Kurtarma ayarlarını göster'))
-      .addSubcommand((s) => s.setName('hedef').setDescription('Yedek sunucuyu / davet bağlantısını belirle (12 saat beklemeli)')
-        .addStringOption((o) => o.setName('sunucu-id').setDescription('Yedek sunucunun ID\'si (bot orada da olmalı)').setMaxLength(25))
-        .addStringOption((o) => o.setName('davet').setDescription('Süresiz Discord daveti (discord.gg/...)').setMaxLength(100)))
-      .addSubcommand((s) => s.setName('hedef-iptal').setDescription('Bekleyen hedef değişikliğini iptal et'))
-      .addSubcommand((s) => s.setName('metin-ayarla').setDescription('Duyuru metnini değiştir'))
-      .addSubcommand((s) => s.setName('tatbikat').setDescription('Duyuruyu yalnızca sana göndererek dene'))
-      .addSubcommand((s) => s.setName('duyur').setDescription('Duyuruyu şimdi gönüllü kayıtlı üyelere gönder'))
-      .addSubcommand((s) => s.setName('durdur').setDescription('Devam eden duyuruyu durdur'))
-      .addSubcommand((s) => s.setName('otomatik').setDescription('Sunucu silinince duyuruyu otomatik başlat')
-        .addBooleanOption((o) => o.setName('acik').setDescription('Açık mı?').setRequired(true))),
+      .addSubcommand((s) => s.setName('status').setDescription('Show the recovery settings'))
+      .addSubcommand((s) => s.setName('target').setDescription('Set the backup server / invite link (needs a 12-hour wait)')
+        .addStringOption((o) => o.setName('server-id').setDescription('ID of the backup server (the bot must be there too)').setMaxLength(25))
+        .addStringOption((o) => o.setName('invite').setDescription('Permanent Discord invite (discord.gg/...)').setMaxLength(100)))
+      .addSubcommand((s) => s.setName('clear-target').setDescription('Cancel a pending target change'))
+      .addSubcommand((s) => s.setName('set-text').setDescription('Change the announcement text'))
+      .addSubcommand((s) => s.setName('drill').setDescription('Try the announcement by sending it only to yourself'))
+      .addSubcommand((s) => s.setName('announce').setDescription('Send the announcement now to voluntarily registered members'))
+      .addSubcommand((s) => s.setName('stop').setDescription('Stop the announcement in progress'))
+      .addSubcommand((s) => s.setName('auto').setDescription('Start the announcement automatically when the server is deleted')
+        .addBooleanOption((o) => o.setName('enabled').setDescription('Enabled?').setRequired(true))),
     async (i) => {
       const sub = i.options.getSubcommand();
       const gid = i.guildId;
@@ -302,114 +307,114 @@ function init(ctx) {
       const isMgr = ctx.canAdmin(i.guild, uid);
       const isAny = isMgr || ctx.isBackupOwner(uid);
 
-      if (sub === 'durum') {
-        if (!isAny) return respond(i, '🔒 Bu bilgi yalnızca bot sahipleri içindir.');
+      if (sub === 'status') {
+        if (!isAny) return respond(i, tx('🔒 This information is for bot owners only.'));
         const alive = audienceOf(gid).length;
         const bg = r.backupGuildId && client.guilds.cache.get(r.backupGuildId);
-        const e = new EmbedBuilder().setColor(0x3498db).setTitle('🆘 Kurtarma durumu').addFields(
-          { name: 'Gönüllü kayıtlı (DM alacak)', value: `${alive} (hesabını bağlayan: ${ctx.oauth.count(gid)})`, inline: true },
-          { name: 'Otomatik duyuru', value: r.autoBroadcast ? 'Açık' : 'Kapalı', inline: true },
-          { name: 'Yedek sunucu', value: r.backupGuildId ? `${bg ? `**${bg.name}**` : 'bot orada değil!'} (\`${r.backupGuildId}\`)` : 'ayarlı değil', inline: false },
-          { name: 'Davet bağlantısı', value: r.linkEnc ? 'ayarlı (şifreli saklanıyor)' : (r.backupGuildId ? 'yok — duyuru anında bot yeni davet oluşturur' : 'yok'), inline: false },
-          { name: 'Bekleyen değişiklik', value: r.pending ? `<@${r.pending.by}> önerdi • uygulanma ${unixRel(r.pending.applyAt)}` : 'yok', inline: false },
-          { name: 'Son duyuru', value: r.lastBroadcast ? `${r.lastBroadcast.sent}/${r.lastBroadcast.total} gönderildi • <t:${Math.floor(r.lastBroadcast.at / 1000)}:R>` : 'yok', inline: false },
-          { name: 'Anahtarlar', value: `Ana: ${env.ownerIds.length} kişi • Yedek: ${env.backupOwnerIds.length} kişi${env.backupOwnerIds.length ? '' : ' ⚠️ (ikinci anahtar yok)'}`, inline: false },
+        const e = new EmbedBuilder().setColor(0x3498db).setTitle(tx('🆘 Recovery status')).addFields(
+          { name: tx('Voluntarily registered (will get the DM)'), value: tx('{alive} (linked their account: {count})', { alive, count: ctx.oauth.count(gid) }), inline: true },
+          { name: tx('Auto-announce'), value: r.autoBroadcast ? tx('On') : tx('Off'), inline: true },
+          { name: tx('Backup server'), value: r.backupGuildId ? `${bg ? `**${bg.name}**` : tx('the bot isn\'t there!')} (\`${r.backupGuildId}\`)` : tx('not set'), inline: false },
+          { name: tx('Invite link'), value: r.linkEnc ? tx('set (stored encrypted)') : (r.backupGuildId ? tx('none — the bot creates a new invite at announcement time') : tx('none')), inline: false },
+          { name: tx('Pending change'), value: r.pending ? tx('Proposed by <@{by}> • takes effect {unixRel}', { by: r.pending.by, unixRel: unixRel(r.pending.applyAt) }) : tx('none'), inline: false },
+          { name: tx('Last announcement'), value: r.lastBroadcast ? tx('{sent}/{total} sent • <t:{floor}:R>', { sent: r.lastBroadcast.sent, total: r.lastBroadcast.total, floor: Math.floor(r.lastBroadcast.at / 1000) }) : tx('none'), inline: false },
+          { name: tx('Keys'), value: tx('Primary: {length} people • Backup: {length2} people{v}', { length: env.ownerIds.length, length2: env.backupOwnerIds.length, v: env.backupOwnerIds.length ? '' : tx(' ⚠️ (no second key)') }), inline: false },
         );
         return respond(i, { embeds: [e] });
       }
 
-      if (sub === 'hedef' || sub === 'hedef-iptal') {
-        if (!isAny) return respond(i, '🔒 Yalnızca ana ya da yedek anahtar sahibi yapabilir.');
-        if (sub === 'hedef-iptal') {
-          if (!r.pending) return respond(i, 'ℹ️ Bekleyen bir değişiklik yok.');
+      if (sub === 'target' || sub === 'clear-target') {
+        if (!isAny) return respond(i, tx('🔒 Only the primary or backup key holder can do this.'));
+        if (sub === 'clear-target') {
+          if (!r.pending) return respond(i, tx('ℹ️ There is no pending change.'));
           r.pending = null;
           ctx.save();
-          await ctx.alert({ guild: i.guild, level: 'high', title: 'Kurtarma hedefi değişikliği iptal edildi', description: `İptal eden: <@${uid}>` });
-          return respond(i, '✅ Bekleyen değişiklik iptal edildi.');
+          await ctx.alert({ guild: i.guild, level: 'high', title: tx('Recovery target change cancelled'), description: tx('Cancelled by: <@{uid}>', { uid }) });
+          return respond(i, tx('✅ The pending change was cancelled.'));
         }
         await i.deferReply({ flags: MessageFlags.Ephemeral });
-        let newGuild = (i.options.getString('sunucu-id') || '').replace(/\D/g, '') || null;
-        const invOpt = i.options.getString('davet');
-        if (!newGuild && !invOpt) return respond(i, '❌ En az birini ver: `sunucu-id` veya `davet`.');
+        let newGuild = (i.options.getString('server-id') || '').replace(/\D/g, '') || null;
+        const invOpt = i.options.getString('invite');
+        if (!newGuild && !invOpt) return respond(i, tx('❌ Provide at least one: `server-id` or `invite`.'));
         let linkEnc = r.pending ? r.pending.linkEnc : r.linkEnc;
         if (invOpt) {
           const inv = normalizeInvite(invOpt);
-          if (!inv) return respond(i, '❌ Yalnızca `discord.gg/...` biçiminde bir Discord daveti kabul edilir.');
+          if (!inv) return respond(i, tx('❌ Only a Discord invite of the form `discord.gg/...` is accepted.'));
           const fetched = await client.fetchInvite(inv.code).catch(() => null);
-          if (!fetched) return respond(i, '❌ Davet geçersiz ya da süresi dolmuş.');
-          if (fetched.expiresTimestamp) return respond(i, '❌ Bu davetin süresi var. Süresiz (hiç dolmayan) bir davet oluştur.');
-          if (newGuild && fetched.guild && fetched.guild.id !== newGuild) return respond(i, '❌ Bu davet, verdiğin sunucu ID\'sine ait değil.');
+          if (!fetched) return respond(i, tx('❌ The invite is invalid or has expired.'));
+          if (fetched.expiresTimestamp) return respond(i, tx('❌ This invite has an expiry. Create a permanent (never-expiring) invite.'));
+          if (newGuild && fetched.guild && fetched.guild.id !== newGuild) return respond(i, tx('❌ This invite doesn\'t belong to the server ID you gave.'));
           if (!newGuild && fetched.guild) newGuild = fetched.guild.id;
           linkEnc = encrypt(inv.url);
         }
         newGuild ||= r.backupGuildId;
-        if (newGuild === gid) return respond(i, '❌ Yedek sunucu, korunan sunucunun kendisi olamaz.');
-        if (!newGuild || !client.guilds.cache.has(newGuild)) return respond(i, '❌ Bot yedek sunucuda değil. Önce botu o sunucuya ekle (botun "Public" ayarı kapalı olmalı).');
+        if (newGuild === gid) return respond(i, tx('❌ The backup server cannot be the protected server itself.'));
+        if (!newGuild || !client.guilds.cache.has(newGuild)) return respond(i, tx('❌ The bot isn\'t in the backup server. Add the bot to that server first (the bot\'s "Public" setting must be off).'));
         const first = !r.backupGuildId && !r.linkEnc;
         const p = { id: randomId(4), by: uid, key: keyOf(uid), at: Date.now(), applyAt: Date.now() + r.delayHours * 3600e3, backupGuildId: newGuild, linkEnc };
         r.pending = p;
         ctx.save();
         if (first) {
-          await applyPending(gid, 'ilk kurulum (bekleme yok)');
-          return respond(i, `✅ Yedek sunucu ayarlandı: \`${newGuild}\`.`);
+          await applyPending(gid, tx('initial setup (no waiting period)'));
+          return respond(i, tx('✅ Backup server set: `{newGuild}`.', { newGuild }));
         }
         await notifyProposal(gid, p, r.name || i.guild.name);
         await ctx.alert({
-          guild: i.guild, level: 'warn', title: 'Kurtarma hedefi değişikliği önerildi',
-          description: `<@${uid}> yedek sunucuyu \`${newGuild}\` olarak değiştirmeyi önerdi. ${unixRel(p.applyAt)} uygulanacak; diğer anahtar sahibi onaylayabilir ya da iptal edebilir.`,
+          guild: i.guild, level: 'warn', title: tx('Recovery target change proposed'),
+          description: tx('<@{uid}> proposed changing the backup server to `{newGuild}`. It will be applied {unixRel}; the other key holder can approve or cancel it.', { uid, newGuild, unixRel: unixRel(p.applyAt) }),
         });
-        return respond(i, `⏳ Değişiklik ${fmtDuration(r.delayHours * 3600e3)} sonra uygulanacak. Diğer anahtar sahibine bildirim gitti; o onaylarsa hemen, iptal ederse hiç uygulanmaz.`);
+        return respond(i, tx('⏳ The change will be applied in {fmtDuration}. The other key holder has been notified; if they approve it applies immediately, if they cancel it is never applied.', { fmtDuration: fmtDuration(r.delayHours * 3600e3) }));
       }
 
-      if (!isMgr) return respond(i, '🔒 Bu işlem yalnızca ana anahtar sahibi (bot sahibi) içindir.');
+      if (!isMgr) return respond(i, tx('🔒 This action is only for the primary key holder (the bot owner).'));
 
-      if (sub === 'otomatik') {
-        r.autoBroadcast = i.options.getBoolean('acik', true);
+      if (sub === 'auto') {
+        r.autoBroadcast = i.options.getBoolean('enabled', true);
         ctx.save();
-        return respond(i, r.autoBroadcast ? '✅ Sunucunun silindiği doğrulanırsa duyuru otomatik başlayacak.' : '✅ Otomatik duyuru kapatıldı; sunucu kaybında önce sana sorulacak.');
+        return respond(i, r.autoBroadcast ? tx('✅ If the server is confirmed deleted, the announcement will start automatically.') : tx('✅ Automatic announcement turned off; you\'ll be asked first if the server is lost.'));
       }
 
-      if (sub === 'metin-ayarla') {
-        const modal = new ModalBuilder().setCustomId('rec:msg').setTitle('Kurtarma duyurusu metni')
+      if (sub === 'set-text') {
+        const modal = new ModalBuilder().setCustomId('rec:msg').setTitle(tx('Recovery announcement text'))
           .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder()
-            .setCustomId('text').setLabel('Metin ({sunucu} = sunucu adı). Bağlantı yazma.').setStyle(TextInputStyle.Paragraph)
-            .setMaxLength(1500).setRequired(true).setValue(String(r.message || DEFAULT_RECOVERY_MESSAGE).slice(0, 1500))));
+            .setCustomId('text').setLabel(tx('Text ({token} = server name). No links.', { token: '{server}' })).setStyle(TextInputStyle.Paragraph)
+            .setMaxLength(1500).setRequired(true).setValue((messageOf(r) || defaultMessage('{server}')).slice(0, 1500))));
         return i.showModal(modal);
       }
 
-      if (sub === 'tatbikat') {
+      if (sub === 'drill') {
         await i.deferReply({ flags: MessageFlags.Ephemeral });
         const out = await startBroadcast(gid, { by: `<@${uid}>`, drillUid: uid });
-        return respond(i, out.job ? '🧪 Tatbikat DM\'i yollandı. DM\'lerini kontrol et (kapalıysa açıp tekrar dene).' : '❌ Başlatılamadı.');
+        return respond(i, out.job ? tx('🧪 Drill DM sent. Check your DMs (if they\'re closed, open them and try again).') : tx('❌ Could not be started.'));
       }
 
-      if (sub === 'durdur') {
+      if (sub === 'stop') {
         const open = Object.values(jobs()).filter((j) => j.gid === gid && !j.closed);
         for (const j of open) j.closed = true;
         ctx.save();
-        return respond(i, open.length ? `⏹️ ${open.length} duyuru durduruldu.` : 'ℹ️ Devam eden duyuru yok.');
+        return respond(i, open.length ? tx('⏹️ {length} announcements stopped.', { length: open.length }) : tx('ℹ️ There is no announcement in progress.'));
       }
 
       // duyur
       const alive = audienceOf(gid).length;
-      if (!alive) return respond(i, 'ℹ️ Gönüllü kayıtlı kimse yok; DM gönderilecek kişi bulunmuyor. Üyeler `/izin-ver` ile kayıt olabilir.');
+      if (!alive) return respond(i, tx('ℹ️ Nobody has registered voluntarily; there is nobody to send DMs to. Members can register with `/opt-in`.'));
       const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`rec:send:${gid}`).setLabel(`Evet, ${alive} gönüllüye gönder`).setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`rec:skip:${gid}`).setLabel('Vazgeç').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`rec:send:${gid}`).setLabel(tx('Yes, send to {alive} volunteers', { alive })).setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`rec:skip:${gid}`).setLabel(tx('Cancel')).setStyle(ButtonStyle.Secondary),
       );
-      return respond(i, { content: `⚠️ Bu işlem izin vermiş **${alive} gönüllü üyeye** özel mesaj gönderir. Yalnızca gerçek bir kriz için kullan. Önce \`/kurtarma tatbikat\` ile içeriği dene.`, components: [row] });
+      return respond(i, { content: tx('⚠️ This sends a private message to **{alive} members** who gave consent. Use it only for a real crisis. Try the content first with `/recovery drill`.', { alive }), components: [row] });
     },
   );
 
   ctx.router.modal('rec:msg', async (i) => {
-    if (!i.guild || !ctx.canAdmin(i.guild, i.user.id)) return respond(i, '🔒 Bu işlem yalnızca ana anahtar sahibi içindir.');
+    if (!i.guild || !ctx.canAdmin(i.guild, i.user.id)) return respond(i, tx('🔒 This action is only for the primary key holder.'));
     const text = i.fields.getTextInputValue('text').trim();
-    if (!text) return respond(i, '❌ Metin boş olamaz.');
-    if (hasLink(text)) return respond(i, '❌ Metinde bağlantı olamaz (kimlik avı riskini önlemek için). Yedek sunucu bağlantısı otomatik düğme olarak eklenir.');
+    if (!text) return respond(i, tx('❌ The text cannot be empty.'));
+    if (hasLink(text)) return respond(i, tx('❌ The text cannot contain links (to prevent phishing). The backup server link is added automatically as a button.'));
     ctx.gcfg(i.guildId).recovery.message = text;
     ctx.save();
-    await ctx.alert({ guild: i.guild, level: 'info', title: 'Kurtarma duyuru metni değişti', description: `Değiştiren: <@${i.user.id}>` });
-    return respond(i, '✅ Metin kaydedildi. `/kurtarma tatbikat` ile nasıl göründüğüne bak.');
+    await ctx.alert({ guild: i.guild, level: 'info', title: tx('Recovery announcement text changed'), description: tx('Changed by: <@{userId}>', { userId: i.user.id }) });
+    return respond(i, tx('✅ Text saved. See how it looks with `/recovery drill`.'));
   });
 
   /* ------------------------------------------------------------ yaşam döngüsü */
@@ -423,7 +428,7 @@ function init(ctx) {
     // Yeniden başlatmada yarım kalan duyuruları sürdür.
     resume() {
       for (const job of Object.values(jobs())) {
-        if (!job.closed && job.idx < job.queue.length) { log.info(`kurtarma duyurusu sürdürülüyor: ${job.id} (${job.idx}/${job.queue.length})`); runJob(job); }
+        if (!job.closed && job.idx < job.queue.length) { log.info(`resuming recovery announcement: ${job.id} (${job.idx}/${job.queue.length})`); runJob(job); }
       }
     },
   };
@@ -432,14 +437,14 @@ function init(ctx) {
   ctx.every(60e3, async () => {
     for (const gid of Object.keys(store.data.guilds)) {
       const p = ctx.gcfg(gid).recovery.pending;
-      if (p && p.applyAt <= Date.now()) await applyPending(gid, 'bekleme süresi doldu');
+      if (p && p.applyAt <= Date.now()) await ctx.runIn(gid, () => applyPending(gid, tx('waiting period elapsed')));
     }
-  }, 'kurtarma-bekleyen');
+  }, 'recovery-pending');
   ctx.every(6 * 3600e3, () => {
     const cut = Date.now() - 30 * 864e5;
     for (const [id, j] of Object.entries(jobs())) if (j.closed && (j.endedAt || j.startedAt) < cut) delete jobs()[id];
     store.save();
-  }, 'kurtarma-gc');
+  }, 'recovery-gc');
 }
 
 module.exports = { name: 'recovery', init, normalizeInvite, hasLink };

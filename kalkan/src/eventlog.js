@@ -81,11 +81,11 @@ class EventLog {
       fs.appendFileSync(f, JSON.stringify(e) + '\n');
       if (fs.statSync(f).size > MAX_BYTES) fs.renameSync(f, f + '.1');
     } catch (err) {
-      this.log.warn?.('eventlog yazılamadı:', err.message);
+      this.log.warn?.('eventlog could not be written:', err.message);
     }
     if (this.mirrorWebhook) {
       const when = new Date(e.t).toISOString().slice(11, 19);
-      this.buf.push(`[${when}] ${e.type || '?'} aktör=${e.actor || '-'} hedef=${e.target || '-'} ${e.name || ''}`.trim());
+      this.buf.push(`[${when}] ${e.type || '?'} actor=${e.actor || '-'} target=${e.target || '-'} ${e.name || ''}`.trim());
     }
     return e;
   }

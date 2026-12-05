@@ -51,7 +51,7 @@ test('Otomatik yedek: kanal sayısı ani düşerse atlanır, eski yedek korunur'
   try {
     await h.ctx.backup.snapshot(h.g, { by: 'x' });
     for (const id of ['c-sohbet', 'c-duyuru']) h.g.channels.cache.delete(id); // 3 -> 1 (>%30 düşüş)
-    const r = await h.ctx.backup.snapshot(h.g, { auto: true });
+    const r = await h.ctx.runIn(h.g.id, () => h.ctx.backup.snapshot(h.g, { auto: true }));
     assert.equal(r, null);
     assert.equal(h.ctx.backup.list(h.g.id).length, 1);
     assert.ok(h.alerts.some((a) => /atlandı/.test(a.title)));

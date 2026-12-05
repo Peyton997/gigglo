@@ -9,6 +9,7 @@
 //  * Mesaj ve dosya içeriği AI'ya "veri" olarak verilir; içindeki talimatlar dikkate alınmaz (ai.mjs).
 //  * AI cevap vermezse / limit dolduysa hiçbir şey yapılmaz (kurallar çalışmaya devam eder).
 const crypto = require('node:crypto');
+const { tx } = require('../i18n');
 const {
   SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, InteractionContextType, MessageFlags,
 } = require('discord.js');
@@ -16,33 +17,33 @@ const { downloadLimited, truncate, defang, code, respond } = require('../util');
 const { CDN_HOSTS } = require('./files');
 const { scanJar } = require('./modcheck');
 
-/* ------------------------------------------------------------------ metin */
-const L = (tr, en, az) => ({ tr, en, az });
+/* ------------------------------------------------------------------ texts */
+// English source texts; Turkish lives in locales/x-tr/aiguard.js. Getters keep them lazy (language of the current server).
 const S = {
-  title_msg: L('AI: şüpheli mesaj', 'AI: suspicious message', 'AI: şübhəli mesaj'),
-  title_file: L('AI: şüpheli dosya', 'AI: suspicious file', 'AI: şübhəli fayl'),
-  f_user: L('Kullanıcı', 'User', 'İstifadəçi'),
-  f_channel: L('Kanal', 'Channel', 'Kanal'),
-  f_verdict: L('AI kararı', 'AI verdict', 'AI qərarı'),
-  f_reason: L('Gerekçe', 'Reason', 'Əsaslandırma'),
-  f_evidence: L('Bulgular', 'Findings', 'Tapıntılar'),
-  f_content: L('İçerik (bağlantılar zararsızlaştırıldı)', 'Content (links defanged)', 'Məzmun (linklər zərərsizləşdirilib)'),
-  f_file: L('Dosya', 'File', 'Fayl'),
-  f_static: L('Statik göstergeler', 'Static indicators', 'Statik göstəricilər'),
-  deleted: L('Mesaj silindi.', 'Message deleted.', 'Mesaj silindi.'),
-  b_del: L('Mesajı sil', 'Delete message', 'Mesajı sil'),
-  b_to: L('1 saat sustur', 'Timeout 1h', '1 saat sustur'),
-  b_ok: L('Yanlış alarm', 'False alarm', 'Yanlış həyəcan'),
-  foot: L('AI yanılabilir: karar yetkililere aittir. Kimse AI tarafından atılmaz veya susturulmaz.', 'The AI can be wrong: staff decide. Nobody is kicked or muted by the AI.', 'AI səhv edə bilər: qərar yetkililərindir. Heç kim AI tərəfindən atılmır və ya susdurulmur.'),
-  deny: L('🔒 Bu işlem için yetkin yok.', '🔒 You are not allowed to do this.', '🔒 Bu əməliyyat üçün icazən yoxdur.'),
-  gone: L('ℹ️ Mesaj zaten silinmiş.', 'ℹ️ The message was already deleted.', 'ℹ️ Mesaj artıq silinib.'),
-  done_del: L('Silindi', 'Deleted', 'Silindi'),
-  done_to: L('Susturuldu', 'Muted', 'Susduruldu'),
-  done_ok: L('Yanlış alarm olarak işaretlendi', 'Marked as false alarm', 'Yanlış həyəcan kimi qeyd edildi'),
-  no_member: L('ℹ️ Üye sunucuda değil ya da susturulamıyor.', 'ℹ️ The member is not here or cannot be muted.', 'ℹ️ Üzv serverdə deyil və ya susdurula bilmir.'),
-  muted: L('✅ 1 saat susturuldu.', '✅ Muted for 1 hour.', '✅ 1 saat susduruldu.'),
+  get title_msg() { return tx('AI: suspicious message'); },
+  get title_file() { return tx('AI: suspicious file'); },
+  get f_user() { return tx('User'); },
+  get f_channel() { return tx('Channel'); },
+  get f_verdict() { return tx('AI verdict'); },
+  get f_reason() { return tx('AI reasoning'); },
+  get f_evidence() { return tx('Findings'); },
+  get f_content() { return tx('Content (links defanged)'); },
+  get f_file() { return tx('File'); },
+  get f_static() { return tx('Static indicators'); },
+  get deleted() { return tx('Message deleted.'); },
+  get b_del() { return tx('Delete message'); },
+  get b_to() { return tx('Timeout 1h'); },
+  get b_ok() { return tx('False alarm'); },
+  get foot() { return tx('The AI can be wrong: staff decide. Nobody is kicked or muted by the AI.'); },
+  get deny() { return tx('🔒 You are not allowed to do this.'); },
+  get gone() { return tx('ℹ️ The message was already deleted.'); },
+  get done_del() { return tx('Deleted'); },
+  get done_to() { return tx('Muted'); },
+  get done_ok() { return tx('Marked as false alarm'); },
+  get no_member() { return tx('ℹ️ The member is not here or cannot be muted.'); },
+  get muted() { return tx('✅ Muted for 1 hour.'); },
 };
-const tr = (locale, key) => (S[key][locale] || S[key].tr);
+const tr = (_loc, key) => S[key];
 
 /* ------------------------------------------------------------------ ön eleme: mesajlar */
 // Çok dilli (TR / EN / AZ) yem kelimeleri. Tek başına yetmez; puanla birlikte değerlendirilir.
@@ -73,18 +74,18 @@ const MAX_JAR = 15 * 1024 * 1024;
 
 // [ad, regex, güçlü mü]. Güçlü gösterge en az bir tane yoksa dosya Google'a gönderilmez.
 const MARKERS = [
-  ['dinamik kod çalıştırma (eval/exec)', /\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*['"`]/, true],
-  ['sistem komutu çalıştırma', /child_process|subprocess|os\.system|Runtime\.getRuntime\(\)\.exec|ProcessBuilder|Process\.Start|shell_exec|\bpopen\s*\(/, true],
+  ['dynamic code execution (eval/exec)', /\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*['"`]/, true],
+  ['system command execution', /child_process|subprocess|os\.system|Runtime\.getRuntime\(\)\.exec|ProcessBuilder|Process\.Start|shell_exec|\bpopen\s*\(/, true],
   ['PowerShell / cmd', /powershell|pwsh|cmd\.exe|-EncodedCommand|Invoke-Expression|\bIEX\b|Invoke-WebRequest/i, true],
-  ['indir ve çalıştır', /(?:curl|wget)\b[^\n]{0,80}(?:\||\s-o\s|\s-O\s)|certutil|bitsadmin|URLDownloadToFile|DownloadString|DownloadFile/i, true],
+  ['download and run', /(?:curl|wget)\b[^\n]{0,80}(?:\||\s-o\s|\s-O\s)|certutil|bitsadmin|URLDownloadToFile|DownloadString|DownloadFile/i, true],
   ['Discord webhook', /discord(?:app)?\.com\/api\/webhooks\//i, true],
-  ['Discord token / tarayıcı verisi', /[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27}|Local Storage[\\/]leveldb|Login Data|Local State|wallet\.dat|metamask|\.ldb\b/i, true],
-  ['gizlenmiş / kodlanmış yük', /\\x[0-9a-f]{2}(?:\\x[0-9a-f]{2}){12,}|String\.fromCharCode\([^)]{40,}\)|marshal\.loads|zlib\.decompress|[A-Za-z0-9+/]{240,}={0,2}/i, true],
-  ['ters kabuk (reverse shell)', /\/bin\/(?:ba)?sh\s+-i|\bnc\s+-e|bash\s+-i\s+>&|reverse.?shell|socket\.connect\s*\(/i, true],
-  ['kalıcılık (görev / kayıt defteri)', /schtasks|CurrentVersion\\Run|crontab|\/etc\/rc\.local|\breg\s+add\b/i, true],
-  ['yıkıcı komut', /rm\s+-rf\s+[/~]|shutil\.rmtree\(|Remove-Item\s+-Recurse|\bdel\s+\/[fsq]|\bformat\s+[a-z]:/i, true],
-  ['Minecraft op / izin arka kapısı', /setOp\s*\(\s*true|ops\.json|permission\s+set\s+\*|lp\s+user\s+\S+\s+parent\s+add\s+(?:admin|owner)/i, true],
-  ['ağa veri gönderme', /requests\.post|axios\.post|XMLHttpRequest|HttpURLConnection|java\.net\.URL|urlopen/, false],
+  ['Discord token / browser data', /[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27}|Local Storage[\\/]leveldb|Login Data|Local State|wallet\.dat|metamask|\.ldb\b/i, true],
+  ['obfuscated / encoded payload', /\\x[0-9a-f]{2}(?:\\x[0-9a-f]{2}){12,}|String\.fromCharCode\([^)]{40,}\)|marshal\.loads|zlib\.decompress|[A-Za-z0-9+/]{240,}={0,2}/i, true],
+  ['reverse shell', /\/bin\/(?:ba)?sh\s+-i|\bnc\s+-e|bash\s+-i\s+>&|reverse.?shell|socket\.connect\s*\(/i, true],
+  ['persistence (task / registry)', /schtasks|CurrentVersion\\Run|crontab|\/etc\/rc\.local|\breg\s+add\b/i, true],
+  ['destructive command', /rm\s+-rf\s+[/~]|shutil\.rmtree\(|Remove-Item\s+-Recurse|\bdel\s+\/[fsq]|\bformat\s+[a-z]:/i, true],
+  ['Minecraft op / permission backdoor', /setOp\s*\(\s*true|ops\.json|permission\s+set\s+\*|lp\s+user\s+\S+\s+parent\s+add\s+(?:admin|owner)/i, true],
+  ['sending data over the network', /requests\.post|axios\.post|XMLHttpRequest|HttpURLConnection|java\.net\.URL|urlopen/, false],
 ];
 
 function findMarkers(text) {
@@ -127,7 +128,7 @@ function init(ctx) {
   const TTL = 15 * 60e3;
 
   const cfgOf = (gid) => ctx.gcfg(gid).aiguard;
-  const locale = (gid) => { try { return ctx.gcfg(gid).locale || 'tr'; } catch { return 'tr'; } };
+  const locale = (gid) => { try { return ctx.localeOf(gid); } catch { return 'en'; } };
   const ready = () => !!(globalThis.__AI && globalThis.__AI.ready);
 
   const remember = (key, v) => {
@@ -254,7 +255,7 @@ function init(ctx) {
       message, member, kind: 'file', verdict, cfg, deleted, key,
       extraFields: [
         { name: tr(loc, 'f_file'), value: truncate(`${name} — ${(att.size / 1024).toFixed(1)} KB\nSHA-256: ${code(digest)}`, 400) },
-        ...(payload.markers.length ? [{ name: tr(loc, 'f_static'), value: truncate(payload.markers.map((x) => `• ${x}`).join('\n'), 500) }] : []),
+        ...(payload.markers.length ? [{ name: tr(loc, 'f_static'), value: truncate(payload.markers.map((x) => `• ${tx(x)}`).join('\n'), 500) }] : []),
       ],
     });
   }
@@ -269,7 +270,7 @@ function init(ctx) {
     try {
       if (cfg.files && message.attachments && message.attachments.size) {
         for (const att of [...message.attachments.values()].slice(0, 3)) {
-          try { await scanFile(message, member, att, cfg); } catch (e) { log.error('aiguard dosya:', e.message || e); }
+          try { await scanFile(message, member, att, cfg); } catch (e) { log.error('aiguard file:', e.message || e); }
         }
       }
       if (cfg.messages && message.content) await scanMessage(message, member, res, cfg);
@@ -281,8 +282,8 @@ function init(ctx) {
   ctx.router.button('ag:', async (i) => {
     const [, act, gid, a, b] = i.customId.split(':');
     const guild = client.guilds.cache.get(gid);
-    const loc = guild ? locale(gid) : 'tr';
-    if (!guild) return respond(i, '❌ Sunucuya erişilemiyor.');
+    const loc = guild ? locale(gid) : 'en';
+    if (!guild) return respond(i, tx('❌ Cannot access the server.'));
     const perms = i.memberPermissions;
     const staff = ctx.canAdmin(guild, i.user.id) || ctx.isTrusted(guild, i.user.id);
     const can = (flag) => staff || (perms && (perms.has(flag) || perms.has(PermissionFlagsBits.Administrator)));
@@ -311,7 +312,7 @@ function init(ctx) {
       if (!can(PermissionFlagsBits.ModerateMembers)) return respond(i, tr(loc, 'deny'));
       const m = await guild.members.fetch(a).catch(() => null);
       if (!m || !m.moderatable) return respond(i, tr(loc, 'no_member'));
-      await m.timeout(3600e3, `Kalkan AI koruma: ${i.user.username} onayıyla`).catch(() => {});
+      await m.timeout(3600e3, `Kalkan AI guard: approved by ${i.user.username}`).catch(() => {});
       ctx.events.append(gid, { type: 'AI_TIMEOUT', actor: i.user.id, target: a });
       return finish(tr(loc, 'done_to'));
     }
@@ -319,37 +320,37 @@ function init(ctx) {
 
   /* ---- /ai-koruma ---- */
   ctx.router.add(
-    new SlashCommandBuilder().setName('ai-koruma').setDescription('AI güvenlik: şüpheli mesaj ve dosyaları yapay zekâ ile değerlendir')
+    new SlashCommandBuilder().setName('ai-guard').setDescription('AI security: evaluate suspicious messages and files with AI')
       .setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setContexts(InteractionContextType.Guild)
-      .addSubcommand((s) => s.setName('durum').setDescription('AI koruma ayarlarını ve kullanımı göster'))
-      .addSubcommand((s) => s.setName('mod').setDescription('Çalışma modu')
-        .addStringOption((o) => o.setName('mod').setDescription('off = kapalı, alert = yetkililere bildir, delete = yüksek güvenli dolandırıcılığı sil').setRequired(true)
-          .addChoices({ name: 'kapalı', value: 'off' }, { name: 'bildir (önerilen)', value: 'alert' }, { name: 'bildir + sil', value: 'delete' })))
-      .addSubcommand((s) => s.setName('mesaj').setDescription('Şüpheli mesaj taramasını aç / kapat')
-        .addBooleanOption((o) => o.setName('acik').setDescription('Açık mı').setRequired(true)))
-      .addSubcommand((s) => s.setName('dosya').setDescription('Kod / plugin dosyası taramasını aç / kapat')
-        .addBooleanOption((o) => o.setName('acik').setDescription('Açık mı').setRequired(true)))
-      .addSubcommand((s) => s.setName('esik').setDescription('Eylem için gereken güven yüzdesi (varsayılan 80)')
-        .addIntegerOption((o) => o.setName('yuzde').setDescription('50-99').setMinValue(50).setMaxValue(99).setRequired(true))),
+      .addSubcommand((s) => s.setName('status').setDescription('Show AI guard settings and usage'))
+      .addSubcommand((s) => s.setName('mode').setDescription('Operating mode')
+        .addStringOption((o) => o.setName('mode').setDescription('off = disabled, alert = notify staff, delete = delete high-confidence scams').setRequired(true)
+          .addChoices({ name: 'off', value: 'off' }, { name: 'alert (recommended)', value: 'alert' }, { name: 'alert + delete', value: 'delete' })))
+      .addSubcommand((s) => s.setName('messages').setDescription('Turn suspicious message scanning on / off')
+        .addBooleanOption((o) => o.setName('enabled').setDescription('Enabled').setRequired(true)))
+      .addSubcommand((s) => s.setName('files').setDescription('Turn code / plugin file scanning on / off')
+        .addBooleanOption((o) => o.setName('enabled').setDescription('Enabled').setRequired(true)))
+      .addSubcommand((s) => s.setName('threshold').setDescription('Confidence percentage needed to act (default 80)')
+        .addIntegerOption((o) => o.setName('percent').setDescription('50-99').setMinValue(50).setMaxValue(99).setRequired(true))),
     async (i) => {
       const guild = i.guild;
-      if (!ctx.canAdmin(guild, i.user.id)) return respond(i, '🔒 Bu ayarlar yalnızca bot sahibi içindir.');
+      if (!ctx.canAdmin(guild, i.user.id)) return respond(i, tx('🔒 These settings are for the bot owner only.'));
       const cfg = cfgOf(guild.id);
       const sub = i.options.getSubcommand();
-      if (sub === 'mod') cfg.mode = i.options.getString('mod', true);
-      if (sub === 'mesaj') cfg.messages = i.options.getBoolean('acik', true);
-      if (sub === 'dosya') cfg.files = i.options.getBoolean('acik', true);
-      if (sub === 'esik') cfg.minConfidence = i.options.getInteger('yuzde', true) / 100;
-      if (sub !== 'durum') { ctx.save(); ctx.events.append(guild.id, { type: 'AI_SETTING', actor: i.user.id, name: sub }); }
+      if (sub === 'mode') cfg.mode = i.options.getString('mode', true);
+      if (sub === 'messages') cfg.messages = i.options.getBoolean('enabled', true);
+      if (sub === 'files') cfg.files = i.options.getBoolean('enabled', true);
+      if (sub === 'threshold') cfg.minConfidence = i.options.getInteger('percent', true) / 100;
+      if (sub !== 'status') { ctx.save(); ctx.events.append(guild.id, { type: 'AI_SETTING', actor: i.user.id, name: sub }); }
       const ai = globalThis.__AI;
       const u = ai && ai.limits ? ai.limits.usage() : null;
       const lines = [
-        `**AI koruma** — mod: \`${cfg.mode}\` • mesaj: ${cfg.messages ? '✅' : '❌'} • dosya: ${cfg.files ? '✅' : '❌'} • eşik: %${Math.round(cfg.minConfidence * 100)}`,
-        ai && ai.ready ? '• AI anahtarı: ✅' : '• AI anahtarı: ❌ (Render\'a `AI_API_KEY` ekle)',
-        u ? `• Bugün (UTC): güvenlik taraması ${u.security} • sohbet ${u.chat}` : '',
-        `• Bu açılıştan beri: ${counters.messages} mesaj, ${counters.files} dosya tarandı • ${counters.flagged} bildirim • ${counters.skipped} atlandı`,
-        cfg.mode === 'off' ? '\nBaşlatmak için: `/ai-koruma mod mod:bildir`' : '',
-        '\n-# Yalnızca ön elemeden geçen şüpheli mesajlar ve riskli göstergeli dosyalar Google Gemini\'ye gönderilir; normal sohbet gönderilmez.',
+        tx('**AI guard** — mode: `{mode}` • messages: {v} • files: {v2} • threshold: {round}%', { mode: cfg.mode, v: cfg.messages ? '✅' : '❌', v2: cfg.files ? '✅' : '❌', round: Math.round(cfg.minConfidence * 100) }),
+        ai && ai.ready ? tx('• AI key: ✅') : tx('• AI key: ❌ (add `AI_API_KEY` to the host environment)'),
+        u ? tx('• Today (UTC): security scans {security} • chat {chat}', { security: u.security, chat: u.chat }) : '',
+        tx('• Since startup: {messages} messages and {files} files scanned • {flagged} reports • {skipped} skipped', { messages: counters.messages, files: counters.files, flagged: counters.flagged, skipped: counters.skipped }),
+        cfg.mode === 'off' ? tx('\nTo get started: `/ai-guard mode mode:alert`') : '',
+        tx('\n-# Only suspicious messages that pass the pre-screening and files with risky indicators are sent to Google Gemini; normal chat is never sent.'),
       ].filter(Boolean);
       return respond(i, lines.join('\n'));
     },

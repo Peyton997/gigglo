@@ -9,7 +9,8 @@ const { Collection } = require('discord.js');
 const noop = () => {};
 const log = { debug: noop, info: noop, warn: noop, error: (...a) => { if (process.env.TEST_VERBOSE) console.error(...a); } };
 
-function makeCtx({ modules = [], env: over = {} } = {}) {
+// locale: language servers start with in tests ('tr' keeps the many Turkish-text assertions valid; 'en' tests the default English output)
+function makeCtx({ modules = [], env: over = {}, locale = 'tr' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kalkan-test-'));
   const { env: base } = require('../src/env');
   const env = { ...base, dataDir: dir, ownerIds: ['900000000000000001'], backupOwnerIds: ['900000000000000002'], botName: 'Kalkan', guildIds: [], ...over };
@@ -28,6 +29,16 @@ function makeCtx({ modules = [], env: over = {} } = {}) {
   const store = new Store(dir).load();
   const events = new EventLog(dir, { log });
   const ctx = createContext({ client, env, store, events, log });
+  if (locale !== 'en') {
+    const baseGcfg = ctx.gcfg;
+    const baseLocaleOf = ctx.localeOf;
+    ctx.localeOf = (gid) => { if (gid && !store.data.guilds[gid]) ctx.gcfg(gid); return baseLocaleOf(gid); };
+    ctx.gcfg = (gid) => {
+      const g = baseGcfg(gid);
+      if (g && !Object.prototype.hasOwnProperty.call(g, '__tl')) { Object.defineProperty(g, '__tl', { value: 1, enumerable: false }); if (g.locale === 'en') g.locale = locale; }
+      return g;
+    };
+  }
   const alerts = [];
   const logs = [];
   ctx.alert = async (a) => { alerts.push(a); };

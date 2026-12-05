@@ -17,7 +17,7 @@ test('x(): English is the source, Turkish comes from the catalog, placeholders a
 });
 
 test('ctx.x / ctx.t follow the server language; English is the default', () => {
-  const h = makeCtx();
+  const h = makeCtx({ locale: 'en' });
   try {
     const gid = '800000000000000001';
     assert.equal(h.ctx.localeOf(gid), 'en');

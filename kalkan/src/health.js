@@ -59,7 +59,7 @@ function start(ctx, { everyMs = 15000, file = path.join(ctx.env.dataDir, 'health
     if (maxRssMb > 0 && snap.rssMb > maxRssMb) {
       overMem++;
       if (overMem >= 3) {
-        ctx.log.error(`Bellek sınırı aşıldı (${snap.rssMb} MB > ${maxRssMb} MB); temiz yeniden başlatma isteniyor.`);
+        ctx.log.error(`Memory limit exceeded (${snap.rssMb} MB > ${maxRssMb} MB); requesting a clean restart.`);
         if (onRestart) onRestart();
       }
     } else overMem = 0;
@@ -73,12 +73,12 @@ function start(ctx, { everyMs = 15000, file = path.join(ctx.env.dataDir, 'health
 
 // Dosyadan okunan anlık görüntü sağlıklı mı? (tools/healthcheck.js ve testler kullanır)
 function evaluate(snap, now = Date.now()) {
-  if (!snap || typeof snap !== 'object') return { ok: false, reason: 'sağlık dosyası okunamadı' };
-  if (now - snap.ts > FRESH_MS) return { ok: false, reason: `kalp atışı ${Math.round((now - snap.ts) / 1000)} sn eski (süreç donmuş ya da kapanmış)` };
-  if (!snap.ready) return { ok: false, reason: 'Discord bağlantısı hazır değil' };
-  if (snap.loopLagP99Ms > 3000) return { ok: false, reason: `olay döngüsü çok yavaş (p99 ${snap.loopLagP99Ms} ms)` };
-  if (snap.store && snap.store.lastError) return { ok: false, reason: `veri yazılamıyor: ${snap.store.lastError}` };
-  return { ok: true, reason: 'sağlıklı' };
+  if (!snap || typeof snap !== 'object') return { ok: false, reason: 'health file could not be read' };
+  if (now - snap.ts > FRESH_MS) return { ok: false, reason: `heartbeat is ${Math.round((now - snap.ts) / 1000)} s old (process frozen or stopped)` };
+  if (!snap.ready) return { ok: false, reason: 'Discord connection is not ready' };
+  if (snap.loopLagP99Ms > 3000) return { ok: false, reason: `event loop is too slow (p99 ${snap.loopLagP99Ms} ms)` };
+  if (snap.store && snap.store.lastError) return { ok: false, reason: `cannot write data: ${snap.store.lastError}` };
+  return { ok: true, reason: 'healthy' };
 }
 
 module.exports = { start, evaluate, FRESH_MS };

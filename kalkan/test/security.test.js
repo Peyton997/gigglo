@@ -38,7 +38,7 @@ test('crypto: gidiş-dönüş, yanlış anahtar, kurcalama ve kısa parola', () 
     assert.throws(() => C.decrypt(enc), (e) => e instanceof C.DecryptError && e.code === 'KEY_MISSING');
 
     // Çok kısa parola reddedilir
-    assert.throws(() => C.initKey({ dataKey: 'kisa', dataDir: d1 }), /en az 12/);
+    assert.throws(() => C.initKey({ dataKey: 'kisa', dataDir: d1 }), /at least 12/);
   } finally { rm(d1); }
 });
 
@@ -132,23 +132,23 @@ test('net.safeGet: HTTP, kimlik bilgili URL, özel adres ve izin dışı sunucu 
   const { safeGet } = require('../src/net');
   const t = fakeTransport([]).transport;
   await assert.rejects(safeGet('http://example.com/a', { transport: t }), /HTTPS/);
-  await assert.rejects(safeGet('https://user:pw@example.com/a', { transport: t }), /Kimlik/);
-  await assert.rejects(safeGet('https://127.0.0.1/a', { transport: t }), /engellendi/);
-  await assert.rejects(safeGet('https://localhost/a', { transport: t }), /engellendi/);
-  await assert.rejects(safeGet('https://evil.example/a', { allowHosts: ['discord.com'], transport: t }), /İzin verilmeyen/);
+  await assert.rejects(safeGet('https://user:pw@example.com/a', { transport: t }), /credentials/);
+  await assert.rejects(safeGet('https://127.0.0.1/a', { transport: t }), /private\/local addresses is blocked/);
+  await assert.rejects(safeGet('https://localhost/a', { transport: t }), /private\/local addresses is blocked/);
+  await assert.rejects(safeGet('https://evil.example/a', { allowHosts: ['discord.com'], transport: t }), /Disallowed source/);
 });
 
 test('net.safeGet: yönlendirme özel adrese ya da HTTP\'ye çıkarsa durdurulur; zincir sınırlıdır', async () => {
   const { safeGet } = require('../src/net');
   const a = fakeTransport([{ status: 302, headers: { location: 'https://169.254.169.254/latest/meta-data' } }]);
-  await assert.rejects(safeGet('https://example.com/r', { transport: a.transport }), /engellendi/);
+  await assert.rejects(safeGet('https://example.com/r', { transport: a.transport }), /private\/local addresses is blocked/);
   assert.equal(a.seen.length, 1, 'özel adrese hiç istek atılmamalı');
 
   const b = fakeTransport([{ status: 301, headers: { location: 'http://example.org/x' } }]);
   await assert.rejects(safeGet('https://example.com/r', { transport: b.transport }), /HTTPS/);
 
   const loop = fakeTransport(Array.from({ length: 6 }, () => ({ status: 302, headers: { location: 'https://example.com/r' } })));
-  await assert.rejects(safeGet('https://example.com/r', { transport: loop.transport, maxHops: 3 }), /Çok fazla yönlendirme/);
+  await assert.rejects(safeGet('https://example.com/r', { transport: loop.transport, maxHops: 3 }), /Too many redirects/);
 
   const ok = fakeTransport([{ status: 302, headers: { location: '/son' } }, { status: 200, chunks: [Buffer.from('tamam')] }]);
   const r = await safeGet('https://example.com/r', { transport: ok.transport });
@@ -159,10 +159,10 @@ test('net.safeGet: yönlendirme özel adrese ya da HTTP\'ye çıkarsa durdurulur
 test('net.safeGet: boyut sınırı akışta uygulanır (Content-Length yalan söylese de); truncate ve sıkıştırma', async () => {
   const { safeGet, peek } = require('../src/net');
   const big = fakeTransport([{ status: 200, headers: { 'content-length': '10' }, chunks: [Buffer.alloc(600, 1), Buffer.alloc(600, 1)] }]);
-  await assert.rejects(safeGet('https://example.com/b', { maxBytes: 1000, transport: big.transport }), /çok büyük/);
+  await assert.rejects(safeGet('https://example.com/b', { maxBytes: 1000, transport: big.transport }), /File too large/);
 
   const declared = fakeTransport([{ status: 200, headers: { 'content-length': '99999999' }, chunks: [] }]);
-  await assert.rejects(safeGet('https://example.com/b', { maxBytes: 1000, transport: declared.transport }), /çok büyük/);
+  await assert.rejects(safeGet('https://example.com/b', { maxBytes: 1000, transport: declared.transport }), /File too large/);
 
   const pk = fakeTransport([{ status: 206, chunks: [Buffer.from('MZ'), Buffer.alloc(5000, 7)] }]);
   const head = await peek('https://example.com/f.exe', 16, { transport: pk.transport });
@@ -170,7 +170,7 @@ test('net.safeGet: boyut sınırı akışta uygulanır (Content-Length yalan sö
   assert.equal(head.subarray(0, 2).toString(), 'MZ');
 
   const gz = fakeTransport([{ status: 200, headers: { 'content-encoding': 'gzip' }, chunks: [Buffer.from('x')] }]);
-  await assert.rejects(safeGet('https://example.com/z', { transport: gz.transport }), /Sıkıştırılmış/);
+  await assert.rejects(safeGet('https://example.com/z', { transport: gz.transport }), /Compressed responses/);
 });
 
 /* ------------------------------------------------------------------ günlük maskeleme */
@@ -306,10 +306,10 @@ test('router: yetki seviyeleri uygulama tarafında da denetlenir; hata kullanıc
     await r.dispatch(h.ctx, x.i);
     assert.equal(x.out.length, 0);
 
-    assert.throws(() => r.add(mk('herkes'), async () => {}), /Yinelenen komut/);
+    assert.throws(() => r.add(mk('herkes'), async () => {}), /Duplicate command name/);
     r.button('abc:', async () => {});
-    assert.throws(() => r.button('abc:', async () => {}), /Yinelenen/);
-    assert.throws(() => r.select('', async () => {}), /boş/);
+    assert.throws(() => r.button('abc:', async () => {}), /Duplicate button prefix/);
+    assert.throws(() => r.select('', async () => {}), /cannot be empty/);
     const st = r.stats();
     assert.ok(st.denied >= 3 && st.errors >= 2);
   } finally { h.cleanup(); }
@@ -336,8 +336,8 @@ test('privacy: gönüllü kayıt, kitle, veri dökümü ve silme (olay günlüğ
 
     ctx.events.append(G, { type: 'test', actor: U, target: V });
     const dump = ctx.privacy.exportUser(U);
-    assert.equal(dump.kullaniciId, U);
-    assert.ok(dump.kaynaklar.uyelik && dump.kaynaklar.izin, 'üyelik ve izin kaynakları dökümde olmalı');
+    assert.equal(dump.userId, U);
+    assert.ok(dump.sources.uyelik && dump.sources.izin, 'membership and consent sources must be in the export');
     assert.ok(!JSON.stringify(dump).includes(V), 'başka kullanıcının verisi dökümde olmamalı');
 
     const res = await ctx.privacy.eraseUser(U);

@@ -49,7 +49,7 @@ const CATEGORIES = [
   },
   {
     id: 'protect', emoji: '🛡️', name: L('Protection', 'Koruma', 'Qoruma'),
-    desc: L('Kalkan security: anti-nuke, raid, files, backups. Messages are in Turkish.', 'Kalkan güvenlik: anti-nuke, baskın, dosya, yedek.', 'Kalkan təhlükəsizlik: anti-nuke, basqın, fayl, ehtiyat. Mesajlar türkcədir.'),
+    desc: L('Kalkan security: anti-nuke, raid, files, backups.', 'Kalkan güvenlik: anti-nuke, baskın, dosya, yedek.', 'Kalkan təhlükəsizlik: anti-nuke, basqın, fayl, ehtiyat.'),
     cmds: [], // filled from the Kalkan command list
   },
   {
@@ -64,7 +64,7 @@ const CATEGORIES = [
   },
 ];
 
-const QUICK = ['profile', 'daily', 'work', 'play', 'slots', 'trivia', 'ai', 'admin', 'ayar'];
+const QUICK = ['profile', 'daily', 'work', 'play', 'slots', 'trivia', 'ai', 'admin', 'config'];
 
 const TXT = {
   title: L('Gigglo — Commands', 'Gigglo — Komutlar', 'Gigglo — Komandalar'),

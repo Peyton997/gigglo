@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('./i18n');
 // Ortak arayüz parçaları: tutarlı embed renkleri, sayfalama (◀ ▶) ve onay düğmesi (Onayla / Vazgeç).
 // Tasarım ilkeleri: sade embed, başarı/uyarı/hata için ayrı renk, yönetici yanıtları ephemeral, mobilde sığan kısa metinler.
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
@@ -21,7 +22,7 @@ function embed(kind, title, description = '', fields = []) {
 }
 
 // Uzun listeleri embed açıklaması sayfalarına böler (satır bölünmez).
-function pagesFromLines(lines, { title = '', kind = 'info', perPage = 10, maxChars = 3800, empty = 'Kayıt yok.' } = {}) {
+function pagesFromLines(lines, { title = '', kind = 'info', perPage = 10, maxChars = 3800, empty = tx('No records.') } = {}) {
   if (!lines.length) return [embed(kind, title, empty)];
   const pages = [];
   let cur = [];
@@ -32,7 +33,7 @@ function pagesFromLines(lines, { title = '', kind = 'info', perPage = 10, maxCha
     len += l.length + 1;
   }
   if (cur.length) pages.push(cur);
-  return pages.map((p, n) => embed(kind, title, p.join('\n')).setFooter({ text: `${FOOTER} • Sayfa ${n + 1}/${pages.length}` }));
+  return pages.map((p, n) => embed(kind, title, p.join('\n')).setFooter({ text: tx('{FOOTER} • Page {v}/{length}', { FOOTER, v: n + 1, length: pages.length }) }));
 }
 
 const sessions = new Map(); // sayfalama: id → { pages, uid, idx, at }
@@ -59,7 +60,7 @@ const view = (pages, sid, idx) => {
 // Sayfalı yanıt. pages: EmbedBuilder dizisi (ya da {content, embeds} nesneleri).
 async function paginate(ctx, i, pages, { ephemeral = true } = {}) {
   ensure(ctx);
-  if (!pages.length) pages = [embed('info', '', 'Gösterilecek kayıt yok.')];
+  if (!pages.length) pages = [embed('info', '', tx('No records to show.'))];
   const sid = randomId(4);
   if (pages.length > 1) sessions.set(sid, { pages, uid: i.user.id, idx: 0, at: Date.now() });
   const payload = view(pages, sid, 0);
@@ -68,7 +69,7 @@ async function paginate(ctx, i, pages, { ephemeral = true } = {}) {
 }
 
 // Onay isteği: kullanıcı "Onayla"ya basarsa onYes(buttonInteraction) çalışır. 60 sn sonra geçersiz olur.
-async function confirm(ctx, i, { text, onYes, yes = 'Onayla', no = 'Vazgeç', danger = true, ttlMs = 60e3 }) {
+async function confirm(ctx, i, { text, onYes, yes = tx('Confirm'), no = tx('Cancel'), danger = true, ttlMs = 60e3 }) {
   ensure(ctx);
   const id = randomId(4);
   pending.set(id, { uid: i.user.id, onYes, at: Date.now(), ttl: ttlMs });
@@ -109,7 +110,7 @@ function ensure(ctx) {
     }
     if (p.uid !== b.user.id) return respond(b, t(b.guildId, 'err.notYours'));
     pending.delete(id);
-    if (act !== 'y') return b.update({ content: 'Vazgeçildi.', components: [] });
+    if (act !== 'y') return b.update({ content: tx('Cancelled.'), components: [] });
     return p.onYes(b);
   });
 

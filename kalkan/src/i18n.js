@@ -6,8 +6,10 @@
 //   1) ctx.x(gid, 'English source text with {vars}', { vars })   <- use this in all modules.
 //      The English literal IS the key. Turkish lives in src/locales/x-tr/<module>.js as { 'English source text': 'Türkçe metin' }.
 //      All files in that folder are merged automatically, so each module owns its own file and nothing conflicts.
+//      Inside handlers (router / event wrappers set the server for you) the short form tx('English text {n}', { n }) is used.
 //   2) ctx.t(gid, 'err.noPerm', vars)   <- shared error / privacy messages with catalog keys (locales/en.js, locales/tr.js).
 const fs = require('fs');
+const { AsyncLocalStorage } = require('async_hooks');
 const path = require('path');
 const tr = require('./locales/tr');
 const en = require('./locales/en');
@@ -49,6 +51,17 @@ function x(locale, en, vars) {
   return format(text, vars);
 }
 
+// Implicit locale: ctx.runIn(gid, fn) (called by the router and the event wrappers) stores the server for the whole async call chain,
+// so modules can simply write tx('English text {n}', { n }) without passing a guild id around. No store = English.
+const als = new AsyncLocalStorage();
+const runWith = (getLocale, fn) => als.run({ getLocale }, fn);
+function currentLocale() {
+  const s = als.getStore();
+  if (!s) return DEFAULT_LOCALE;
+  try { return normalize(s.getLocale()); } catch { return DEFAULT_LOCALE; }
+}
+const tx = (en, vars) => x(currentLocale(), en, vars);
+
 function t(locale, key, vars) {
   const l = normalize(locale);
   const cat = LOCALES[l] || LOCALES[DEFAULT_LOCALE];
@@ -59,4 +72,4 @@ function t(locale, key, vars) {
 const has = (locale, key) => !!(LOCALES[locale] && LOCALES[locale][key] !== undefined);
 const available = () => SUPPORTED.slice();
 
-module.exports = { t, x, has, available, format, normalize, loadX, XTR: X.map, LOCALES, DEFAULT_LOCALE, SUPPORTED };
+module.exports = { t, x, tx, runWith, currentLocale, has, available, format, normalize, loadX, XTR: X.map, LOCALES, DEFAULT_LOCALE, SUPPORTED };

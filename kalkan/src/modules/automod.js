@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Otomatik moderasyon: akıllı link filtresi (GIF serbest), dosya, gizli anahtar, küfür, spam/flood, reklam.
 const { Events, EmbedBuilder } = require('discord.js');
 const L = require('./links');
@@ -11,23 +12,24 @@ const state = {
   flood: new Map(), dup: new Map(), mention: new Map(), strikes: new Map(), notice: new Map(),
 };
 
+// Lazy (getters) so the text follows the language of the server being handled.
 const RULE_TEXT = {
-  link: 'bu sunucuda bağlantı paylaşmak yasak (GIF\'ler serbest).',
-  invite: 'sunucu daveti / reklam paylaşmak yasak.',
-  scam: 'şüpheli / sahte bir bağlantı tespit edildi.',
-  executable: 'çalıştırılabilir dosya bağlantıları engellendi.',
-  file: 'bu dosya türü güvenlik nedeniyle engellendi.',
-  jar: 'mod/plugin dosyası paylaşmak yasak. Güvenli kontrol için /modkontrol komutunu kullan.',
-  secret: 'mesajında gizli bir anahtar/token vardı ve silindi. Hemen yenilemelisin!',
-  profanity: 'küfür / hakaret içeren mesajlar yasak.',
-  flood: 'çok hızlı mesaj gönderiyorsun.',
-  duplicate: 'aynı mesajı tekrar tekrar gönderme.',
-  crosschannel: 'aynı mesajı birçok kanala gönderme.',
-  mention: 'çok fazla etiket kullanma.',
-  caps: 'BÜYÜK HARFLE yazma.',
-  emoji: 'çok fazla emoji kullanma.',
-  lines: 'çok uzun / satır dolu mesaj gönderme.',
-  ads: 'reklam yapmak yasak.',
+  get link() { return tx('links are not allowed in this server (GIFs are fine).'); },
+  get invite() { return tx('server invites / advertising are not allowed.'); },
+  get scam() { return tx('a suspicious / fake link was detected.'); },
+  get executable() { return tx('executable file links are blocked.'); },
+  get file() { return tx('this file type is blocked for security reasons.'); },
+  get jar() { return tx('sharing mod/plugin files is not allowed. Use /scan-file for a safe check.'); },
+  get secret() { return tx('your message contained a secret key/token and was deleted. Rotate it immediately!'); },
+  get profanity() { return tx('profanity / insults are not allowed.'); },
+  get flood() { return tx('you are sending messages too fast.'); },
+  get duplicate() { return tx('don\'t repeat the same message.'); },
+  get crosschannel() { return tx('don\'t send the same message to many channels.'); },
+  get mention() { return tx('don\'t use too many mentions.'); },
+  get caps() { return tx('don\'t write in ALL CAPS.'); },
+  get emoji() { return tx('don\'t use too many emojis.'); },
+  get lines() { return tx('don\'t send very long / line-filled messages.'); },
+  get ads() { return tx('advertising is not allowed.'); },
 };
 
 const RISK_DEFAULT = { invite: 8, executable: 25, file: 15, jar: 25, flood: 6, mention: 10, scam: 35, crosschannel: 45 };
@@ -89,16 +91,16 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       if (c.action === 'resolve') {
         const final = await resolver(info.url);
         const fi = final ? L.parse(final) : null;
-        if (!fi) c = { action: 'block', type: 'shortener', detail: 'Kısaltılmış bağlantı çözülemedi' };
+        if (!fi) c = { action: 'block', type: 'shortener', detail: tx('Short link could not be resolved') };
         else {
           c = L.classify(fi, linkOpts);
-          if (c.action === 'resolve') c = { action: 'block', type: 'shortener', detail: 'İç içe kısaltılmış bağlantı' };
+          if (c.action === 'resolve') c = { action: 'block', type: 'shortener', detail: tx('Nested short link') };
         }
       }
       const shown = defang(`${info.hostBare}${info.path}`).slice(0, 80);
       if (c.action === 'allow') {
         if (c.type === 'allowed-domain' && !exempt && am.links.newMemberHours > 0 && ageHours < am.links.newMemberHours) {
-          add({ rule: 'link', detail: `Yeni üyeler bağlantı atamaz: ${shown}` });
+          add({ rule: 'link', detail: tx('New members cannot post links: {shown}', { shown }) });
         }
         continue;
       }
@@ -116,7 +118,7 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
     // Gizlenmiş davet kodları (örn. "discord . gg / abc")
     if (!exempt && am.links.enabled && am.links.blockInvites && !findings.some((f) => f.rule === 'invite')) {
       const own = (am.links.allowInviteCodes || []).map((x) => x.toLowerCase());
-      if (L.inviteCodes(content).some((c) => !own.includes(c))) add({ rule: 'invite', detail: 'Gizlenmiş Discord daveti' });
+      if (L.inviteCodes(content).some((c) => !own.includes(c))) add({ rule: 'invite', detail: tx('Obfuscated Discord invite') });
     }
 
     // 4) Reklam
@@ -124,14 +126,14 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       const lower = content.toLowerCase();
       const self = (am.ads.selfDomains || []).map((s) => String(s).toLowerCase()).filter(Boolean);
       if (!self.some((s) => lower.includes(s)) && AD_PATTERNS.some((re) => re.test(content))) {
-        add({ rule: 'ads', detail: 'Reklam kalıbı' });
+        add({ rule: 'ads', detail: tx('Advertising pattern') });
       }
     }
 
     // 5) Küfür
     if (!exempt && am.profanity.enabled && content) {
       const p = checkProfanity(content, { level: am.profanity.level, custom: am.profanity.custom, allow: am.profanity.allow });
-      if (p) add({ rule: 'profanity', detail: 'Küfür / hakaret' });
+      if (p) add({ rule: 'profanity', detail: tx('Profanity / insults') });
     }
 
     // 6) Spam / flood (düzenlemelerde sayılmaz)
@@ -141,17 +143,17 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       const key = `${guild.id}:${message.author.id}`;
 
       const fl = push(state.flood, key, {}, sp.floodSeconds * 1000, now);
-      if (fl.length >= sp.floodCount) add({ rule: 'flood', detail: `${sp.floodSeconds} sn içinde ${fl.length} mesaj`, purge: sp.floodSeconds * 1000 });
+      if (fl.length >= sp.floodCount) add({ rule: 'flood', detail: tx('{length} messages in {floodSeconds} s', { length: fl.length, floodSeconds: sp.floodSeconds }), purge: sp.floodSeconds * 1000 });
 
       const norm = content.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
       if (norm.length >= 4) {
         const win = Math.max(sp.dupSeconds, sp.crossChannelSeconds) * 1000;
         const hist = push(state.dup, key, { h: norm, ch: message.channelId }, win, now).filter((e) => e.h === norm);
         const dupN = hist.filter((e) => now - e.t < sp.dupSeconds * 1000).length;
-        if (dupN >= sp.dupCount) add({ rule: 'duplicate', detail: `Aynı mesaj ${dupN} kez`, purge: sp.dupSeconds * 1000 });
+        if (dupN >= sp.dupCount) add({ rule: 'duplicate', detail: tx('Same message {dupN} times', { dupN }), purge: sp.dupSeconds * 1000 });
         const chans = new Set(hist.filter((e) => now - e.t < sp.crossChannelSeconds * 1000).map((e) => e.ch));
         if (chans.size >= sp.crossChannelCount) {
-          add({ rule: 'crosschannel', severity: 'high', detail: `Aynı mesaj ${chans.size} kanalda`, minStep: 'timeout:1h', purge: 10 * 60e3 });
+          add({ rule: 'crosschannel', severity: 'high', detail: tx('Same message in {size} channels', { size: chans.size }), minStep: 'timeout:1h', purge: 10 * 60e3 });
         }
       }
 
@@ -159,21 +161,21 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
         + ((message.mentions && message.mentions.roles && message.mentions.roles.size) || 0)
         + (message.mentions && message.mentions.everyone ? 1 : 0);
       if (mc >= sp.mentionsPerMessage) {
-        add({ rule: 'mention', detail: `${mc} etiket`, purge: 60e3 });
+        add({ rule: 'mention', detail: tx('{n} mentions', { n: mc }), purge: 60e3 });
       } else if (mc > 0) {
         const mp = push(state.mention, key, { n: mc }, sp.mentionsWindowSeconds * 1000, now);
         const total = mp.reduce((a, e) => a + e.n, 0);
-        if (total >= sp.mentionsWindowCount) add({ rule: 'mention', detail: `${total} etiket / ${sp.mentionsWindowSeconds} sn` });
+        if (total >= sp.mentionsWindowCount) add({ rule: 'mention', detail: tx('{total} mentions / {mentionsWindowSeconds} s', { total, mentionsWindowSeconds: sp.mentionsWindowSeconds }) });
       }
 
       const letters = content.match(/\p{L}/gu) || [];
       if (letters.length >= sp.capsMinLetters) {
         const up = letters.filter((ch) => ch !== ch.toLowerCase()).length;
-        if (up / letters.length >= sp.capsRatio) add({ rule: 'caps', detail: 'Aşırı büyük harf' });
+        if (up / letters.length >= sp.capsRatio) add({ rule: 'caps', detail: tx('Excessive capital letters') });
       }
       const emojiCount = (content.match(/<a?:\w+:\d+>/g) || []).length + (content.match(/\p{Extended_Pictographic}/gu) || []).length;
-      if (emojiCount >= sp.emojiMax) add({ rule: 'emoji', detail: `${emojiCount} emoji` });
-      if (content.split('\n').length > sp.linesMax) add({ rule: 'lines', detail: 'Çok fazla satır' });
+      if (emojiCount >= sp.emojiMax) add({ rule: 'emoji', detail: tx('{n} emojis', { n: emojiCount }) });
+      if (content.split('\n').length > sp.linesMax) add({ rule: 'lines', detail: tx('Too many lines') });
     }
   }
 
@@ -198,15 +200,15 @@ async function enforce(ctx, message, member, findings) {
   for (const f of findings) {
     ctx.stat(guild.id, `blocked:${f.rule}`);
     const pts = f.riskPoints ?? RISK_DEFAULT[f.rule] ?? 0;
-    if (pts && !f.victim && ctx.risk) await ctx.risk.signal(guild, uid, pts, `Otomatik moderasyon: ${f.rule} (${f.detail})`);
+    if (pts && !f.victim && ctx.risk) await ctx.risk.signal(guild, uid, pts, tx('Automatic moderation: {rule} ({detail})', { rule: f.rule, detail: f.detail }));
   }
   ctx.stat(guild.id, 'blocked');
 
   // Gizli anahtar paylaşan kişi mağdurdur: ceza yok, özel mesajla uyar.
   const victimOnly = findings.every((f) => f.victim);
-  let action = 'Mesaj silindi';
+  let action = tx('Message deleted');
   if (victimOnly) {
-    ctx.dm(uid, '🔐 Mesajında gizli bir anahtar/token vardı ve silindi. Hemen yenile / şifreni değiştir; başkaları görmüş olabilir.').catch(() => {});
+    ctx.dm(uid, tx('🔐 Your message contained a secret key/token and was deleted. Rotate it / change your password immediately; others may have seen it.')).catch(() => {});
   } else {
     const key = `${guild.id}:${uid}`;
     const arr = (state.strikes.get(key) || []).filter((t) => now - t < am.punish.decayMinutes * 60e3);
@@ -216,25 +218,26 @@ async function enforce(ctx, message, member, findings) {
     let step = steps[Math.min(arr.length - 1, steps.length - 1)];
     for (const f of findings) if (f.minStep && stepRank(f.minStep) > stepRank(step)) step = f.minStep;
 
-    action = 'Uyarı';
+    action = tx('Warning');
+    let timedOut = false;
     if (step.startsWith('timeout:')) {
       const ms = parseDuration(step.slice(8));
       if (ms && member.moderatable) {
         try {
-          await member.timeout(Math.min(ms, 28 * 864e5), 'Kalkan otomatik moderasyon');
-          action = `${fmtDuration(ms)} susturma`;
-        } catch { action = 'Uyarı (susturma yapılamadı)'; }
+          await member.timeout(Math.min(ms, 28 * 864e5), 'Kalkan automatic moderation');
+          action = tx('{duration} timeout', { duration: fmtDuration(ms) }); timedOut = true;
+        } catch { action = tx('Warning (could not time out)'); }
       } else {
-        action = 'Uyarı (susturma yapılamadı)';
+        action = tx('Warning (could not time out)');
       }
     }
 
     if (now - (state.notice.get(key) || 0) > 8000 && message.channel && message.channel.send) {
       state.notice.set(key, now);
-      const reason = RULE_TEXT[findings[0].rule] || 'kural ihlali.';
+      const reason = RULE_TEXT[findings[0].rule] || tx('rule violation.');
       try {
         const sent = await message.channel.send({
-          content: `⚠️ <@${uid}>, ${reason}${action.includes('susturma') && !action.includes('yapılamadı') ? ` (${action})` : ''}`,
+          content: `⚠️ <@${uid}>, ${reason}${timedOut ? ` (${action})` : ''}`,
           allowedMentions: { users: [uid] },
         });
         const t = setTimeout(() => sent.delete().catch(() => {}), (am.noticeSeconds || 6) * 1000);
@@ -245,12 +248,12 @@ async function enforce(ctx, message, member, findings) {
 
   const embed = new EmbedBuilder()
     .setColor(high ? 0xe74c3c : 0xf1c40f)
-    .setTitle('🛡️ Otomatik moderasyon')
-    .setDescription(`Kullanıcı: <@${uid}> (${code(uid)})\nKanal: <#${message.channelId}>\nİşlem: **${action}**`)
-    .addFields({ name: 'Kurallar', value: truncate(findings.map((f) => `• **${f.rule}** — ${f.detail}`).join('\n'), 1000) })
+    .setTitle(tx('🛡️ Automatic moderation'))
+    .setDescription(tx('User: <@{uid}> ({code})\nChannel: <#{channelId}>\nAction: **{action}**', { uid, code: code(uid), channelId: message.channelId, action }))
+    .addFields({ name: tx('Rules'), value: truncate(findings.map((f) => `• **${f.rule}** — ${f.detail}`).join('\n'), 1000) })
     .setTimestamp();
   const snippet = String(message.content || '').replace(/https?:\/\/\S+/gi, (u) => defang(u)).replace(/`/g, "'");
-  if (snippet && !victimOnly) embed.addFields({ name: 'İçerik (bağlantılar zararsızlaştırıldı)', value: '```' + truncate(snippet, 300) + '```' });
+  if (snippet && !victimOnly) embed.addFields({ name: tx('Content (links defanged)'), value: '```' + truncate(snippet, 300) + '```' });
   await ctx.logEmbed(guild, embed);
   return { action };
 }
@@ -280,14 +283,14 @@ async function handle(ctx, message, { edited = false } = {}) {
   if (!edited) ctx.members.activity(guild.id, member.id, { link: res.hasLink, file: !!(message.attachments && message.attachments.size) });
 
   if (res.soc >= 3 && ctx.risk) {
-    await ctx.risk.signal(guild, member.id, 12, 'Dosya/hile/uzaktan erişim yemi kalıbına benzeyen mesaj');
+    await ctx.risk.signal(guild, member.id, 12, tx('Message resembling a file/cheat/remote-access bait pattern'));
     if (res.hasLink || (message.attachments && message.attachments.size)) {
-      await ctx.risk.signal(guild, member.id, 10, 'Yem kalıbı + bağlantı/dosya birlikte');
+      await ctx.risk.signal(guild, member.id, 10, tx('Bait pattern + link/file together'));
     }
   }
   if (res.findings.length) {
     if (established && res.findings.some((f) => ['link', 'scam', 'invite', 'executable'].includes(f.rule)) && ctx.risk) {
-      await ctx.risk.signal(guild, member.id, 12, 'Köklü üye ilk kez bağlantı gönderdi');
+      await ctx.risk.signal(guild, member.id, 12, tx('Established member sent a link for the first time'));
     }
     await enforce(ctx, message, member, res.findings);
   } else if (ctx.aiguard && !edited) {
@@ -301,7 +304,7 @@ function init(ctx) {
   client.on(Events.MessageCreate, (m) => { handle(ctx, m).catch((e) => log.error('automod:', e)); });
   client.on(Events.MessageUpdate, (o, n) => {
     if (o && !o.partial && !n.partial && o.content === n.content) return;
-    handle(ctx, n, { edited: true }).catch((e) => log.error('automod(düzenleme):', e));
+    handle(ctx, n, { edited: true }).catch((e) => log.error('automod (edit):', e));
   });
   ctx.every(5 * 60e3, () => {
     const now = Date.now();

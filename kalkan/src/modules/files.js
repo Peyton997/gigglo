@@ -1,4 +1,5 @@
 'use strict';
+const { tx } = require('../i18n');
 // Ek dosya denetimi: tehlikeli uzantılar, çift uzantı, sağdan-sola karakter hilesi, karantina kaydı.
 const { EmbedBuilder } = require('discord.js');
 const { downloadLimited, truncate, code } = require('../util');
@@ -32,11 +33,11 @@ function inspect(message, cfg, { memberAgeHours = Infinity, allowAll = false } =
     const ct = String(a.contentType || '').toLowerCase().split(';')[0];
     const free = open || allowExt.has(ext);
     let reason = null;
-    if (RTL_RE.test(name)) reason = 'Dosya adında sağdan-sola karakter hilesi';
+    if (RTL_RE.test(name)) reason = tx('RTL-override character trick in the file name');
     else if (free) reason = null;
-    else if (blocked.has(ext)) reason = `Engellenen dosya türü (.${ext})`;
-    else if (DOUBLE_EXT_RE.test(name)) reason = 'Çift uzantı hilesi';
-    else if (BAD_CONTENT_TYPES.includes(ct)) reason = `Tehlikeli içerik türü (${ct})`;
+    else if (blocked.has(ext)) reason = tx('Blocked file type (.{ext})', { ext });
+    else if (DOUBLE_EXT_RE.test(name)) reason = tx('Double-extension trick');
+    else if (BAD_CONTENT_TYPES.includes(ct)) reason = tx('Dangerous content type ({ct})', { ct });
     if (reason) {
       out.push({
         rule: ext === 'jar' ? 'jar' : 'file', severity: 'high', del: true, points: 1,
@@ -45,7 +46,7 @@ function inspect(message, cfg, { memberAgeHours = Infinity, allowAll = false } =
     } else if (!free && warn.has(ext) && memberAgeHours < cfg.files.newMemberArchiveHours) {
       out.push({
         rule: 'file', severity: 'low', del: true, points: 1,
-        detail: `Yeni üyeden arşiv dosyası (.${ext})`, file: { name, ext, size: a.size, url: a.url },
+        detail: tx('Archive file from a new member (.{ext})', { ext }), file: { name, ext, size: a.size, url: a.url },
       });
     }
   }
@@ -74,8 +75,8 @@ async function quarantine(ctx, message, findings) {
   const cfg = ctx.gcfg(guild.id);
   const embed = new EmbedBuilder()
     .setColor(0xe67e22)
-    .setTitle('🧪 Dosya karantinaya alındı')
-    .setDescription(`Gönderen: <@${message.author.id}> (${code(message.author.id)})\nKanal: <#${message.channelId}>`)
+    .setTitle(tx('🧪 File quarantined'))
+    .setDescription(tx('Sender: <@{authorId}> ({code})\nChannel: <#{channelId}>', { authorId: message.author.id, code: code(message.author.id), channelId: message.channelId }))
     .setTimestamp();
   for (const f of findings.slice(0, 5)) {
     let hash = null;
@@ -86,13 +87,13 @@ async function quarantine(ctx, message, findings) {
         hash = sha256(buf);
         vt = await vtLookup(ctx.env, hash);
         // VirusTotal'de birden çok motor zararlı buluyorsa aynı dosyayı bir daha hiçbir yerde kabul etme.
-        if (vt && vt.found && vt.malicious >= 3 && ctx.blocklist) ctx.blocklist.addHash(hash, { reason: `VirusTotal ${vt.malicious} zararlı`, by: 'auto', file: truncate(f.file.name, 60) });
+        if (vt && vt.found && vt.malicious >= 3 && ctx.blocklist) ctx.blocklist.addHash(hash, { reason: tx('VirusTotal {malicious} malicious', { malicious: vt.malicious }), by: 'auto', file: truncate(f.file.name, 60) });
       } catch { /* indirilemedi */ }
     }
-    let val = `Neden: ${f.detail}\nBoyut: ${f.file.size || '?'} bayt`;
+    let val = tx('Reason: {detail}\nSize: {v} bytes', { detail: f.detail, v: f.file.size || '?' });
     if (hash) val += `\nSHA-256: ${code(hash)}\n[VirusTotal](https://www.virustotal.com/gui/file/${hash})`;
-    if (vt) val += vt.found ? `\nVT: ${vt.malicious} zararlı / ${vt.suspicious} şüpheli` : '\nVT: kayıt yok';
-    embed.addFields({ name: truncate(f.file.name, 200) || 'dosya', value: truncate(val, 1000) });
+    if (vt) val += vt.found ? tx('\nVT: {malicious} malicious / {suspicious} suspicious', { malicious: vt.malicious, suspicious: vt.suspicious }) : tx('\nVT: no record');
+    embed.addFields({ name: truncate(f.file.name, 200) || tx('file'), value: truncate(val, 1000) });
   }
   await ctx.logEmbed(guild, embed, 'quarantine');
 }

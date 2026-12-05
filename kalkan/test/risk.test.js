@@ -12,6 +12,9 @@ function setup(extra = []) {
   return h;
 }
 
+// risk.signal always runs inside an event/command in production (server language context); tests wrap it the same way
+const sig = (h, ...a) => h.ctx.runIn(h.g.id, () => h.ctx.risk.signal(h.g, ...a));
+
 test('Risk: sinyaller birikir, eşikte uyarı, yüksek eşikte geri alınabilir önlem', async () => {
   const h = setup(['watchlist']);
   try {
@@ -19,10 +22,10 @@ test('Risk: sinyaller birikir, eşikte uyarı, yüksek eşikte geri alınabilir 
     h.g.roles.cache.set('adm', admRole);
     const m = h.g.addMember(fakeMember('760000000000000001', { guild: h.g, roles: [admRole, fakeRole('uye')] }));
     const { alertAt, containAt } = h.cfg.risk;
-    await h.ctx.risk.signal(h.g, m.id, alertAt, 'deneme 1');
+    await sig(h, m.id, alertAt, 'deneme 1');
     assert.ok(h.alerts.some((a) => /risk skoru yükseldi/.test(a.title)));
     assert.equal(m.timeouts.length, 0, 'uyarı eşiğinde müdahale yok');
-    await h.ctx.risk.signal(h.g, m.id, containAt, 'deneme 2');
+    await sig(h, m.id, containAt, 'deneme 2');
     assert.deepEqual(m.timeouts, [3600e3]);
     assert.ok(!m.roles.cache.has('adm'));
     assert.ok(m.roles.cache.has('uye'));
@@ -38,7 +41,7 @@ test('Risk: skor zamanla yarıya iner (6 saat yarı ömür) ve 100\'ü geçmez',
   const h = setup();
   try {
     const m = h.g.addMember(fakeMember('760000000000000002', { guild: h.g }));
-    await h.ctx.risk.signal(h.g, m.id, 500, 'çok');
+    await sig(h, m.id, 500, 'çok');
     assert.ok(h.ctx.risk.current(h.g.id, m.id) <= 100);
     const reg = h.ctx.members.ensure(h.g.id, m.id);
     reg.risk = { score: 40, at: Date.now() - 6 * 3600e3, reasons: [] };
@@ -51,7 +54,7 @@ test('Risk: sunucu sahibi ve bot sahibine otomatik müdahale edilmez, yalnızca 
   try {
     const owner = h.g.addMember(fakeMember(h.g.ownerId, { guild: h.g, roles: [fakeRole('adm', { permissions: 8n })] }));
     h.cfg.antinuke.ownerPanic = false;
-    await h.ctx.risk.signal(h.g, owner.id, 100, 'şüpheli');
+    await sig(h, owner.id, 100, 'şüpheli');
     assert.equal(owner.timeouts.length, 0);
     assert.ok(owner.roles.cache.has('adm'));
     assert.ok(h.alerts.some((a) => a.level === 'critical' && /Sahip/.test(a.title)));
@@ -61,9 +64,9 @@ test('Risk: sunucu sahibi ve bot sahibine otomatik müdahale edilmez, yalnızca 
 test('Risk: Kalkan\'ın kendisine sinyal işlenmez; modül kapalıyken skor tutulmaz', async () => {
   const h = setup();
   try {
-    assert.equal(await h.ctx.risk.signal(h.g, h.client.user.id, 100, 'x'), 0);
+    assert.equal(await sig(h, h.client.user.id, 100, 'x'), 0);
     h.cfg.modules.risk = false;
-    assert.equal(await h.ctx.risk.signal(h.g, '760000000000000003', 100, 'x'), 0);
+    assert.equal(await sig(h, '760000000000000003', 100, 'x'), 0);
   } finally { h.cleanup(); }
 });
 

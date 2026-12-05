@@ -26,7 +26,8 @@ function acquireLock(dir) {
     if (pid && pid !== process.pid && fresh) {
       let alive = false;
       try { process.kill(pid, 0); alive = true; } catch { /* süreç yok */ }
-      if (alive) fail(`Bot zaten çalışıyor (PID ${pid}). İkinci kopya başlatılmadı.\nTakılı kaldıysa "${f}" dosyasını silip tekrar dene.`);
+      if (alive) fail(`The bot is already running (PID ${pid}). A second copy was not started.
+If it is stuck, delete the file "${f}" and try again.`);
     }
   } catch { /* kilit yok */ }
   fs.writeFileSync(f, String(process.pid));
@@ -37,17 +38,17 @@ function acquireLock(dir) {
 
 async function main() {
   const major = parseInt(process.versions.node.split('.')[0], 10);
-  if (major < 18) fail(`Node.js 18 veya üstü gerekli (sende ${process.versions.node}). Termux: pkg upgrade && pkg install nodejs`);
-  if (!env.token) fail('DISCORD_TOKEN yok. .env dosyasına DISCORD_TOKEN=... satırını ekle (README\'ye bak).');
+  if (major < 18) fail(`Node.js 18 or newer is required (you have ${process.versions.node}). Termux: pkg upgrade && pkg install nodejs`);
+  if (!env.token) fail('DISCORD_TOKEN is missing. Add a DISCORD_TOKEN=... line to the .env file (see the README).');
 
   const snow = /^\d{15,25}$/;
   for (const [name, arr] of [['OWNER_IDS', env.ownerIds], ['BACKUP_OWNER_IDS', env.backupOwnerIds], ['GUILD_IDS', env.guildIds]]) {
     const bad = arr.filter((x) => !snow.test(x));
-    if (bad.length) fail(`${name} içinde geçersiz kimlik var: ${bad.join(', ')} (yalnızca rakamlardan oluşan Discord ID yaz).`);
+    if (bad.length) fail(`${name} contains an invalid ID: ${bad.join(', ')} (use Discord IDs made only of digits).`);
   }
-  if (!env.ownerIds.length) log.warn('OWNER_IDS boş: hassas ayarları yalnızca sunucu sahibi değiştirebilir ve DM uyarıları gönderilemez. .env\'e kendi Discord ID\'ni ekle.');
+  if (!env.ownerIds.length) log.warn('OWNER_IDS is empty: sensitive settings can only be changed by the server owner and DM alerts cannot be sent. Add your own Discord ID to .env.');
   const both = env.ownerIds.filter((x) => env.backupOwnerIds.includes(x));
-  if (both.length) log.warn('Aynı kişi hem OWNER_IDS hem BACKUP_OWNER_IDS içinde: iki anahtarlı kurtarma korumasız kalır. İkinci anahtar başka bir kişi/hesap olmalı.');
+  if (both.length) log.warn('The same person is in both OWNER_IDS and BACKUP_OWNER_IDS: two-key recovery is left unprotected. The second key must be a different person/account.');
 
   for (const v of [env.token, env.clientSecret, env.vtKey, env.telegramToken, env.alertWebhook, env.mirrorWebhook, env.anthropicKey, env.dataKey, env.dataKeyOld]) log.addSecret(v);
   if (env.logToFile) log.enableFile(path.join(env.dataDir, 'logs'));
@@ -61,7 +62,7 @@ async function main() {
   const { createContext } = require('./ctx');
 
   const keySrc = initKey(env);
-  if (keySrc === 'generated') log.warn(`Şifreleme anahtarı oluşturuldu: ${path.join(env.dataDir, '.key')} — bu dosyayı da yedekle! Kaybolursa şifreli veriler (bağlı hesaplar, yedekler) açılamaz.`);
+  if (keySrc === 'generated') log.warn(`Encryption key created: ${path.join(env.dataDir, '.key')} — back this file up too! If it is lost, encrypted data (linked accounts, backups) cannot be opened.`);
 
   const store = new Store(env.dataDir).load();
   const events = new EventLog(env.dataDir, { mirrorWebhook: env.mirrorWebhook, botName: env.botName, log });
@@ -89,24 +90,24 @@ async function main() {
       require(`./modules/${name}`).init(ctx);
     } catch (e) {
       failed.push(name);
-      log.error(`modül başlatılamadı: ${name}`, e);
+      log.error(`module failed to start: ${name}`, e);
     }
   }
-  log.info(`Modüller: ${MODULES.length - failed.length}/${MODULES.length} hazır${failed.length ? ` — BAŞARISIZ: ${failed.join(', ')}` : ''}`);
+  log.info(`Modules: ${MODULES.length - failed.length}/${MODULES.length} ready${failed.length ? ` — FAILED: ${failed.join(', ')}` : ''}`);
 
   /* ---------------------------------------------------------------- olaylar */
   const allowedGuild = (id) => !env.guildIds.length || env.guildIds.includes(id);
 
   client.on(Events.InteractionCreate, (i) => {
     if (i.user && i.user.bot) return;
-    ctx.router.dispatch(ctx, i).catch((e) => log.error('dispatch hatası:', e));
+    ctx.router.dispatch(ctx, i).catch((e) => log.error('dispatch error:', e));
   });
 
   client.on(Events.GuildCreate, async (guild) => {
     try {
       if (!allowedGuild(guild.id)) {
-        log.warn(`İzin listesinde olmayan sunucuya eklendim, ayrılıyorum: ${guild.name} (${guild.id})`);
-        for (const id of env.ownerIds) ctx.dm(id, `⚠️ Bot izin listesinde (GUILD_IDS) olmayan **${guild.name}** (${guild.id}) sunucusuna eklendi ve otomatik ayrıldı. Yedek sunucuysa GUILD_IDS'e ekle.`).catch(() => {});
+        log.warn(`Added to a server that is not on the allow list, leaving: ${guild.name} (${guild.id})`);
+        for (const id of env.ownerIds) ctx.dm(id, `⚠️ The bot was added to **${guild.name}** (${guild.id}), which is not on the allow list (GUILD_IDS), and left automatically. If it is a backup server, add it to GUILD_IDS.`).catch(() => {});
         await guild.leave();
         return;
       }
@@ -115,38 +116,38 @@ async function main() {
       if (ctx.recovery) ctx.recovery.touch(guild);
       if (ctx.raid) await ctx.raid.refreshInvites(guild);
       const cfg = ctx.gcfg(guild.id);
-      if (!cfg.channels.log && !cfg.channels.alert) log.info(`${guild.name}: log/uyarı kanalı yok — /ayar kanal ile belirle.`);
-    } catch (e) { log.error('GuildCreate hatası:', e); }
+      if (!cfg.channels.log && !cfg.channels.alert) log.info(`${guild.name}: no log/alert channel — set one with /config channel.`);
+    } catch (e) { log.error('GuildCreate error:', e); }
   });
 
-  client.on(Events.Error, (e) => log.error('discord.js hatası:', e));
+  client.on(Events.Error, (e) => log.error('discord.js error:', e));
   client.on(Events.Warn, (m) => log.warn('discord.js:', m));
-  client.on(Events.ShardDisconnect, (ev, id) => log.warn(`Shard ${id} bağlantısı koptu (kod ${ev && ev.code}).`));
-  client.on(Events.ShardReconnecting, (id) => log.info(`Shard ${id} yeniden bağlanıyor…`));
-  client.on(Events.ShardResume, (id) => log.info(`Shard ${id} bağlantı geri geldi.`));
+  client.on(Events.ShardDisconnect, (ev, id) => log.warn(`Shard ${id} disconnected (code ${ev && ev.code}).`));
+  client.on(Events.ShardReconnecting, (id) => log.info(`Shard ${id} reconnecting…`));
+  client.on(Events.ShardResume, (id) => log.info(`Shard ${id} connection restored.`));
 
   /* ---------------------------------------------------------------- hazır */
   let readyAt = 0;
   client.once(Events.ClientReady, async () => {
     readyAt = Date.now();
-    log.info(`Giriş yapıldı: ${client.user.tag} • ${client.guilds.cache.size} sunucu`);
-    try { client.user.setPresence({ activities: [{ name: 'sunucuyu koruyor 🛡️', type: ActivityType.Watching }], status: 'online' }); } catch { /* yoksay */ }
+    log.info(`Logged in: ${client.user.tag} • ${client.guilds.cache.size} servers`);
+    try { client.user.setPresence({ activities: [{ name: 'over your servers 🛡️', type: ActivityType.Watching }], status: 'online' }); } catch { /* yoksay */ }
 
     for (const g of client.guilds.cache.values()) {
-      if (!allowedGuild(g.id)) log.warn(`${g.name} (${g.id}) GUILD_IDS içinde değil; yine de çalışıyorum (başlangıçta otomatik ayrılmam). Yeni eklenmelerde ayrılırım.`);
+      if (!allowedGuild(g.id)) log.warn(`${g.name} (${g.id}) is not in GUILD_IDS; running anyway (I do not auto-leave at startup). I leave on new additions.`);
       try {
         const n = ctx.members ? await ctx.members.sync(g) : 0;
         if (ctx.recovery) ctx.recovery.touch(g);
         if (ctx.raid) await ctx.raid.refreshInvites(g);
-        log.info(`${g.name}: ${n} üye kaydedildi`);
-      } catch (e) { log.error(`hazırlık hatası (${g.name}):`, e); }
+        log.info(`${g.name}: ${n} members recorded`);
+      } catch (e) { log.error(`preparation error (${g.name}):`, e); }
     }
 
     try {
       const ids = env.guildIds.length ? env.guildIds : [...client.guilds.cache.keys()];
       const n = await ctx.router.register(client, ids);
-      log.info(`Komutlar ${n} sunucuya kaydedildi (${ctx.router.names().length} komut).`);
-    } catch (e) { log.error('komut kaydı hatası:', e); }
+      log.info(`Commands registered to ${n} servers (${ctx.router.names().length} commands).`);
+    } catch (e) { log.error('command registration error:', e); }
 
     for (const [label, fn] of [
       ['timelock', () => ctx.timelock && ctx.timelock.restore()],
@@ -156,22 +157,22 @@ async function main() {
       ['backup', () => ctx.backup && ctx.backup.autoTick()],
       ['blocklist', () => ctx.blocklist && Promise.all([ctx.blocklist.syncRemote(), ctx.blocklist.syncScam()])],
     ]) {
-      try { await fn(); } catch (e) { log.error(`başlangıç görevi (${label}):`, e); }
+      try { await fn(); } catch (e) { log.error(`startup task (${label}):`, e); }
     }
 
     ctx.every(24 * 3600e3, () => {
       const n = ctx.members.purgeLeft(30);
-      if (n) log.info(`${n} eski üye kaydı temizlendi (30 gün).`);
+      if (n) log.info(`${n} old member records cleaned up (30 days).`);
       if (ctx.privacy) ctx.privacy.purgeExpired();
-    }, 'gizlilik temizliği');
+    }, 'privacy cleanup');
 
     // Veritabanı bozuk çıktıysa sahibe açıkça haber ver (sessizce boş ayarlarla çalışma).
     if (store.loadStatus === 'recovered' || store.loadStatus === 'reset') {
       const msg = store.loadStatus === 'recovered'
-        ? '⚠️ **Veritabanı dosyası bozuktu**; son yedekten (en fazla ~1 saat eski) geri yüklendi. Bozuk dosya `data/db.corrupt-*.json` olarak saklandı. Ayarlarını kontrol et (`/guvenlik`).'
-        : '🛑 **Veritabanı dosyası bozuktu ve yedekten de okunamadı**; bot BOŞ ayarlarla başladı (güvenilir listesi, kanallar, kurtarma hedefi sıfırlandı). `/ayar goster` ile kontrol edip yeniden ayarla. Bozuk dosya `data/db.corrupt-*.json` olarak saklandı.';
+        ? '⚠️ **The database file was corrupt**; it was restored from the latest backup (at most ~1 hour old). The corrupt file was kept as `data/db.corrupt-*.json`. Check your settings (`/security`).'
+        : '🛑 **The database file was corrupt and could not be read from the backup either**; the bot started with EMPTY settings (trusted list, channels, recovery target were reset). Check with `/config show` and set them again. The corrupt file was kept as `data/db.corrupt-*.json`.';
       for (const id of env.ownerIds) ctx.dm(id, msg).catch(() => {});
-      log.error(`veritabanı durumu: ${store.loadStatus}`);
+      log.error(`database status: ${store.loadStatus}`);
     }
 
     // Başlangıç bildirimi: yeniden başlatma döngüsünde DM yağmuru olmasın diye 10 dk'da bir.
@@ -180,7 +181,8 @@ async function main() {
       if (!meta.lastStartDm || Date.now() - meta.lastStartDm > 10 * 60e3) {
         meta.lastStartDm = Date.now();
         store.save();
-        const text = `🛡️ **${env.botName}** çevrimiçi. ${client.guilds.cache.size} sunucu, ${MODULES.length - failed.length}/${MODULES.length} modül hazır.${failed.length ? `\n⚠️ Başlatılamayan modüller: ${failed.join(', ')} (konsol kaydına bak).` : ''}`;
+        const text = `🛡️ **${env.botName}** is online. ${client.guilds.cache.size} servers, ${MODULES.length - failed.length}/${MODULES.length} modules ready.${failed.length ? `
+⚠️ Modules that failed to start: ${failed.join(', ')} (see the console log).` : ''}`;
         for (const id of env.ownerIds) ctx.dm(id, text).catch(() => {});
       }
     } catch { /* yoksay */ }
@@ -188,13 +190,13 @@ async function main() {
 
   /* ---------------------------------------------------------------- dayanıklılık */
   const errTimes = [];
-  process.on('unhandledRejection', (e) => log.error('işlenmeyen söz reddi:', e));
+  process.on('unhandledRejection', (e) => log.error('unhandled rejection:', e));
   process.on('uncaughtException', (e) => {
-    log.error('yakalanmamış hata:', e);
+    log.error('uncaught error:', e);
     const now = Date.now();
     errTimes.push(now);
     while (errTimes.length && now - errTimes[0] > 5 * 60e3) errTimes.shift();
-    if (errTimes.length >= 10) { log.error('5 dakikada 10 yakalanmamış hata: temiz yeniden başlatma için çıkılıyor.'); shutdown(1); }
+    if (errTimes.length >= 10) { log.error('10 uncaught errors in 5 minutes: exiting for a clean restart.'); shutdown(1); }
   });
 
   // Bağlantı 5 dakikadan uzun kopuk kalırsa süreci bitir; start.sh yeniden başlatır.
@@ -203,7 +205,7 @@ async function main() {
     if (!readyAt) return;
     if (client.ws.status === Status.Ready) { downSince = 0; return; }
     downSince = downSince || Date.now();
-    if (Date.now() - downSince > 5 * 60e3) { log.error('Discord bağlantısı 5 dk\'dan uzun süredir yok; yeniden başlatılıyor.'); shutdown(2); }
+    if (Date.now() - downSince > 5 * 60e3) { log.error('No Discord connection for more than 5 min; restarting.'); shutdown(2); }
   }, 30e3);
   watchdog.unref();
 
@@ -211,7 +213,7 @@ async function main() {
   async function shutdown(code = 0) {
     if (closing) return;
     closing = true;
-    log.info('Kapanıyor…');
+    log.info('Shutting down…');
     const force = setTimeout(() => process.exit(code || 1), 8000);
     force.unref();
     try { store.flush(); } catch { /* yoksay */ }
@@ -232,13 +234,13 @@ async function main() {
   } catch (e) {
     releaseLock();
     const m = String((e && e.message) || e);
-    if (/disallowed intents/i.test(m)) fail('Discord "Privileged Gateway Intents" kapalı. Developer Portal → Bot → "Server Members Intent" ve "Message Content Intent" seçeneklerini aç, kaydet ve tekrar başlat.');
-    if (/token/i.test(m)) fail('DISCORD_TOKEN geçersiz. Developer Portal → Bot → Reset Token ile yenisini alıp .env\'e yaz.');
-    fail(`Giriş yapılamadı: ${m}`);
+    if (/disallowed intents/i.test(m)) fail('Discord "Privileged Gateway Intents" are off. In the Developer Portal → Bot, enable "Server Members Intent" and "Message Content Intent", save and start again.');
+    if (/token/i.test(m)) fail('DISCORD_TOKEN is invalid. Get a new one in the Developer Portal → Bot → Reset Token and put it in .env.');
+    fail(`Login failed: ${m}`);
   }
 }
 
 main().catch((e) => {
-  console.error('Başlatma hatası:', e);
+  console.error('Startup error:', e);
   process.exit(1);
 });

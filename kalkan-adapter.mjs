@@ -4,10 +4,11 @@
 // folder. This file embeds it into the Gigglo process:
 //   * shares Gigglo's Discord client (through a guild-gating proxy),
 //   * keeps Kalkan's data folder in Postgres (Render's disk is wiped on every restart),
-//   * only acts in servers listed in the owner setting `security_guilds` (or env SECURITY_GUILD_IDS),
+//   * is active in EVERY server automatically (no server id needed). Optional opt-out list: env SECURITY_DISABLED_GUILD_IDS,
+//   * follows each server's Gigglo language (English by default, Turkish when the server picked Turkish),
 //   * contributes its slash commands to Gigglo's global command registration (globalThis.__extraCmds).
 //
-// Loaded by index.ts (only when env KALKAN=1) after bot.tsx has set globalThis.__G and BEFORE commands are registered.
+// Loaded by app.ts (unless env KALKAN=0) after bot.tsx has set globalThis.__G and BEFORE commands are registered.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -163,28 +164,12 @@ export function gatedClient(real, isOn) {
   });
 }
 
-/* ------------------------------------------------------------------ settings (owner panel) */
-function addSettings(G) {
-  const { SETTINGS, byKey, CATEGORIES, tup } = G;
-  CATEGORIES.security = {
-    label: tup('Security', 'Güvenlik'), emoji: '🛡️',
-    description: tup('Choose which servers get Gigglo Security (Kalkan)', 'Hangi sunucularda Gigglo Güvenlik (Kalkan) çalışsın'),
-  };
-  const s = {
-    key: 'security_guilds', category: 'security', label: 'Security servers',
-    description: 'Server IDs (comma separated) where Gigglo Security is active. Everyone else sees it as off.',
-    type: 'text', default: '', max: 400, scope: 'global',
-  };
-  if (!byKey[s.key]) { SETTINGS.push(s); byKey[s.key] = s; }
-}
-
 /* ------------------------------------------------------------------ main entry */
 export async function load() {
   const G = globalThis.__G;
   if (!G) throw new Error('Kalkan: globalThis.__G is missing');
   const backend = globalThis.__KALKAN_DB || pgBackend((await import('bun')).sql); // __KALKAN_DB: test hook
   const realClient = G.client;
-  addSettings(G);
 
   // Environment for Kalkan (env.js reads process.env when first required).
   process.env.DATA_DIR ||= path.join(os.tmpdir(), 'gigglo-kalkan');
@@ -212,13 +197,29 @@ export async function load() {
   const store = new Store(env.dataDir).load();
   const events = new EventLog(env.dataDir, { mirrorWebhook: env.mirrorWebhook, botName: env.botName, log });
 
-  // 2) gate: which servers is Kalkan active in?
-  let enabled = new Set();
-  const langs = new Map();
-  const isOn = (gid) => enabled.has(gid);
+  // 2) gate: Kalkan is active everywhere, except servers on the optional opt-out list.
+  const disabled = parseIds(process.env.SECURITY_DISABLED_GUILD_IDS);
+  const isOn = (gid) => !disabled.has(gid);
   const client = gatedClient(realClient, isOn);
 
   const ctx = createContext({ client, env, store, events, log });
+
+  // Servers that never configured Kalkan get a gentle preset the first time they are seen: threat protection stays on
+  // (malicious files, scam links, anti-nuke, raid shield …) but chat filters (profanity, ads, invite blocking, spam)
+  // stay off until a server admin turns them on with /config. Existing servers keep their saved settings.
+  const baseGcfg = ctx.gcfg;
+  ctx.gcfg = (gid) => {
+    const fresh = !!gid && !store.data.guilds[gid];
+    const cfg = baseGcfg(gid);
+    if (fresh) {
+      cfg.automod.profanity.enabled = false;
+      cfg.automod.ads.enabled = false;
+      cfg.automod.spam.enabled = false;
+      cfg.automod.links.blockInvites = false;
+      try { ctx.save(); } catch { /* ignore */ }
+    }
+    return cfg;
+  };
   ctx.shutdown = () => {};
   ctx.health = K('health.js').start(ctx, { maxRssMb: 0, onRestart: null });
 
@@ -254,28 +255,38 @@ export async function load() {
     }
   }
 
-  async function refreshGate() {
-    let raw = '';
-    try { raw = await G.get(null, 'security_guilds'); } catch { /* keep previous */ return; }
-    const next = parseIds(raw);
-    for (const id of parseIds(process.env.SECURITY_GUILD_IDS)) next.add(id);
-    const added = [...next].filter((id) => !enabled.has(id));
-    enabled = next;
-    for (const g of realClient.guilds.cache.values()) {
-      let lang = 'en';
-      try { const l = await G.get(g.id, 'language'); lang = l === 'tr' || l === 'az' ? l : 'en'; } catch { /* default */ }
-      langs.set(g.id, lang);
-      if (enabled.has(g.id)) { try { ctx.gcfg(g.id).locale = lang; } catch { /* ignore */ } }
+  // Per-server language: ONE query for every server (server value > owner's global default > English).
+  async function loadLangs() {
+    let rows;
+    try {
+      rows = G.sql ? await G.sql`SELECT scope, scope_id, value FROM settings WHERE key = 'language' AND scope IN ('guild', 'global')` : null;
+    } catch { return; } // keep the previous languages
+    const per = new Map();
+    let fallback = 'en';
+    if (rows) {
+      for (const r of rows) { if (r.scope === 'global') fallback = r.value; else per.set(r.scope_id, r.value); }
     }
-    if (realClient.isReady?.()) for (const id of added) { const g = realClient.guilds.cache.get(id); if (g) await onEnable(g); }
+    let changed = false;
+    for (const g of realClient.guilds.cache.values()) {
+      const lang = (per.get(g.id) ?? fallback) === 'tr' ? 'tr' : 'en'; // only English + Turkish are supported (az falls back to en)
+      try { if (ctx.localeOf(g.id) !== lang) { ctx.gcfg(g.id).locale = lang; changed = true; } } catch { /* ignore */ }
+    }
+    if (changed) { try { ctx.save(); } catch { /* ignore */ } }
+  }
+  const refreshGate = loadLangs; // kept name for callers / tests
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function enableAll() {
+    for (const g of [...realClient.guilds.cache.values()]) {
+      if (isOn(g.id)) { await onEnable(g); await sleep(750); } // gentle: Discord rate-limits member list requests
+    }
   }
 
   const OFF = {
-    tr: '🛡️ Gigglo Güvenlik bu sunucuda kapalı. Açtırmak için bot sahibine ulaş.',
-    az: '🛡️ Gigglo Təhlükəsizlik bu serverdə bağlıdır. Açdırmaq üçün bot sahibinə müraciət et.',
-    en: '🛡️ Gigglo Security is not enabled on this server. Ask the bot owner to turn it on.',
+    tr: '🛡️ Gigglo Güvenlik bu sunucuda kapalı.',
+    en: '🛡️ Gigglo Security is turned off on this server.',
   };
-  const offText = (gid) => OFF[langs.get(gid)] || OFF.en;
+  const offText = (gid) => OFF[ctx.localeOf(gid)] || OFF.en;
 
   const owns = (i) => {
     if (i.isChatInputCommand?.() || i.isContextMenuCommand?.() || i.isAutocomplete?.()) return ctx.router.names().includes(i.commandName);
@@ -296,14 +307,13 @@ export async function load() {
   });
 
   realClient.on(Events.GuildCreate, async (guild) => {
-    await refreshGate().catch(() => {});
+    await loadLangs().catch(() => {});
     if (isOn(guild.id)) await onEnable(guild);
   });
 
   realClient.once(Events.ClientReady, async () => {
     try {
-      await refreshGate();
-      for (const g of realClient.guilds.cache.values()) if (isOn(g.id)) await onEnable(g);
+      await loadLangs();
       for (const [label, fn] of [
         ['timelock', () => ctx.timelock && ctx.timelock.restore()],
         ['jit', () => ctx.jit && ctx.jit.restore()],
@@ -319,9 +329,10 @@ export async function load() {
         if (n) console.log(`[kalkan] purged ${n} old member record(s)`);
         if (ctx.privacy) ctx.privacy.purgeExpired();
       }, 'privacy-cleanup');
+      enableAll().catch((e) => log.error('[kalkan] enable-all failed:', e)); // background; does not block startup tasks
     } catch (e) { log.error('[kalkan] ready tasks failed:', e); }
   });
-  const gateTimer = setInterval(() => refreshGate().catch(() => {}), 20000);
+  const gateTimer = setInterval(() => loadLangs().catch(() => {}), 30000);
   gateTimer.unref?.();
 
   // 4) keep the data folder in Postgres; flush on shutdown (Render sends SIGTERM on every deploy)
