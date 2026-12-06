@@ -13,6 +13,8 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
 | `purge.mjs` | `/purge` chat cleaning with filters and confirmation. Tests: `bun test test/purge.test.mjs`. |
+| `voice.mjs` + `voice-panel.mjs` | Voice Arena (`/voice`): voice XP, levels, streaks, quests, mystery drops, happy hours, live board, weekly server goal, and the admin settings menu. Tests: `bun test test/voice.test.mjs`. |
+| `premium.mjs` | Premium plumbing (`/premium`). Off by default, see Premium below. Tests: `bun test test/premium.test.mjs`. |
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
@@ -25,6 +27,15 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
 `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`, `YT_COOKIE` — optional (music).
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
+
+### Voice Arena
+`/voice me | top | quests | forget | settings`. People earn XP for time spent **with other people** in voice (not deafened, not in the AFK channel, two minute-ticks in a row, so join/leave farming does not work). The bot never listens to audio.
+- Levels (coins and optional reward roles), daily streaks with an XP bonus, daily quests (time, friends) plus extras (explore, weekly marathon), random mystery coin drops, happy hours, a live board message and a weekly server goal everyone shares.
+- `/voice settings` opens a menu (Manage Server): General, XP & rules, Level rewards, Quests, Drops, Happy hour, Live board, Server goal. Everything is changed from the menu, nothing needs a command.
+- Admins can turn it off per server with the `voice_enabled` setting; `/voice forget` deletes a person's own stats.
+
+### Premium (off by default)
+Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, so every feature is free for everyone. When you switch it ON, premium-marked features (more reward roles, higher streak bonus, extra quests and custom targets, custom drops, scheduled happy hour) need a premium server. Give one with `/premium grant server_id [days] [note]` (owner only), remove with `/premium revoke`, list with `/premium list`. Everyone can see their plan with `/premium status`. New premium features are added once in `FEATURES` inside `premium.mjs` and read with `G.premium.value(guildId, 'feature')`.
 
 ### Purge (chat cleaning)
 `/purge amount:<1-500> [filter] [user] [contains] [channel]` deletes recent messages with smart filters (needs **Manage Messages** for you and the bot).

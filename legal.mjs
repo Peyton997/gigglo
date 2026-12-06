@@ -61,6 +61,7 @@ const PRIVACY = () => page('Privacy Policy', `
 <li><strong>Discord identifiers:</strong> user, server, channel, role and message IDs, and display names, used to run commands and keep per-server settings.</li>
 <li><strong>Game and economy data:</strong> balances, streaks, daily timers and command cooldowns, stored per user and server.</li>
 <li><strong>Server settings:</strong> language, prefix, enabled features, ticket and security configuration chosen by server admins.</li>
+<li><strong>Voice Arena:</strong> time spent in voice channels, voice XP, levels, streaks, quest progress and who you shared a voice channel with (per day). The bot never records or listens to audio. <code>/voice forget</code> deletes your voice stats on a server.</li>
 <li><strong>Tickets:</strong> ticket details, the answers typed in ticket forms, claim/priority/rating information, and transcripts. Transcripts are posted to the server's log channel and sent to the person who opened the ticket.</li>
 <li><strong>Security features (Kalkan):</strong> member records such as join date, account age, roles and risk signals; moderation cases and audit events; server structure backups (roles, channels, permissions); and the content of messages and files only while they are being checked against rules. The stored security data is encrypted.</li>
 <li><strong>Message content:</strong> the bot reads messages to answer text commands, run auto-moderation, and respond when it is mentioned. Normal chat is not stored.</li>
@@ -84,6 +85,7 @@ const PRIVACY = () => page('Privacy Policy', `
 <li><code>/my-data</code> shows what the security module stores about you; <code>/export-data</code> gives you a copy.</li>
 <li><code>/delete-my-data</code> deletes it, and <code>/opt-out</code> / <code>/opt-in</code> control optional processing.</li>
 <li>Server admins can turn features off or change them with the bot's settings commands.</li>
+<li><code>/voice forget</code> deletes your Voice Arena stats on that server.</li>
 <li>For anything else (including game or ticket data), contact us below.</li>
 </ul>
 <h2>6. Security</h2>
