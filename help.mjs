@@ -38,6 +38,11 @@ const CATEGORIES = [
     cmds: ['profile'],
   },
   {
+    id: 'voice', emoji: '🎙️', name: L('Voice Arena', 'Voice Arena', 'Voice Arena'),
+    desc: L('Levels, streaks, quests and leaderboards for voice channels.', 'Ses kanalları için seviye, seri, görev ve sıralama.', 'Səs kanalları üçün səviyyə, seriya, tapşırıq və sıralama.'),
+    cmds: ['voice', 'premium'],
+  },
+  {
     id: 'ai', emoji: '🤖', name: L('AI', 'Yapay Zekâ', 'Süni İntellekt'),
     desc: L('Ask questions, get code help, send a screenshot. Or just mention the bot.', 'Soru sor, kod yardımı al, ekran görüntüsü gönder. Ya da botu etiketle.', 'Sual ver, kod köməyi al, ekran görüntüsü göndər. Və ya botu etiketlə.'),
     cmds: ['ai'],
@@ -69,7 +74,7 @@ const CATEGORIES = [
   },
 ];
 
-const QUICK = ['profile', 'daily', 'work', 'play', 'slots', 'trivia', 'ai', 'admin', 'config'];
+const QUICK = ['profile', 'daily', 'work', 'play', 'slots', 'trivia', 'voice', 'ai', 'admin', 'config'];
 
 const TXT = {
   title: L('Gigglo — Commands', 'Gigglo — Komutlar', 'Gigglo — Komandalar'),

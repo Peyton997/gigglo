@@ -29,6 +29,8 @@ const dir = import.meta.dir;
 ];
 (globalThis as any).__loadTicket = async () => { const m = await import(dir + '/ticket.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadPurge = async () => { const m = await import(dir + '/purge.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadPremium = async () => { const m = await import(dir + '/premium.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadVoice = async () => { const m = await import(dir + '/voice.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadMines = async () => { const m = await import(dir + '/mines.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadAI = async () => { const m = await import(dir + '/ai.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
