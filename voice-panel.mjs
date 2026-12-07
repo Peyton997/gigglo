@@ -79,6 +79,7 @@ const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => (Object.ha
 export const pt = (lang, key, vars) => fill((TEXT[lang] || TEXT.en)[key] ?? TEXT.en[key] ?? key, vars);
 export { TEXT as PANEL_TEXT };
 
+const lx = (o, lang) => (typeof o === 'string' ? o : o?.[lang] ?? o?.en ?? '');
 const num = (v) => { const n = Number(String(v ?? '').trim().replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
 const int = (v, lo, hi) => { const n = num(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
 const flt = (v, lo, hi) => { const n = num(v); return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 10) / 10 : null; };
@@ -125,10 +126,17 @@ export function installPanel(G, api, { t }) {
   async function render(gid, sec, lang) {
     const cfg = await api.cfg(gid);
     const maxRoles = await premium.value(gid, 'voice_reward_roles');
-    const e = (await G.embed(gid)).setTitle(`${EMOJI[sec]} ${pt(lang, 'title')} • ${pt(lang, sec)}`).setDescription(sectionText(lang, cfg, sec, { maxRoles }));
+    const ext = api.sections.find((x) => x.id === sec);
+    const rctx = { gid, lang, api, premium, guild: client.guilds.cache.get(gid), value: (f) => premium.value(gid, f), has: (f) => premium.has(gid, f) };
+    const e = (await G.embed(gid)).setTitle(`${ext ? ext.emoji : EMOJI[sec]} ${pt(lang, 'title')} • ${ext ? lx(ext.label, lang) : pt(lang, sec)}`)
+      .setDescription(ext ? await ext.text(lang, cfg, rctx) : sectionText(lang, cfg, sec, { maxRoles }));
     const menu = new StringSelectMenuBuilder().setCustomId('vs:sec').setPlaceholder(pt(lang, 'pick'))
-      .addOptions(SECTIONS.map((s) => ({ label: pt(lang, s), description: pt(lang, `${s}_d`), value: s, emoji: EMOJI[s], default: s === sec })));
+      .addOptions([
+        ...SECTIONS.map((s) => ({ label: pt(lang, s), description: pt(lang, `${s}_d`), value: s, emoji: EMOJI[s], default: s === sec })),
+        ...api.sections.map((x) => ({ label: lx(x.label, lang), description: lx(x.desc, lang).slice(0, 100), value: x.id, emoji: x.emoji, default: x.id === sec })),
+      ]);
     const rows = [row(menu)];
+    if (ext) { rows.push(...(await ext.components(lang, cfg, rctx))); return { embeds: [e], components: rows, allowedMentions: { parse: [] } }; }
     const PRIMARY = ButtonStyle.Primary;
     if (sec === 'general') {
       rows.push(row(toggleBtn('vs:tg:enabled', `${pt(lang, 'b_enable')}: ${onoff(lang, cfg.enabled)}`, cfg.enabled), btn('vs:md:tz', pt(lang, 'b_tz'))));
@@ -217,6 +225,33 @@ export function installPanel(G, api, { t }) {
     if (!canManage(i)) return eph(pt(lang, 'perm'));
     const [, kind, arg, extra] = id.split(':');
 
+    // ---- sections registered by other modules (clan war, rooms, games, wrapped)
+    const mkCtx = (extra = {}) => ({
+      i, gid, lang, api, premium, guild: i.guild || client.guilds.cache.get(gid), cfg: () => api.cfg(gid), update: (fn) => api.update(gid, fn),
+      values: [...(i.values || [])], role: i.roles?.first?.() || null, allowed: (f) => allowed(gid, f), value: (f) => premium.value(gid, f), lock: (f) => lockMsg(lang, f), ...extra,
+    });
+    if (kind === 'xx') {
+      const [, , secId, action, ...rest] = id.split(':');
+      const ext = api.sections.find((x) => x.id === secId); const act = ext?.actions?.[action];
+      if (!act) return;
+      const arg1 = rest.join(':');
+      if (act.modal) { const r = await act.run(mkCtx(), arg1); if (typeof r === 'string') return eph(r); return r ? i.showModal(r) : undefined; }
+      await i.deferUpdate();
+      const r = await act.run(mkCtx(), arg1);
+      if (typeof r === 'string') await i.followUp({ content: r, flags: MessageFlags.Ephemeral });
+      return void await i.editReply(await render(gid, secId, lang));
+    }
+    if (kind === 'xm' && i.isModalSubmit?.()) {
+      const [, , secId, mkind, ...rest] = id.split(':');
+      const ext = api.sections.find((x) => x.id === secId);
+      if (!ext?.submit) return;
+      const vals = {}; for (const k of ['a', 'b', 'c', 'd', 'e']) { try { vals[k] = i.fields.getTextInputValue(k); } catch { /* not in this modal */ } }
+      await i.deferUpdate();
+      const r = await ext.submit(mkCtx(), mkind, rest.join(':'), vals);
+      if (typeof r === 'string') await i.followUp({ content: r === 'bad' ? pt(lang, 'bad') : r, flags: MessageFlags.Ephemeral });
+      return void await i.editReply(await render(gid, secId, lang));
+    }
+
     // ---- modal submits
     if (i.isModalSubmit?.()) {
       const vals = {}; for (const k of ['a', 'b', 'c', 'd']) { try { vals[k] = i.fields.getTextInputValue(k); } catch { /* field not in this modal */ } }
@@ -244,7 +279,7 @@ export function installPanel(G, api, { t }) {
     }
 
     // ---- section switch
-    if (kind === 'sec') { await i.deferUpdate(); return void await i.editReply(await render(gid, SECTIONS.includes(i.values[0]) ? i.values[0] : 'general', lang)); }
+    if (kind === 'sec') { await i.deferUpdate(); return void await i.editReply(await render(gid, [...SECTIONS, ...api.sections.map((x) => x.id)].includes(i.values[0]) ? i.values[0] : 'general', lang)); }
 
     // ---- open a modal (must answer within 3 s, so no deferring and no slow work before showModal)
     if (kind === 'md') {
