@@ -14,6 +14,11 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
 | `purge.mjs` | `/purge` chat cleaning with filters and confirmation. Tests: `bun test test/purge.test.mjs`. |
 | `voice.mjs` + `voice-panel.mjs` | Voice Arena (`/voice`): voice XP, levels, streaks, quests, mystery drops, happy hours, live board, weekly server goal, and the admin settings menu. Tests: `bun test test/voice.test.mjs`. |
+| `voice-clans.mjs` | Voice Arena Clan War (weekly team race, champion role, coin prize) and `/voice duel` (coin-staked voice time duels). |
+| `voice-rooms.mjs` | Voice Arena private rooms: join a "create" channel, get your own room with a control panel, room levels and decorations. |
+| `voice-games.mjs` | Voice Arena party games for people in the same voice channel: quiz, find the spy, two truths and a lie. |
+| `voice-card.mjs` + `voice-wrapped.mjs` | Voice Wrapped (monthly recap poster) and the profile card, rendered as PNG with `@napi-rs/canvas`. |
+Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 | `premium.mjs` | Premium plumbing (`/premium`). Off by default, see Premium below. Tests: `bun test test/premium.test.mjs`. |
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
@@ -29,13 +34,19 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
 
 ### Voice Arena
-`/voice me | top | quests | forget | settings`. People earn XP for time spent **with other people** in voice (not deafened, not in the AFK channel, two minute-ticks in a row, so join/leave farming does not work). The bot never listens to audio.
+`/voice me | top | channels | quests | war | duel | game | wrapped | forget | settings`. People earn XP for time spent **with other people** in voice (not deafened, not in the AFK channel, two minute-ticks in a row, so join/leave farming does not work). The bot never listens to audio.
 - Levels (coins and optional reward roles), daily streaks with an XP bonus, daily quests (time, friends) plus extras (explore, weekly marathon), random mystery coin drops, happy hours, a live board message and a weekly server goal everyone shares.
 - `/voice settings` opens a menu (Manage Server): General, XP & rules, Level rewards, Quests, Drops, Happy hour, Live board, Server goal. Everything is changed from the menu, nothing needs a command.
-- Admins can turn it off per server with the `voice_enabled` setting; `/voice forget` deletes a person's own stats.
+- **Clan War:** every week the voice time of each team is added up. Teams are made automatically (red/blue, up to four with premium) or come from server roles. The winners get coins and an optional champion role, a results post is made when the week ends (`/voice war` shows the live standings).
+- **Duels:** `/voice duel user bet minutes` stakes coins on who spends more *active* voice time in the next 15-120 minutes. The opponent accepts with a button, both stakes are taken, the winner gets the pot minus 5%, a draw refunds both.
+- **Private rooms:** members join the creator channel and get their own temporary voice room with an owner panel (lock, hide, rename, limit, kick, give ownership). Rooms level up with time spent together and unlock decorations. The bot needs **Manage Channels** and **Move Members**. Empty rooms are deleted.
+- **Party games:** `/voice game quiz | spy | truths` for 2-12 people in the same voice channel, small coin prizes, a daily limit per server.
+- **Voice Wrapped:** `/voice wrapped` makes a monthly recap poster (total time, active days, best day, favourite channel, top voice friends), `/voice me` shows a profile card. Admins can turn on an automatic recap post on the 1st of the month. Card themes: some are premium.
+- All of these are set up from `/voice settings` (sections War, Rooms, Party games, Wrapped).
+- Admins can turn it off per server with the `voice_enabled` setting; `/voice forget` deletes a person's own stats, team and finished duels.
 
 ### Premium (off by default)
-Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, so every feature is free for everyone. When you switch it ON, premium-marked features (more reward roles, higher streak bonus, extra quests and custom targets, custom drops, scheduled happy hour) need a premium server. Give one with `/premium grant server_id [days] [note]` (owner only), remove with `/premium revoke`, list with `/premium list`. Everyone can see their plan with `/premium status`. New premium features are added once in `FEATURES` inside `premium.mjs` and read with `G.premium.value(guildId, 'feature')`.
+Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, so every feature is free for everyone. When you switch it ON, premium-marked features (more reward roles, higher streak bonus, extra quests and custom targets, custom drops, scheduled happy hour, up to 4 war teams, room decorations, Wrapped themes, more party games per day) need a premium server. Give one with `/premium grant server_id [days] [note]` (owner only), remove with `/premium revoke`, list with `/premium list`. Everyone can see their plan with `/premium status`. New premium features are added once in `FEATURES` inside `premium.mjs` and read with `G.premium.value(guildId, 'feature')`.
 
 ### Purge (chat cleaning)
 `/purge amount:<1-500> [filter] [user] [contains] [channel]` deletes recent messages with smart filters (needs **Manage Messages** for you and the bot).

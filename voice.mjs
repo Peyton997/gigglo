@@ -6,6 +6,10 @@
 // Premium hooks go through G.premium (premium.mjs); while the premium system is off every feature is open to everyone.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder, ChannelType } from 'discord.js';
 import { installPanel } from './voice-panel.mjs';
+import { installClans } from './voice-clans.mjs';
+import { installRooms } from './voice-rooms.mjs';
+import { installGames } from './voice-games.mjs';
+import { installWrapped } from './voice-wrapped.mjs';
 
 export const TICK_MS = 60_000;
 
@@ -32,6 +36,10 @@ export const DEFAULTS = {
   happy: { mult: 1, until: 0, schedule: { on: false, hour: 20, minutes: 60, mult: 2 } },
   goal: { hours: 0, coins: 200, paidWeek: null },
   board: { channelId: null, messageId: null },
+  war: { enabled: false, mode: 'auto', teams: [], championRoleId: null, coins: 300, week: null },
+  rooms: { enabled: false, creatorChannelId: null, categoryId: null, name: "{user}'s room", limit: 0, maxRooms: 50 },
+  games: { enabled: true },
+  wrapped: { auto: false, channelId: null, lastMonth: null },
 };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 export function merge(base, over) {
@@ -53,6 +61,8 @@ const ymd = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.ge
 /** Local calendar day (server offset applied) as YYYY-MM-DD. */
 export const dayKey = (now, tz = 0) => ymd(new Date(now + tz * 3600_000));
 export const weekKey = (now, tz = 0) => { const d = new Date(now + tz * 3600_000); const wd = (d.getUTCDay() + 6) % 7; return ymd(new Date(d.getTime() - wd * 86400_000)); };
+export const nextMonthKey = (monthStart) => { const d = new Date(`${monthStart}T00:00:00Z`); return ymd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))); };
+export const prevMonthKey = (monthStart) => { const d = new Date(`${monthStart}T00:00:00Z`); return ymd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))); };
 export const monthKey = (now, tz = 0) => `${dayKey(now, tz).slice(0, 7)}-01`;
 export const yesterdayOf = (day) => ymd(new Date(Date.parse(`${day}T00:00:00Z`) - 86400_000));
 
@@ -112,15 +122,27 @@ const SQLS = {
     streak INT NOT NULL DEFAULT 0, best_streak INT NOT NULL DEFAULT 0, last_day TEXT, week_key TEXT, week_seconds BIGINT NOT NULL DEFAULT 0,
     week_claimed BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (guild_id, user_id))`,
   daily: `CREATE TABLE IF NOT EXISTS voice_daily (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, seconds INT NOT NULL DEFAULT 0, xp INT NOT NULL DEFAULT 0,
-    peers JSONB NOT NULL DEFAULT '[]'::jsonb, chans JSONB NOT NULL DEFAULT '[]'::jsonb, claimed JSONB NOT NULL DEFAULT '[]'::jsonb, PRIMARY KEY (guild_id, user_id, day))`,
+    peers JSONB NOT NULL DEFAULT '[]'::jsonb, chans JSONB NOT NULL DEFAULT '[]'::jsonb, claimed JSONB NOT NULL DEFAULT '[]'::jsonb, chsec JSONB NOT NULL DEFAULT '{}'::jsonb, psec JSONB NOT NULL DEFAULT '{}'::jsonb, PRIMARY KEY (guild_id, user_id, day))`,
 };
 const numRow = (r) => r && { ...r, xp: Number(r.xp), seconds: Number(r.seconds), streak: Number(r.streak), best_streak: Number(r.best_streak), week_seconds: Number(r.week_seconds) };
+/** Add two { id: seconds } maps, keeping only the `cap` biggest entries. */
+export const addMaps = (a, b, cap = 60) => {
+  const out = { ...(a || {}) };
+  for (const [k, v] of Object.entries(b || {})) out[k] = (out[k] || 0) + v;
+  const keys = Object.keys(out);
+  if (keys.length <= cap) return out;
+  return Object.fromEntries(keys.sort((x, y) => out[y] - out[x]).slice(0, cap).map((k) => [k, out[k]]));
+};
+const jparse = (v, d) => { if (v == null) return d; if (typeof v === 'string') { try { return JSON.parse(v); } catch { return d; } } return v; };
+const dailyRow = (d) => ({ day: d.day, seconds: Number(d.seconds), xp: Number(d.xp), peers: jparse(d.peers, []), chans: jparse(d.chans, []), claimed: jparse(d.claimed, []), chsec: jparse(d.chsec, {}), psec: jparse(d.psec, {}) });
 const union = (a, b, cap = 100) => [...new Set([...(a || []), ...(b || [])])].slice(0, cap);
 
 export function pgStore(sql) {
   return {
     async init() {
       await sql.unsafe(SQLS.config); await sql.unsafe(SQLS.users); await sql.unsafe(SQLS.daily);
+      await sql.unsafe("ALTER TABLE voice_daily ADD COLUMN IF NOT EXISTS chsec JSONB NOT NULL DEFAULT '{}'::jsonb");
+      await sql.unsafe("ALTER TABLE voice_daily ADD COLUMN IF NOT EXISTS psec JSONB NOT NULL DEFAULT '{}'::jsonb");
       await sql.unsafe('CREATE INDEX IF NOT EXISTS voice_daily_day ON voice_daily (guild_id, day)');
       await sql.unsafe('CREATE INDEX IF NOT EXISTS voice_users_xp ON voice_users (guild_id, xp DESC)');
     },
@@ -128,19 +150,19 @@ export function pgStore(sql) {
     async setConfig(gid, data) {
       await sql`INSERT INTO voice_config (guild_id, data) VALUES (${gid}, ${JSON.stringify(data)}::jsonb) ON CONFLICT (guild_id) DO UPDATE SET data = EXCLUDED.data`;
     },
-    async addUsage(gid, uid, { day, week, sec, xp, peers, chans }) {
+    async addUsage(gid, uid, { day, week, sec, xp, peers, chans, chsec = {}, psec = {} }) {
       const u = numRow((await sql`INSERT INTO voice_users (guild_id, user_id, xp, seconds, week_key, week_seconds) VALUES (${gid}, ${uid}, ${xp}, ${sec}, ${week}, ${sec})
         ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = voice_users.xp + ${xp}, seconds = voice_users.seconds + ${sec},
           week_seconds = CASE WHEN voice_users.week_key = ${week} THEN voice_users.week_seconds + ${sec} ELSE ${sec} END,
           week_claimed = CASE WHEN voice_users.week_key = ${week} THEN voice_users.week_claimed ELSE false END, week_key = ${week}
         RETURNING *`)[0]);
-      const old = (await sql`SELECT peers, chans FROM voice_daily WHERE guild_id = ${gid} AND user_id = ${uid} AND day = ${day}`)[0];
-      const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v) || [];
-      const p = union(old && parse(old.peers), peers), c = union(old && parse(old.chans), chans);
-      const d = (await sql`INSERT INTO voice_daily (guild_id, user_id, day, seconds, xp, peers, chans) VALUES (${gid}, ${uid}, ${day}, ${sec}, ${xp}, ${JSON.stringify(p)}::jsonb, ${JSON.stringify(c)}::jsonb)
+      const old = (await sql`SELECT peers, chans, chsec, psec FROM voice_daily WHERE guild_id = ${gid} AND user_id = ${uid} AND day = ${day}`)[0];
+      const p = union(old && jparse(old.peers, []), peers), c = union(old && jparse(old.chans, []), chans);
+      const cs = addMaps(old && jparse(old.chsec, {}), chsec, 30), ps = addMaps(old && jparse(old.psec, {}), psec, 60);
+      const d = (await sql`INSERT INTO voice_daily (guild_id, user_id, day, seconds, xp, peers, chans, chsec, psec) VALUES (${gid}, ${uid}, ${day}, ${sec}, ${xp}, ${JSON.stringify(p)}::jsonb, ${JSON.stringify(c)}::jsonb, ${JSON.stringify(cs)}::jsonb, ${JSON.stringify(ps)}::jsonb)
         ON CONFLICT (guild_id, user_id, day) DO UPDATE SET seconds = voice_daily.seconds + ${sec}, xp = voice_daily.xp + ${xp},
-          peers = ${JSON.stringify(p)}::jsonb, chans = ${JSON.stringify(c)}::jsonb RETURNING *`)[0];
-      return { user: u, prevXp: u.xp - xp, daily: { seconds: Number(d.seconds), xp: Number(d.xp), peers: parse(d.peers), chans: parse(d.chans), claimed: parse(d.claimed) } };
+          peers = ${JSON.stringify(p)}::jsonb, chans = ${JSON.stringify(c)}::jsonb, chsec = ${JSON.stringify(cs)}::jsonb, psec = ${JSON.stringify(ps)}::jsonb RETURNING *`)[0];
+      return { user: u, prevXp: u.xp - xp, daily: dailyRow(d) };
     },
     async setStreak(gid, uid, streak, best, lastDay) {
       await sql`UPDATE voice_users SET streak = ${streak}, best_streak = ${best}, last_day = ${lastDay} WHERE guild_id = ${gid} AND user_id = ${uid}`;
@@ -154,9 +176,8 @@ export function pgStore(sql) {
     async getUser(gid, uid) { return numRow((await sql`SELECT * FROM voice_users WHERE guild_id = ${gid} AND user_id = ${uid}`)[0]) || null; },
     async getDaily(gid, uid, day) {
       const d = (await sql`SELECT * FROM voice_daily WHERE guild_id = ${gid} AND user_id = ${uid} AND day = ${day}`)[0];
-      if (!d) return { seconds: 0, xp: 0, peers: [], chans: [], claimed: [] };
-      const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v) || [];
-      return { seconds: Number(d.seconds), xp: Number(d.xp), peers: parse(d.peers), chans: parse(d.chans), claimed: parse(d.claimed) };
+      if (!d) return { seconds: 0, xp: 0, peers: [], chans: [], claimed: [], chsec: {}, psec: {} };
+      return dailyRow(d);
     },
     async rank(gid, uid) { return Number((await sql`SELECT COUNT(*) + 1 AS r FROM voice_users WHERE guild_id = ${gid} AND xp > COALESCE((SELECT xp FROM voice_users WHERE guild_id = ${gid} AND user_id = ${uid}), 0)`)[0].r); },
     /** period: 'today' | 'week' | 'month' | 'all'; `from` is the first day key of that period. */
@@ -166,6 +187,17 @@ export function pgStore(sql) {
     },
     async guildSeconds(gid, from) { return Number((await sql`SELECT COALESCE(SUM(seconds), 0) AS s FROM voice_daily WHERE guild_id = ${gid} AND day >= ${from}`)[0].s); },
     async weekUsers(gid, from, minSec) { return (await sql`SELECT user_id FROM voice_daily WHERE guild_id = ${gid} AND day >= ${from} GROUP BY user_id HAVING SUM(seconds) >= ${minSec}`).map((r) => r.user_id); },
+    /** Ranking between two day keys: from <= day < to. */
+    async rangeTop(gid, from, to, limit = 10) {
+      return (await sql`SELECT user_id, SUM(seconds) AS seconds, SUM(xp) AS xp FROM voice_daily WHERE guild_id = ${gid} AND day >= ${from} AND day < ${to} GROUP BY user_id ORDER BY SUM(xp) DESC LIMIT ${limit}`)
+        .map((r) => ({ user_id: r.user_id, seconds: Number(r.seconds), xp: Number(r.xp) }));
+    },
+    async rangeSeconds(gid, from, to) { return Number((await sql`SELECT COALESCE(SUM(seconds), 0) AS s FROM voice_daily WHERE guild_id = ${gid} AND day >= ${from} AND day < ${to}`)[0].s); },
+    async userDays(gid, uid, from, to) { return (await sql`SELECT * FROM voice_daily WHERE guild_id = ${gid} AND user_id = ${uid} AND day >= ${from} AND day < ${to} ORDER BY day`).map(dailyRow); },
+    async channelTop(gid, from, to, limit = 10) {
+      return (await sql`SELECT e.key AS channel_id, SUM(e.value::int) AS seconds FROM voice_daily d, jsonb_each_text(d.chsec) e WHERE d.guild_id = ${gid} AND d.day >= ${from} AND d.day < ${to} GROUP BY e.key ORDER BY SUM(e.value::int) DESC LIMIT ${limit}`)
+        .map((r) => ({ channel_id: r.channel_id, seconds: Number(r.seconds) }));
+    },
     async deleteUser(gid, uid) { await sql`DELETE FROM voice_users WHERE guild_id = ${gid} AND user_id = ${uid}`; await sql`DELETE FROM voice_daily WHERE guild_id = ${gid} AND user_id = ${uid}`; },
   };
 }
@@ -177,13 +209,13 @@ export function memoryStore() {
     async init() {},
     async getConfig(gid) { return cfg.has(gid) ? JSON.parse(JSON.stringify(cfg.get(gid))) : null; },
     async setConfig(gid, data) { cfg.set(gid, JSON.parse(JSON.stringify(data))); },
-    async addUsage(gid, uid, { day, week, sec, xp, peers, chans }) {
+    async addUsage(gid, uid, { day, week, sec, xp, peers, chans, chsec = {}, psec = {} }) {
       const u = users.get(uk(gid, uid)) || { guild_id: gid, user_id: uid, xp: 0, seconds: 0, streak: 0, best_streak: 0, last_day: null, week_key: null, week_seconds: 0, week_claimed: false };
       u.xp += xp; u.seconds += sec;
       if (u.week_key === week) u.week_seconds += sec; else { u.week_seconds = sec; u.week_claimed = false; u.week_key = week; }
       users.set(uk(gid, uid), u);
-      const d = daily.get(dk(gid, uid, day)) || { guild_id: gid, user_id: uid, day, seconds: 0, xp: 0, peers: [], chans: [], claimed: [] };
-      d.seconds += sec; d.xp += xp; d.peers = union(d.peers, peers); d.chans = union(d.chans, chans);
+      const d = daily.get(dk(gid, uid, day)) || { guild_id: gid, user_id: uid, day, seconds: 0, xp: 0, peers: [], chans: [], claimed: [], chsec: {}, psec: {} };
+      d.seconds += sec; d.xp += xp; d.peers = union(d.peers, peers); d.chans = union(d.chans, chans); d.chsec = addMaps(d.chsec, chsec, 30); d.psec = addMaps(d.psec, psec, 60);
       daily.set(dk(gid, uid, day), d);
       return { user: { ...u }, prevXp: u.xp - xp, daily: JSON.parse(JSON.stringify(d)) };
     },
@@ -191,7 +223,7 @@ export function memoryStore() {
     async claimDaily(gid, uid, day, key) { const d = daily.get(dk(gid, uid, day)); if (!d || d.claimed.includes(key)) return false; d.claimed.push(key); return true; },
     async claimWeekly(gid, uid, week) { const u = users.get(uk(gid, uid)); if (!u || u.week_key !== week || u.week_claimed) return false; u.week_claimed = true; return true; },
     async getUser(gid, uid) { const u = users.get(uk(gid, uid)); return u ? { ...u } : null; },
-    async getDaily(gid, uid, day) { const d = daily.get(dk(gid, uid, day)); return d ? JSON.parse(JSON.stringify(d)) : { seconds: 0, xp: 0, peers: [], chans: [], claimed: [] }; },
+    async getDaily(gid, uid, day) { const d = daily.get(dk(gid, uid, day)); return d ? JSON.parse(JSON.stringify(d)) : { seconds: 0, xp: 0, peers: [], chans: [], claimed: [], chsec: {}, psec: {} }; },
     async rank(gid, uid) { const me = users.get(uk(gid, uid))?.xp || 0; return [...users.values()].filter((u) => u.guild_id === gid && u.xp > me).length + 1; },
     async top(gid, period, from, limit = 10) {
       if (period === 'all') return [...users.values()].filter((u) => u.guild_id === gid && u.xp > 0).sort((a, b) => b.xp - a.xp).slice(0, limit).map((u) => ({ user_id: u.user_id, seconds: u.seconds, xp: u.xp }));
@@ -203,6 +235,18 @@ export function memoryStore() {
     async weekUsers(gid, from, minSec) {
       const sums = new Map(); for (const d of daily.values()) if (d.guild_id === gid && d.day >= from) sums.set(d.user_id, (sums.get(d.user_id) || 0) + d.seconds);
       return [...sums].filter(([, s]) => s >= minSec).map(([u]) => u);
+    },
+    async rangeTop(gid, from, to, limit = 10) {
+      const sums = new Map();
+      for (const d of daily.values()) if (d.guild_id === gid && d.day >= from && d.day < to) { const s = sums.get(d.user_id) || { user_id: d.user_id, seconds: 0, xp: 0 }; s.seconds += d.seconds; s.xp += d.xp; sums.set(d.user_id, s); }
+      return [...sums.values()].sort((a, b) => b.xp - a.xp).slice(0, limit);
+    },
+    async rangeSeconds(gid, from, to) { let s = 0; for (const d of daily.values()) if (d.guild_id === gid && d.day >= from && d.day < to) s += d.seconds; return s; },
+    async userDays(gid, uid, from, to) { return [...daily.values()].filter((d) => d.guild_id === gid && d.user_id === uid && d.day >= from && d.day < to).sort((a, b) => (a.day < b.day ? -1 : 1)).map((d) => JSON.parse(JSON.stringify(d))); },
+    async channelTop(gid, from, to, limit = 10) {
+      const sums = {};
+      for (const d of daily.values()) if (d.guild_id === gid && d.day >= from && d.day < to) for (const [k, v] of Object.entries(d.chsec || {})) sums[k] = (sums[k] || 0) + v;
+      return Object.entries(sums).map(([channel_id, seconds]) => ({ channel_id, seconds })).sort((a, b) => b.seconds - a.seconds).slice(0, limit);
     },
     async deleteUser(gid, uid) { users.delete(uk(gid, uid)); for (const k of [...daily.keys()]) if (k.startsWith(`${gid}:${uid}:`)) daily.delete(k); },
   };
@@ -227,6 +271,7 @@ const TEXT = {
     drop_not_in: 'You must be in that voice channel to claim.', drop_already: 'You already claimed this drop.', drop_late: 'This drop is over.', drop_win: '🎉 You got **{n}** coins!',
     goal_done: '🎊 **Weekly voice goal reached!** Everyone who took part this week gets **{n}** coins.',
     happy_on: '🔥 **Happy hour!** {m}x voice XP for {min} minutes.',
+    chan_title: '📡 Busiest voice channels • {period}', chan_empty: 'No voice activity yet.',
     board_title: '🎙️ Live voice board', board_now: 'In voice now', board_top: 'Top today', board_goal: 'Weekly goal', board_empty: 'Nobody is in voice right now.', board_none: 'No activity yet today.',
   },
   tr: {
@@ -246,6 +291,7 @@ const TEXT = {
     drop_not_in: 'Almak için o ses kanalında olmalısın.', drop_already: 'Bu hediyeyi zaten aldın.', drop_late: 'Bu hediye bitti.', drop_win: '🎉 **{n}** coin kazandın!',
     goal_done: '🎊 **Haftalık ses hedefi tamam!** Bu hafta katılan herkes **{n}** coin kazandı.',
     happy_on: '🔥 **Mutlu saat!** {min} dakika boyunca {m}x ses XP.',
+    chan_title: '📡 En hareketli ses kanalları • {period}', chan_empty: 'Henüz ses aktivitesi yok.',
     board_title: '🎙️ Canlı ses panosu', board_now: 'Şu an seste', board_top: 'Bugünün lideri', board_goal: 'Haftalık hedef', board_empty: 'Şu an seste kimse yok.', board_none: 'Bugün henüz aktivite yok.',
   },
 };
@@ -275,6 +321,15 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
     async dropCfg(gid) { const c = await api.cfg(gid); return (await premium.has(gid, 'voice_drop_custom')) ? c.drops : { ...c.drops, everyMin: DEFAULTS.drops.everyMin, min: DEFAULTS.drops.min, max: DEFAULTS.drops.max }; },
     async questCfg(gid) { const c = await api.cfg(gid); const extras = await premium.has(gid, 'voice_extra_quests'); return { cfg: extras ? c : merge(c, { quests: { time: DEFAULTS.quests.time, friends: DEFAULTS.quests.friends } }), extras }; },
     guildDay: (c) => dayKey(now(), c.tzOffset), guildWeek: (c) => weekKey(now(), c.tzOffset),
+    pg: !injected,
+    /** Extension points used by the clan war, rooms, games and wrapped modules. */
+    hooks: { tick: [] },
+    forgetHooks: [], // extensions add (gid, uid) => Promise to wipe their own per-user data
+    stops: [],
+    subs: new Map(),
+    sections: [],
+    registerSub(name, def) { api.subs.set(name, def); },
+    registerSection(sec) { api.sections.push(sec); },
   };
 
   const statesOf = (guild) => [...guild.voiceStates.cache.values()].map((vs) => ({
@@ -303,7 +358,7 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
     const sec = Math.round(dt);
     const xp = Math.max(1, Math.round((sec / 60) * cfg.xpPerMinute * mult * (1 + streakBonus)));
     const day = api.guildDay(cfg), week = api.guildWeek(cfg);
-    const res = await store.addUsage(gid, uid, { day, week, sec, xp, peers, chans: [channelId] });
+    const res = await store.addUsage(gid, uid, { day, week, sec, xp, peers, chans: [channelId], chsec: { [channelId]: sec }, psec: Object.fromEntries(peers.map((p) => [p, sec])) });
 
     // daily streak: the day counts once the user passes streakMinutes
     const before = res.daily.seconds - sec;
@@ -340,29 +395,33 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
 
   async function tickGuild(guild, dt, nowMs, nextPrev) {
     const gid = guild.id;
-    if (!guild.voiceStates?.cache?.size) return;
     if (!(await api.enabledIn(gid))) return;
     const cfg = await api.cfg(gid);
     if (!cfg.enabled) return;
     const lang = await getLang(gid);
-    const groups = eligibleGroups(statesOf(guild), cfg, guild.afkChannelId);
-    const mult = happyMult(cfg, nowMs, await premium.has(gid, 'voice_happy_schedule'));
-    for (const [channelId, users] of groups) {
-      for (const uid of users) {
-        const key = `${gid}:${uid}:${channelId}`;
-        nextPrev.set(key, true);
-        if (!prev.has(key)) continue; // must have been eligible on two ticks in a row
-        try { await creditUser(guild, cfg, lang, uid, channelId, users.filter((x) => x !== uid), dt, mult); } catch (e) { console.error('[voice] credit', e?.message || e); }
+    const groups = guild.voiceStates?.cache?.size ? eligibleGroups(statesOf(guild), cfg, guild.afkChannelId) : new Map();
+    if (groups.size) {
+      const mult = happyMult(cfg, nowMs, await premium.has(gid, 'voice_happy_schedule'));
+      for (const [channelId, users] of groups) {
+        for (const uid of users) {
+          const key = `${gid}:${uid}:${channelId}`;
+          nextPrev.set(key, true);
+          if (!prev.has(key)) continue; // must have been eligible on two ticks in a row
+          try { await creditUser(guild, cfg, lang, uid, channelId, users.filter((x) => x !== uid), dt, mult); } catch (e) { console.error('[voice] credit', e?.message || e); }
+        }
+      }
+      // mystery drop
+      const dc = await api.dropCfg(gid);
+      if (cfg.drops.enabled) {
+        const best = [...groups].sort((a, b) => b[1].length - a[1].length)[0];
+        if (best[1].length >= dc.minUsers && rng() < (dt / 60) / dc.everyMin) await spawnDrop(guild, cfg, lang, dc, best[0]);
       }
     }
-    // mystery drop
-    const dc = await api.dropCfg(gid);
-    if (cfg.drops.enabled && groups.size) {
-      const best = [...groups].sort((a, b) => b[1].length - a[1].length)[0];
-      if (best[1].length >= dc.minUsers && rng() < (dt / 60) / dc.everyMin) await spawnDrop(guild, cfg, lang, dc, best[0]);
-    }
     if (tickCount % 5 === 0) await checkGoal(guild, cfg, lang);
-    await updateBoard(guild, cfg, lang, groups).catch(() => {});
+    if (cfg.board.channelId) await updateBoard(guild, cfg, lang, groups).catch(() => {});
+    // clan war, duels, rooms, wrapped ...
+    const ctx = { guild, gid, cfg: await api.cfg(gid), lang, groups, dt, nowMs, tickCount };
+    for (const h of api.hooks.tick) { try { await h(ctx); } catch (e) { console.error('[voice] hook', e?.message || e); } }
   }
 
   async function tick(nowMs = now()) {
@@ -513,14 +572,36 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
     return { embeds: [e], allowedMentions: { parse: [] } };
   }
 
+  async function channelsEmbed(gid, lang) {
+    const cfg = await api.cfg(gid);
+    const rows = await store.channelTop(gid, api.guildWeek(cfg), '9999-12-31', 8);
+    const guild = client.guilds.cache.get(gid);
+    const max = rows[0]?.seconds || 1;
+    const e = (await G.embed(gid)).setTitle(t(lang, 'chan_title', { period: t(lang, 'week_p') }))
+      .setDescription(rows.map((r, k) => `**${k + 1}.** <#${r.channel_id}> • ${fmtDur(r.seconds)}\n${bar(r.seconds / max, 12)}`).join('\n\n') || t(lang, 'chan_empty'));
+    void guild;
+    return { embeds: [e] };
+  }
+  api.channelsEmbed = channelsEmbed;
+
+  // extension modules add their own subcommands, settings sections and tick hooks
+  await installClans(api, { t, fmtDur, bar, dayKey, weekKey, nextMonthKey, monthKey, levelOf, merge });
+  await installRooms(api, { fmtDur, bar });
+  await installGames(api, { fmtDur });
+  await installWrapped(api, { fmtDur, bar, dayKey, monthKey, nextMonthKey, prevMonthKey, levelOf, xpFor });
+
+  const builder = new SlashCommandBuilder().setName('voice').setDescription('Voice Arena: levels, streaks, quests, clan wars, rooms and games for voice channels')
+    .addSubcommand((s) => s.setName('me').setDescription('Your voice profile card').addUserOption((o) => o.setName('user').setDescription('Look at someone else')))
+    .addSubcommand((s) => s.setName('top').setDescription('Voice leaderboard').addStringOption((o) => o.setName('period').setDescription('Time range (default: this week)')
+      .addChoices({ name: 'Today', value: 'today' }, { name: 'This week', value: 'week' }, { name: 'This month', value: 'month' }, { name: 'All time', value: 'all' })))
+    .addSubcommand((s) => s.setName('channels').setDescription('The busiest voice channels this week'))
+    .addSubcommand((s) => s.setName('quests').setDescription('Your daily and weekly voice quests'));
+  for (const [name, def] of api.subs) builder.addSubcommand((s) => def.build(s.setName(name)));
+  builder.addSubcommand((s) => s.setName('settings').setDescription('Admins: open the Voice Arena settings menu'))
+    .addSubcommand((s) => s.setName('forget').setDescription('Delete your voice stats on this server'));
+
   G.def({
-    data: new SlashCommandBuilder().setName('voice').setDescription('Voice Arena: levels, streaks, quests and leaderboards for voice channels')
-      .addSubcommand((s) => s.setName('me').setDescription('Your voice profile').addUserOption((o) => o.setName('user').setDescription('Look at someone else')))
-      .addSubcommand((s) => s.setName('top').setDescription('Voice leaderboard').addStringOption((o) => o.setName('period').setDescription('Time range (default: this week)')
-        .addChoices({ name: 'Today', value: 'today' }, { name: 'This week', value: 'week' }, { name: 'This month', value: 'month' }, { name: 'All time', value: 'all' })))
-      .addSubcommand((s) => s.setName('quests').setDescription('Your daily and weekly voice quests'))
-      .addSubcommand((s) => s.setName('settings').setDescription('Admins: open the Voice Arena settings menu'))
-      .addSubcommand((s) => s.setName('forget').setDescription('Delete your voice stats on this server')),
+    data: builder,
     slashOnly: true,
     async execute(i) {
       const sub = i.options.getSubcommand();
@@ -528,12 +609,19 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
       if (!gid) return;
       const lang = await getLang(gid);
       if (sub === 'settings') return api.openPanel(i, lang);
+      if (api.subs.has(sub)) return api.subs.get(sub).run(i, lang);
       await i.deferReply({ flags: sub === 'forget' ? MessageFlags.Ephemeral : undefined });
       if (!(await api.enabledIn(gid)) || !(await api.cfg(gid)).enabled) return i.editReply(t(lang, 'disabled'));
-      if (sub === 'me') { const u = i.options.getUser('user') || i.user; const m = i.options.getMember?.('user'); return i.editReply(await meEmbed(gid, m || u, lang).then((p) => { delete p.flags; return p; })); }
+      if (sub === 'me') {
+        const u = i.options.getUser('user') || i.user; const m = i.options.getMember?.('user');
+        const card = await api.profileCard?.(i.guild || client.guilds.cache.get(gid), m || u, lang);
+        if (card) return i.editReply(card);
+        return i.editReply(await meEmbed(gid, m || u, lang).then((p) => { delete p.flags; return p; }));
+      }
       if (sub === 'top') return i.editReply(await topPayload(gid, i.options.getString('period') || 'week', lang));
+      if (sub === 'channels') return i.editReply(await channelsEmbed(gid, lang));
       if (sub === 'quests') return i.editReply(await questsEmbed(gid, i.user.id, lang));
-      if (sub === 'forget') { await store.deleteUser(gid, i.user.id); return i.editReply(t(lang, 'forget_ok')); }
+      if (sub === 'forget') { await store.deleteUser(gid, i.user.id); for (const h of api.forgetHooks) await Promise.resolve(h(gid, i.user.id)).catch(() => {}); return i.editReply(t(lang, 'forget_ok')); }
     },
   });
 
@@ -552,7 +640,7 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
   let timer = null;
   api.tick = tick;
   api.start = () => { timer = setInterval(() => { tick().catch((e) => console.error('[voice] tick', e)); }, tickMs); timer.unref?.(); };
-  api.stop = () => { if (timer) clearInterval(timer); for (const d of drops.values()) clearTimeout(d.timer); };
+  api.stop = () => { if (timer) clearInterval(timer); for (const d of drops.values()) clearTimeout(d.timer); for (const f of api.stops) { try { f(); } catch { /* ignore */ } } };
   api.meEmbed = meEmbed; api.questsEmbed = questsEmbed; api.topPayload = topPayload; api.claimDrop = claimDrop; api.checkGoal = checkGoal;
   if (autoStart) api.start();
   return api;

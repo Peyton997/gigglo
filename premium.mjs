@@ -12,6 +12,10 @@ export const FEATURES = {
   voice_extra_quests: { free: false, premium: true, label: 'Extra quests (explore + weekly marathon) and custom targets' },
   voice_drop_custom: { free: false, premium: true, label: 'Custom mystery drop frequency and amounts' },
   voice_happy_schedule: { free: false, premium: true, label: 'Scheduled daily happy hour' },
+  voice_war_teams: { free: 2, premium: 4, label: 'Clan war with up to 4 teams' },
+  voice_room_decor: { free: false, premium: true, label: 'Premium decoration pack for private rooms' },
+  voice_wrapped_themes: { free: 1, premium: 4, label: 'All Voice Wrapped card themes' },
+  voice_games_daily: { free: 3, premium: 30, label: 'More party games per day (3 → 30)' },
 };
 
 const TEXT = {

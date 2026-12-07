@@ -231,7 +231,7 @@ describe('commands', () => {
     const s = await setup();
     s.join('a'); s.join('b'); await s.tick(); await s.tick();
     const me = slash('me'); await s.cmds.voice.execute(me);
-    expect(me.out.edits[0].embeds[0].data.fields.some((f) => f.name === 'Level')).toBe(true);
+    expect(me.out.edits[0].files?.length === 1 || me.out.edits[0].embeds?.[0]?.data.fields.some((f) => f.name === 'Level')).toBe(true); // profile card image, or the embed fallback
     const top = slash('top', { period: 'week' }); await s.cmds.voice.execute(top);
     expect(top.out.edits[0].embeds[0].data.description).toContain('<@a>');
     const q = slash('quests'); await s.cmds.voice.execute(q);
