@@ -41,7 +41,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 - **Duels:** `/voice duel user bet minutes` stakes coins on who spends more *active* voice time in the next 15-120 minutes. The opponent accepts with a button, both stakes are taken, the winner gets the pot minus 5%, a draw refunds both.
 - **Private rooms:** members join the creator channel and get their own temporary voice room with an owner panel (lock, hide, rename, limit, kick, give ownership). Rooms level up with time spent together and unlock decorations. The bot needs **Manage Channels** and **Move Members**. Empty rooms are deleted.
 - **Party games:** `/voice game quiz | spy | truths` for 2-12 people in the same voice channel, small coin prizes, a daily limit per server.
-- **Voice Wrapped:** `/voice wrapped` makes a monthly recap poster (total time, active days, best day, favourite channel, top voice friends), `/voice me` shows a profile card. Admins can turn on an automatic recap post on the 1st of the month. Card themes: some are premium.
+- **Voice Wrapped:** `/voice wrapped` makes a monthly recap poster (total time, active days, best day, favourite channel, top voice friends), `/voice me` shows a profile card. Admins can turn on an automatic recap post on the 1st of the month. Card themes: some are premium. The look is the Noir design by default (flat dark card with a very soft backdrop); `VOICE_CARD_DESIGN` (noir | poster | paper | blocks | sakura) switches the design.
 - All of these are set up from `/voice settings` (sections War, Rooms, Party games, Wrapped).
 - Admins can turn it off per server with the `voice_enabled` setting; `/voice forget` deletes a person's own stats, team and finished duels.
 
