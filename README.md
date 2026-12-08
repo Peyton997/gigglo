@@ -1,6 +1,6 @@
 # Gigglo
 
-Gigglo is a global Discord bot: **games** (fun/casino/social commands with a shared economy; some are switched off, see below), **music** (YouTube / SoundCloud / Spotify-link search), **protection** (Kalkan, an automatic security module), a **ticket system** and an **AI** (Gemini) that chats, reads screenshots / code and helps Kalkan spot scams and malicious files.
+Gigglo is a global Discord bot: **games** (fun/casino/social commands with a shared economy; some are switched off, see below), **music** (Spotify links and song names), **protection** (Kalkan, an automatic security module), a **ticket system** and an **AI** (Gemini) that chats, reads screenshots / code and helps Kalkan spot scams and malicious files.
 
 ## How it works for every server
 - **One set of commands, English names.** Every command, subcommand and option is in English (`/ticket setup`, `/config show`, `/ai ask` …). The language a server picks only changes what the bot *says*, never what the commands are called.
@@ -23,15 +23,22 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
-| `music.mjs` | Music module. |
+| `music.mjs` + `spotify.mjs` | Music module. Spotify is the front door (`/play` takes a Spotify track / album / playlist link or a song name), `spotify.mjs` is the small Web API client. Spotify gives no audio, so each song is matched to YouTube (by length, live/cover versions lose) right before it plays, SoundCloud is the backup. See Music below. Tests: `bun test test/spotify.test.mjs test/music.test.mjs`. |
 | `ticket.mjs` | Ticket system: panel with 7 type buttons, short form, private channel per ticket, claim / priority (🟢🟡🔴) / close, HTML transcript to the log channel and the opener, star rating, blacklist, auto-close. Tests: `bun test test/ticket.test.mjs`. |
 | `ai.mjs` | AI (Google Gemini): `/ai ask`, `@mention` chat (screenshots and code files too), model fallback chain, per-user / server / global rate limits, and the security helpers used by Kalkan. Tests: `bun test test/ai.test.mjs`. |
 | `kalkan-adapter.mjs` + `kalkan/` | Kalkan security module (anti-nuke, auto-moderation, raid shield, backups, recovery…). The adapter activates it in every server and keeps its data in Postgres. Tests: `bun test test/kalkan-adapter.test.mjs` and `cd kalkan && npm test`. |
 
 ## Environment variables
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
-`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`, `YT_COOKIE` — optional (music).
+`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` — Spotify app keys for music (optional `SPOTIFY_MARKET`, default `US`). Without them `/play` still plays song names, but Spotify links say "Spotify isn't available". `YT_COOKIE` — optional, helps when YouTube blocks the server.
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
+
+### Music
+`/play <song name or Spotify link>`, `/skip /pause /resume /stop /disconnect /nowplaying /queue /volume /loop` (also with the prefix). Search, links, cover art, title and length come from Spotify (client-credentials flow, `spotify.mjs`); the now-playing card links back to Spotify. YouTube and SoundCloud links are not accepted any more.
+- Spotify never gives audio and does not allow streaming it, so the audio of every song is looked up right before it plays: YouTube first (the result closest in length wins, live/cover/remix/karaoke versions lose), SoundCloud as the backup. If YouTube fails, it is skipped for 10 minutes.
+- Albums and playlists are queued instantly (up to 100 songs), audio is looked up song by song.
+- Spotify's Development Mode apps (Feb 2026): the app owner needs an active Spotify Premium, search returns at most 10 results, and a playlist can only be read if the app owner owns or collaborates on it. Other playlists answer with "Spotify doesn't let me read that playlist"; albums, tracks and names always work.
+- If Spotify has a hiccup, a song name falls back to a plain audio search so music keeps playing.
 
 ### Voice Arena
 `/voice me | top | channels | quests | war | duel | game | wrapped | forget | settings`. People earn XP for time spent **with other people** in voice (not deafened, not in the AFK channel, two minute-ticks in a row, so join/leave farming does not work). The bot never listens to audio.
