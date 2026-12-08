@@ -176,6 +176,24 @@ describe('clan war', () => {
   });
 });
 
+describe('card designs', () => {
+  const labels = { title: 'T', level: 'LEVEL', hero: 'h', daily: 'd', days: 'days', streak: 's', rank: 'r', xp: 'x', friends: 'f', nofriends: 'n', channel: 'c', lv: 'LV', total: 't', today: 'y' };
+  const wrapped = { monthLabel: 'MARCH 2026', name: 'Ada', avatar: null, level: 3, xp: 900, totalSec: 7500, activeDays: 2, bestStreak: 2, rank: 1, daysInMonth: 31, days: [{ d: 3, sec: 3600 }, { d: 9, sec: 600 }], friends: [], channel: null, labels, lang: 'en' };
+  const profile = { name: 'Ada', avatar: null, level: 3, xp: 900, xpInto: 50, xpNeed: 200, totalSec: 7500, todaySec: 60, streak: 2, bestStreak: 2, rank: 1, labels, lang: 'en' };
+  const isPng = (b) => Buffer.from(b).subarray(1, 4).toString() === 'PNG';
+  test('every design and theme renders both cards; unknown ids fall back to the default', async () => {
+    const { drawWrapped, drawProfile, DESIGNS, THEME_ORDER, DEFAULT_DESIGN } = await import('../voice-card.mjs');
+    expect(DEFAULT_DESIGN).toBe('noir');
+    for (const d of Object.keys(DESIGNS)) for (const t of THEME_ORDER) { expect(isPng(await drawWrapped(wrapped, t, d))).toBe(true); expect(isPng(await drawProfile(profile, t, d))).toBe(true); }
+    expect(isPng(await drawWrapped(wrapped, 'nope', 'nope'))).toBe(true);
+  });
+  test('empty and extreme data do not break the poster', async () => {
+    const { drawWrapped } = await import('../voice-card.mjs');
+    const big = { ...wrapped, name: 'X'.repeat(80), totalSec: 744 * 3600 + 59 * 60, days: Array.from({ length: 31 }, (_, k) => ({ d: k + 1, sec: 72000 })), friends: [{ name: 'a'.repeat(40), avatar: null, sec: 1 }, { name: 'b', avatar: null, sec: 1 }, { name: 'c', avatar: null, sec: 1 }], channel: { name: 'z'.repeat(60), sec: 99999 }, lang: 'tr' };
+    for (const d of ['noir', 'poster', 'paper', 'blocks', 'sakura']) expect(isPng(await drawWrapped(big, 'lime', d))).toBe(true);
+  });
+});
+
 describe('forget', () => {
   test('/voice forget also wipes the team and finished duels', async () => {
     const w = await world();

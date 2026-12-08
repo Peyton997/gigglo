@@ -1,5 +1,6 @@
 // Image cards for Voice Arena (profile card and the monthly "Voice Wrapped" poster), drawn with @napi-rs/canvas.
-// Everything is FLAT: solid fills, hairlines and type only. No gradients, no glow, no emoji inside the images.
+// Flat design: solid fills, hairlines and type. The only gradient allowed is the very soft page backdrop of the Noir design
+// (a faint dark vertical fade plus a low-alpha accent glow). No emoji inside the images.
 // A "design" is the layout/look (noir, poster, paper, blocks); a "theme" is the colour palette it is painted with.
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 
@@ -12,35 +13,44 @@ export const THEMES = {
   gold: { name: 'Gold', a: '#F2C14E', b: '#FF7A59', c: '#7FD6C2', d: '#C3B1FF' },
 };
 export const THEME_ORDER = ['lime', 'coral', 'ice', 'gold'];
+const themeOf = (id) => { const k = THEMES[id] ? id : THEME_ORDER[0]; return { ...THEMES[k], id: k }; };
 
 /* ------------------------------ fonts ------------------------------ */
 const WEIGHTS = {
-  regular: ['Gigglo Sans', 'Poppins-Regular'],
-  medium: ['Gigglo Sans Medium', 'Poppins-Medium'],
-  bold: ['Gigglo Sans Bold', 'Poppins-Bold'],
-  black: ['Gigglo Sans Black', 'Poppins-Black'],
+  regular: ['Gigglo Sans', 'poppins/Poppins-Regular'],
+  medium: ['Gigglo Sans Medium', 'poppins/Poppins-Medium'],
+  bold: ['Gigglo Sans Bold', 'poppins/Poppins-Bold'],
+  black: ['Gigglo Sans Black', 'poppins/Poppins-Black'],
+  cute: ['Gigglo Cute', 'fredoka/Fredoka%5Bwdth%2Cwght%5D'], // rounded variable font used by the Sakura design
 };
-const FALLBACK = { black: 'bold', medium: 'regular' };
-let fontsReady = null;
+const FALLBACK = { black: 'bold', medium: 'regular', cute: 'bold', cutemed: 'medium' };
+const CSS_WEIGHT = { cute: 700, cutemed: 500 };
+const FAMILY_KEY = { cutemed: 'cute' };
+const BASE_FONTS = ['regular', 'medium', 'bold', 'black'];
+const fontJobs = new Map();
 const hasFont = (n) => { try { return GlobalFonts.families.some((f) => f.family === n); } catch { return false; } };
-export function ensureFonts() {
-  if (fontsReady) return fontsReady;
-  fontsReady = (async () => {
-    await Promise.all(Object.values(WEIGHTS).map(async ([name, file]) => {
-      if (hasFont(name)) return;
-      try {
-        const res = await fetch(`https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/${file}.ttf`, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) GlobalFonts.register(Buffer.from(await res.arrayBuffer()), name);
-      } catch { /* fall back to a heavier/lighter weight or the system sans-serif */ }
-    }));
-  })();
-  return fontsReady;
+/** Registers the fonts a design needs (downloaded once, cached in memory). A failed download is retried on the next card. */
+export function ensureFonts(keys = BASE_FONTS) {
+  return Promise.all(keys.map((key) => {
+    const [name, file] = WEIGHTS[key];
+    if (hasFont(name)) return null;
+    if (!fontJobs.has(key)) {
+      fontJobs.set(key, (async () => {
+        try {
+          const res = await fetch(`https://raw.githubusercontent.com/google/fonts/main/ofl/${file}.ttf`, { signal: AbortSignal.timeout(4000) });
+          if (res.ok) GlobalFonts.register(Buffer.from(await res.arrayBuffer()), name);
+          else fontJobs.delete(key);
+        } catch { fontJobs.delete(key); /* falls back to another weight or the system sans-serif for now */ }
+      })());
+    }
+    return fontJobs.get(key);
+  }));
 }
 const font = (size, weight = 'bold') => {
   let w = weight;
-  while (w && !hasFont(WEIGHTS[w][0])) w = FALLBACK[w];
+  while (w && !hasFont(WEIGHTS[FAMILY_KEY[w] || w][0])) w = FALLBACK[w];
   if (!w) return `${weight === 'regular' || weight === 'medium' ? '' : 'bold '}${size}px sans-serif`;
-  return `${size}px "${WEIGHTS[w][0]}"`;
+  return `${CSS_WEIGHT[w] ? `${CSS_WEIGHT[w]} ` : ''}${size}px "${WEIGHTS[FAMILY_KEY[w] || w][0]}"`;
 };
 
 /* ------------------------------ drawing helpers ------------------------------ */
@@ -63,10 +73,11 @@ function fitText(ctx, str, maxW, size, weight) {
   return t === String(str) ? t : `${t.slice(0, -1)}…`;
 }
 /** Draws text. track = letter spacing in px, maxW shrinks the text to fit. Returns the drawn width. */
-function text(ctx, str, x, y, { size = 24, weight = 'bold', color = '#fff', align = 'left', maxW = null, track = 0, alpha = 1 } = {}) {
+function text(ctx, str, x, y, { size = 24, weight = 'bold', color = '#fff', align = 'left', maxW = null, track = 0, alpha = 1, stroke = null, strokeW = 0 } = {}) {
   ctx.save(); ctx.globalAlpha = alpha; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = color;
   try { ctx.letterSpacing = `${track}px`; } catch { /* older canvas: no tracking */ }
   const out = maxW ? fitText(ctx, str, maxW, size, weight) : (ctx.font = font(size, weight), String(str));
+  if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = stroke; ctx.strokeText(out, x, y); }
   ctx.fillText(out, x, y);
   const w = ctx.measureText(out).width;
   ctx.restore();
@@ -117,18 +128,18 @@ function dayBars(ctx, data, { x, w, baseY, maxH, gap = 6, minH = 6, color, empty
 }
 
 /** The big hours number with the unit stack next to it: "h" on top, minutes on the baseline. Shrinks to fit availW. */
-function hero(ctx, data, { x, base, maxHs, us, availW, track = -6, ink, hUnit, mInk, mAlpha = 1, upper = false, gap = 20, under = null }) {
+function hero(ctx, data, { x, base, maxHs, us, availW, track = -6, ink, hUnit, mInk, mAlpha = 1, upper = false, gap = 20, under = null, weight = 'black', stroke = null, strokeW = 0, cap = 0.73 }) {
   const { h, m } = fmtHM(data.totalSec);
   const hTxt = upper ? 'H' : 'h'; const mTxt = `${m}${upper ? 'M' : 'm'}`;
-  const reserve = gap + Math.max(measure(ctx, hTxt, us, 'black'), measure(ctx, mTxt, us, 'black'));
+  const reserve = gap + strokeW + Math.max(measure(ctx, hTxt, us, weight), measure(ctx, mTxt, us, weight));
   let hs = maxHs;
-  while (hs > 120 && measure(ctx, String(h), hs, 'black', track) + reserve > availW) hs -= 10;
-  const hw = measure(ctx, String(h), hs, 'black', track);
+  while (hs > 120 && measure(ctx, String(h), hs, weight, track) + reserve > availW) hs -= 10;
+  const hw = measure(ctx, String(h), hs, weight, track);
   under?.({ hs, hw });
-  text(ctx, String(h), x, base, { size: hs, weight: 'black', color: ink, track });
+  text(ctx, String(h), x, base, { size: hs, weight, color: ink, track, stroke, strokeW });
   const ux = x + hw + gap;
-  text(ctx, hTxt, ux, base - hs * 0.73 + us * 0.73, { size: us, weight: 'black', color: hUnit });
-  text(ctx, mTxt, ux, base, { size: us, weight: 'black', color: mInk, alpha: mAlpha });
+  text(ctx, hTxt, ux, base - hs * cap + us * cap, { size: us, weight, color: hUnit, stroke, strokeW: strokeW * 0.7 });
+  text(ctx, mTxt, ux, base, { size: us, weight, color: mInk, alpha: mAlpha, stroke, strokeW: strokeW * 0.7 });
   return { hs, hw };
 }
 
@@ -136,11 +147,21 @@ function hero(ctx, data, { x, base, maxHs, us, availW, track = -6, ink, hUnit, m
 /*                               DESIGN: NOIR                              */
 /*          near-black page, one accent, hairlines, huge white numbers      */
 /* ====================================================================== */
-const NOIR = { bg: '#0A0A0B', line: '#2A2A2F', ink: '#F4F4F0', mute: '#8B8B93', dim: '#4A4A52' };
+const NOIR = { bg: '#0A0A0B', top: '#141418', bottom: '#060607', line: '#2A2A2F', ink: '#F4F4F0', mute: '#8B8B93', dim: '#4A4A52' };
+const rgba = (hex, a) => { const v = parseInt(hex.slice(1), 16); return `rgba(${v >> 16}, ${(v >> 8) & 255}, ${v & 255}, ${a})`; };
+/** Very soft page backdrop: a dark vertical fade and one faint glow of the theme accent. Kept subtle on purpose. */
+function noirBackdrop(ctx, W, H, th, glow) {
+  const lin = ctx.createLinearGradient(0, 0, 0, H);
+  lin.addColorStop(0, NOIR.top); lin.addColorStop(1, NOIR.bottom);
+  ctx.fillStyle = lin; ctx.fillRect(0, 0, W, H);
+  const rad = ctx.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, glow.r);
+  rad.addColorStop(0, rgba(th.a, glow.alpha)); rad.addColorStop(1, rgba(th.a, 0));
+  ctx.fillStyle = rad; ctx.fillRect(0, 0, W, H);
+}
 
 function noirWrapped(ctx, data, th, W, H, assets) {
   const P = 84; const L = data.labels; const n = NOIR;
-  ctx.fillStyle = n.bg; ctx.fillRect(0, 0, W, H);
+  noirBackdrop(ctx, W, H, th, { x: W * 0.78, y: 470, r: 760, alpha: 0.11 });
 
   // masthead
   text(ctx, up(L.title), P, 108, { size: 22, weight: 'bold', color: th.a, track: 5 });
@@ -199,7 +220,7 @@ function noirWrapped(ctx, data, th, W, H, assets) {
 
 function noirProfile(ctx, data, th, W, H, assets) {
   const n = NOIR; const L = data.labels;
-  ctx.fillStyle = n.bg; ctx.fillRect(0, 0, W, H);
+  noirBackdrop(ctx, W, H, th, { x: 170, y: 150, r: 520, alpha: 0.1 });
   const cx = 150, cy = 150, r = 92;
   avatar(ctx, assets.avatar, data.name, cx, cy, r - 16, { fill: th.a, ink: n.bg });
   ring(ctx, cx, cy, r, n.line, 6);
@@ -207,6 +228,7 @@ function noirProfile(ctx, data, th, W, H, assets) {
   box(ctx, cx - 50, cy + r - 14, 100, 38, { fill: th.a });
   text(ctx, `${up(L.lv)} ${data.level}`, cx, cy + r + 13, { size: 20, weight: 'black', color: n.bg, align: 'center', track: 2 });
 
+  vline(ctx, 266, 40, 276, n.line, 2);
   text(ctx, up(L.title), 290, 78, { size: 18, weight: 'bold', color: th.a, track: 5 });
   text(ctx, data.name, 290, 140, { size: 56, weight: 'black', color: n.ink, maxW: 660 });
   text(ctx, `${data.xpInto.toLocaleString('en-US')} / ${data.xpNeed.toLocaleString('en-US')} XP`, 290, 184, { size: 22, weight: 'medium', color: n.mute });
@@ -481,14 +503,254 @@ function blocksProfile(ctx, data, th, W, H, assets) {
   });
 }
 
+/* ====================================================================== */
+/*                             DESIGN: SAKURA                              */
+/*   cute anime sticker style: pastel flat colours, thick plum outlines,    */
+/*   sparkles, hearts, a little cat mascot. Made for anime servers.         */
+/* ====================================================================== */
+const SAKURA_PALETTES = {
+  lime: { bg: '#FFE6F0', dot: '#FFD3E4', a: '#FF8FB8', b: '#B9A2FF', c: '#8FE3C8', d: '#FFD66B' }, // pink (free)
+  coral: { bg: '#FFEBDD', dot: '#FFD9C2', a: '#FF9E7A', b: '#FFC76B', c: '#9AE0C9', d: '#B9A2FF' }, // peach
+  ice: { bg: '#E4F3FF', dot: '#CDE7FF', a: '#6FBFFF', b: '#B9A2FF', c: '#8FE3C8', d: '#FF9EC4' }, // soda
+  gold: { bg: '#FFF5D6', dot: '#FFE9A8', a: '#FFC247', b: '#FF9EC4', c: '#8FE3C8', d: '#B9A2FF' }, // cream
+};
+const SK_INK = '#4A2C5E';
+const sk = (th) => ({ ...(SAKURA_PALETTES[th.id] || SAKURA_PALETTES.lime), ink: SK_INK, white: '#FFFFFF' });
+
+function heartPath(ctx, cx, cy, s) {
+  ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.95);
+  ctx.bezierCurveTo(cx - s * 1.55, cy - s * 0.1, cx - s * 0.75, cy - s * 1.15, cx, cy - s * 0.4);
+  ctx.bezierCurveTo(cx + s * 0.75, cy - s * 1.15, cx + s * 1.55, cy - s * 0.1, cx, cy + s * 0.95); ctx.closePath();
+}
+function sparklePath(ctx, cx, cy, r) {
+  ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.quadraticCurveTo(cx, cy, cx + r, cy); ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+  ctx.quadraticCurveTo(cx, cy, cx - r, cy); ctx.quadraticCurveTo(cx, cy, cx, cy - r); ctx.closePath();
+}
+function starPath(ctx, cx, cy, r, inner = 0.5, points = 5, rot = -Math.PI / 2) {
+  ctx.beginPath();
+  for (let k = 0; k < points * 2; k++) {
+    const rad = k % 2 ? r * inner : r; const a = rot + (Math.PI * k) / points;
+    ctx[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+  }
+  ctx.closePath();
+}
+/** Filled shape with an optional thick outline. draw = path function that builds the path. */
+function shape(ctx, path, fill, ink = null, lw = 0) {
+  path(); if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (ink && lw) { ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = ink; ctx.stroke(); }
+}
+const heart = (ctx, cx, cy, s, fill, ink, lw) => shape(ctx, () => heartPath(ctx, cx, cy, s), fill, ink, lw);
+const sparkle = (ctx, cx, cy, r, fill, ink, lw) => shape(ctx, () => sparklePath(ctx, cx, cy, r), fill, ink, lw);
+const star = (ctx, cx, cy, r, fill, ink, lw, inner = 0.5) => shape(ctx, () => starPath(ctx, cx, cy, r, inner), fill, ink, lw);
+function flower(ctx, cx, cy, r, petal, center, ink = null, lw = 0, petals = 5) {
+  const pr = r * 0.46; const dist = r * 0.56;
+  for (const pass of ink ? [1, 0] : [0]) {
+    for (let k = 0; k < petals; k++) {
+      const a = -Math.PI / 2 + (Math.PI * 2 * k) / petals;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, pr + (pass ? lw / 2 : 0), 0, Math.PI * 2);
+      ctx.fillStyle = pass ? ink : petal; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, pr * 0.9 + (pass ? lw / 2 : 0), 0, Math.PI * 2); ctx.fillStyle = pass ? ink : petal; ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.22, 0, Math.PI * 2); ctx.fillStyle = center; ctx.fill();
+}
+/** A round frame with scalloped (cloud-like) edges, picture inside. */
+function scallop(ctx, cx, cy, r, bumps, fill, ink, lw) {
+  const br = (Math.PI * r) / bumps * 0.95;
+  for (const pass of [1, 0]) {
+    ctx.fillStyle = pass ? ink : fill;
+    const grow = pass ? lw : 0;
+    for (let k = 0; k < bumps; k++) {
+      const a = (Math.PI * 2 * k) / bumps;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, br + grow, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, r + grow, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function skAvatar(ctx, img, name, cx, cy, r, c, frame = c.a) {
+  scallop(ctx, cx, cy, r + 8, 14, frame, c.ink, 4);
+  avatar(ctx, img, name, cx, cy, r - 4, { fill: c.white, ink: c.ink });
+  ring(ctx, cx, cy, r - 4, c.ink, 4);
+}
+function skCard(ctx, x, y, w, h, c, { fill = c.white, shadow = c.b, r = 38, off = 9, lw = 4 } = {}) {
+  box(ctx, x + off, y + off, w, h, { r, fill: shadow, stroke: c.ink, line: lw });
+  box(ctx, x, y, w, h, { r, fill, stroke: c.ink, line: lw });
+}
+function skPill(ctx, x, y, w, h, c, fill, lw = 4) { box(ctx, x, y, w, h, { r: h / 2, fill, stroke: c.ink, line: lw }); }
+function skBackground(ctx, W, H, c) {
+  ctx.fillStyle = c.bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = c.dot;
+  for (let y = 18, row = 0; y < H + 30; y += 54, row++) for (let x = (row % 2 ? 27 : 0); x < W + 30; x += 54) { ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); }
+}
+function skDecor(ctx, c, spots) {
+  for (const [kind, x, y, s, col] of spots) {
+    const fill = c[col] || col;
+    if (kind === 'sp') sparkle(ctx, x, y, s, fill, c.ink, 3);
+    else if (kind === 'he') heart(ctx, x, y, s, fill, c.ink, 3);
+    else if (kind === 'st') star(ctx, x, y, s, fill, c.ink, 3);
+    else flower(ctx, x, y, s, fill, c.white, c.ink, 3);
+  }
+}
+/** The little mascot: a round cat with sparkly eyes and a bow. s = head radius. */
+function cat(ctx, cx, cy, s, c) {
+  const ink = c.ink; const lw = Math.max(3, s * 0.045);
+  // ears
+  for (const dir of [-1, 1]) {
+    const bx = cx + dir * s * 0.62;
+    shape(ctx, () => { ctx.beginPath(); ctx.moveTo(bx - dir * s * 0.42, cy - s * 0.55); ctx.lineTo(bx + dir * s * 0.12, cy - s * 1.32); ctx.lineTo(bx + dir * s * 0.46, cy - s * 0.42); ctx.closePath(); }, c.white, ink, lw);
+    shape(ctx, () => { ctx.beginPath(); ctx.moveTo(bx - dir * s * 0.2, cy - s * 0.62); ctx.lineTo(bx + dir * s * 0.12, cy - s * 1.1); ctx.lineTo(bx + dir * s * 0.3, cy - s * 0.52); ctx.closePath(); }, c.a);
+  }
+  // head
+  shape(ctx, () => { ctx.beginPath(); ctx.ellipse(cx, cy, s, s * 0.84, 0, 0, Math.PI * 2); }, c.white, ink, lw);
+  // eyes with highlights
+  for (const dir of [-1, 1]) {
+    const ex = cx + dir * s * 0.4; const ey = cy + s * 0.02;
+    shape(ctx, () => { ctx.beginPath(); ctx.ellipse(ex, ey, s * 0.15, s * 0.22, 0, 0, Math.PI * 2); }, ink);
+    shape(ctx, () => { ctx.beginPath(); ctx.arc(ex - s * 0.04, ey - s * 0.08, s * 0.065, 0, Math.PI * 2); }, c.white);
+    shape(ctx, () => { ctx.beginPath(); ctx.arc(ex + s * 0.05, ey + s * 0.1, s * 0.03, 0, Math.PI * 2); }, c.white);
+    shape(ctx, () => { ctx.beginPath(); ctx.ellipse(cx + dir * s * 0.66, cy + s * 0.32, s * 0.16, s * 0.09, 0, 0, Math.PI * 2); }, c.a);
+  }
+  // mouth
+  ctx.save(); ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.strokeStyle = ink; ctx.beginPath();
+  ctx.arc(cx - s * 0.075, cy + s * 0.26, s * 0.075, 0.1 * Math.PI, 0.95 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx + s * 0.075, cy + s * 0.26, s * 0.075, 0.05 * Math.PI, 0.9 * Math.PI); ctx.stroke(); ctx.restore();
+  // bow on the left ear
+  const bx = cx - s * 0.72; const by = cy - s * 0.62;
+  for (const dir of [-1, 1]) shape(ctx, () => { ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + dir * s * 0.3, by - s * 0.17); ctx.lineTo(bx + dir * s * 0.3, by + s * 0.17); ctx.closePath(); }, c.d, ink, lw * 0.8);
+  shape(ctx, () => { ctx.beginPath(); ctx.arc(bx, by, s * 0.08, 0, Math.PI * 2); }, c.b, ink, lw * 0.8);
+  // paws
+  for (const dir of [-1, 1]) shape(ctx, () => { ctx.beginPath(); ctx.ellipse(cx + dir * s * 0.34, cy + s * 0.92, s * 0.2, s * 0.15, 0, 0, Math.PI * 2); }, c.white, ink, lw);
+}
+const skIcon = {
+  heart: (ctx, x, y, s, c) => heart(ctx, x, y, s, c.a, c.ink, 3),
+  star: (ctx, x, y, s, c) => star(ctx, x, y, s * 1.15, c.d, c.ink, 3),
+  sparkle: (ctx, x, y, s, c) => sparkle(ctx, x, y, s * 1.25, c.c, c.ink, 3),
+  flower: (ctx, x, y, s, c) => flower(ctx, x, y, s * 1.2, c.a, c.d, c.ink, 3),
+};
+
+function sakuraWrapped(ctx, data, th, W, H, assets) {
+  const P = 56; const L = data.labels; const c = sk(th);
+  skBackground(ctx, W, H, c);
+  skDecor(ctx, c, [['sp', 1042, 318, 14, 'white'], ['st', 36, 672, 14, 'd'], ['he', 1042, 668, 12, 'a'], ['sp', 30, 1106, 14, 'white'], ['fl', 1040, 1322, 17, 'b']]);
+
+  // header
+  const tw = measure(ctx, up(L.title), 22, 'cute', 3) + 96;
+  skPill(ctx, P, 40, tw, 58, c, c.white);
+  flower(ctx, P + 36, 69, 17, c.a, c.d, c.ink, 2);
+  text(ctx, up(L.title), P + 64, 77, { size: 22, weight: 'cute', color: c.ink, track: 3 });
+  const mw = measure(ctx, data.monthLabel, 22, 'cute', 3) + 56;
+  skPill(ctx, W - P - mw, 40, mw, 58, c, c.b);
+  text(ctx, data.monthLabel, W - P - mw / 2, 77, { size: 22, weight: 'cute', color: c.white, align: 'center', track: 3, stroke: c.ink, strokeW: 5 });
+
+  // identity
+  skCard(ctx, P, 126, W - P * 2 - 9, 176, c);
+  skAvatar(ctx, assets.avatar, data.name, P + 104, 214, 56, c);
+  const lvTxt = `${up(L.level)} ${data.level}`;
+  const lw = measure(ctx, lvTxt, 24, 'cute', 2) + 92;
+  text(ctx, data.name, P + 206, 228, { size: 54, weight: 'cute', color: c.ink, maxW: W - P - 9 - 30 - lw - 24 - (P + 206) });
+  skPill(ctx, W - P - 9 - 30 - lw, 184, lw, 62, c, c.d);
+  star(ctx, W - P - 9 - 30 - lw + 38, 215, 17, c.white, c.ink, 3);
+  text(ctx, lvTxt, W - P - 9 - 30 - lw + 66, 223, { size: 24, weight: 'cute', color: c.ink, track: 2 });
+
+  // hero
+  const hy = 332, hh = 324;
+  skCard(ctx, P, hy, W - P * 2 - 9, hh, c, { fill: c.a, shadow: c.b, r: 48 });
+  skDecor(ctx, c, [['sp', P + 34, hy + 40, 15, 'white'], ['he', P + 664, hy + 56, 13, 'white'], ['st', P + 600, hy + 118, 12, 'd'], ['sp', P + 700, hy + 190, 12, 'white']]);
+  hero(ctx, data, { x: P + 50, base: hy + 226, maxHs: 262, us: 84, availW: 620, track: 0, ink: c.white, hUnit: c.white, mInk: c.white, gap: 20, weight: 'cute', stroke: c.ink, strokeW: 12, cap: 0.7 });
+  const lbl = L.hero; const lbw = measure(ctx, lbl, 28, 'cute') + 56;
+  skPill(ctx, P + 40, hy + hh - 74, lbw, 54, c, c.white, 3);
+  text(ctx, lbl, P + 40 + lbw / 2, hy + hh - 37, { size: 28, weight: 'cute', color: c.ink, align: 'center' });
+  cat(ctx, W - P - 9 - 168, hy + hh - 146, 112, c);
+
+  // chart
+  const cy0 = 686, chh = 232;
+  skCard(ctx, P, cy0, W - P * 2 - 9, chh, c);
+  skIcon.sparkle(ctx, P + 52, cy0 + 50, 16, c);
+  text(ctx, L.daily, P + 84, cy0 + 60, { size: 28, weight: 'cute', color: c.ink });
+  const chip = `${data.activeDays} ${L.days}`; const cw = measure(ctx, chip, 22, 'cute') + 44;
+  skPill(ctx, W - P - 9 - 36 - cw, cy0 + 24, cw, 46, c, c.c, 3);
+  text(ctx, chip, W - P - 9 - 36 - cw / 2, cy0 + 56, { size: 22, weight: 'cute', color: c.ink, align: 'center' });
+  const n = data.daysInMonth || 30; const bx = P + 40; const bw = W - P * 2 - 9 - 80; const gap = 7; const barW = (bw - gap * (n - 1)) / n;
+  const by = new Map(data.days.map((d) => [d.d, d.sec])); const max = Math.max(1, ...data.days.map((d) => d.sec));
+  let bestDay = -1; let bestSec = 0; for (const [d, sec] of by) if (sec > bestSec) { bestSec = sec; bestDay = d; }
+  const palette = [c.a, c.b, c.c, c.d]; const baseY = cy0 + chh - 34;
+  for (let d = 1; d <= n; d++) {
+    const sec = by.get(d) || 0; const bh = sec ? Math.max(14, (sec / max) * 92) : 8;
+    const x = bx + (d - 1) * (barW + gap);
+    box(ctx, x, baseY - bh, barW, bh, { r: barW / 2, fill: sec ? palette[(d - 1) % 4] : c.dot, stroke: sec ? c.ink : null, line: 2.5 });
+    if (d === bestDay) heart(ctx, x + barW / 2, baseY - bh - 20, 11, c.a, c.ink, 3);
+  }
+
+  // stats
+  const sy = 946, sh = 142; const sw = (W - P * 2 - 9 - 40) / 3;
+  [[`${data.bestStreak}`, L.streak, c.d, 'star'], [`#${data.rank}`, L.rank, c.c, 'heart'], [fmtXp(data.xp || 0), L.xp, c.b, 'sparkle']].forEach(([v, label, fill, icon], k) => {
+    const x = P + k * (sw + 20);
+    skCard(ctx, x, sy, sw, sh, c, { fill, shadow: c.white, r: 34, off: 7 });
+    skIcon[icon](ctx, x + 40, sy + 42, 15, c);
+    text(ctx, label, x + 66, sy + 50, { size: 18, weight: 'cute', color: c.ink, maxW: sw - 84 });
+    text(ctx, v, x + 28, sy + 114, { size: 60, weight: 'cute', color: c.white, stroke: c.ink, strokeW: 9, maxW: sw - 56 });
+  });
+
+  // friends + channel
+  const fy = 1118, fh = 178; const fw = 596;
+  skCard(ctx, P, fy, fw, fh, c, { r: 34, off: 7 });
+  skIcon.heart(ctx, P + 44, fy + 40, 12, c);
+  text(ctx, L.friends, P + 70, fy + 48, { size: 22, weight: 'cute', color: c.ink });
+  assets.friends.slice(0, 3).forEach((f, k) => {
+    const cx = P + 56 + k * 190;
+    skAvatar(ctx, f.img, f.name, cx, fy + 112, 26, c, [c.a, c.b, c.c][k]);
+    text(ctx, f.name, cx + 52, fy + 119, { size: 19, weight: 'cute', color: c.ink, maxW: 92 });
+  });
+  if (!data.friends.length) text(ctx, L.nofriends, P + 36, fy + 118, { size: 22, weight: 'cutemed', color: c.ink, alpha: 0.6 });
+  const cx0 = P + fw + 24; const cwid = W - P - 9 - cx0;
+  skCard(ctx, cx0, fy, cwid, fh, c, { r: 34, off: 7, fill: c.white });
+  skIcon.star(ctx, cx0 + 42, fy + 40, 12, c);
+  text(ctx, L.channel, cx0 + 68, fy + 48, { size: 22, weight: 'cute', color: c.ink, maxW: cwid - 90 });
+  if (data.channel) {
+    text(ctx, `# ${data.channel.name}`, cx0 + 30, fy + 106, { size: 32, weight: 'cute', color: c.ink, maxW: cwid - 56 });
+    skPill(ctx, cx0 + 28, fy + 122, measure(ctx, hm(data.channel.sec), 22, 'cute') + 36, 40, c, c.d, 3);
+    text(ctx, hm(data.channel.sec), cx0 + 28 + (measure(ctx, hm(data.channel.sec), 22, 'cute') + 36) / 2, fy + 151, { size: 22, weight: 'cute', color: c.ink, align: 'center' });
+  } else text(ctx, '—', cx0 + 30, fy + 110, { size: 32, weight: 'cute', color: c.ink, alpha: 0.5 });
+  text(ctx, 'GIGGLO  /  VOICE ARENA', W / 2, H - 22, { size: 14, weight: 'cute', color: c.ink, align: 'center', track: 4, alpha: 0.55 });
+}
+
+function sakuraProfile(ctx, data, th, W, H, assets) {
+  const L = data.labels; const c = sk(th);
+  skBackground(ctx, W, H, c);
+  skDecor(ctx, c, [['sp', 968, 36, 16, 'white'], ['st', 30, 392, 13, 'd']]);
+  skCard(ctx, 24, 24, W - 62, H - 62, c, { r: 40 });
+  skAvatar(ctx, assets.avatar, data.name, 150, 138, 76, c);
+  skPill(ctx, 150 - 62, 218, 124, 52, c, c.d);
+  star(ctx, 150 - 32, 244, 14, c.white, c.ink, 3);
+  text(ctx, `${up(L.lv)} ${data.level}`, 150 + 14, 252, { size: 22, weight: 'cute', color: c.ink, align: 'center', track: 1 });
+  text(ctx, up(L.title), 296, 70, { size: 17, weight: 'cute', color: c.a, track: 4 });
+  text(ctx, data.name, 296, 128, { size: 52, weight: 'cute', color: c.ink, maxW: 460 });
+  text(ctx, `${data.xpInto.toLocaleString('en-US')} / ${data.xpNeed.toLocaleString('en-US')} XP`, 296, 168, { size: 22, weight: 'cutemed', color: c.ink, alpha: 0.7 });
+  const bw = 540; const frac = Math.min(1, data.xpInto / Math.max(1, data.xpNeed));
+  box(ctx, 296, 184, bw, 30, { r: 15, fill: c.dot, stroke: c.ink, line: 3 });
+  box(ctx, 296, 184, Math.max(30, bw * frac), 30, { r: 15, fill: c.a, stroke: c.ink, line: 3 });
+  star(ctx, 296 + Math.max(30, bw * frac) - 4, 199, 17, c.d, c.ink, 3);
+  cat(ctx, W - 134, 124, 62, c);
+  const stats = [[L.total, hm(data.totalSec), c.a, 'heart'], [L.today, hm(data.todaySec), c.b, 'sparkle'], [L.streak, `${data.streak}`, c.d, 'star'], [L.rank, `#${data.rank}`, c.c, 'flower']];
+  const sw = (W - 62 - 56 - 3 * 14) / 4;
+  stats.forEach(([label, v, fill, icon], k) => {
+    const x = 52 + k * (sw + 14); const y = 272;
+    box(ctx, x, y, sw, 96, { r: 26, fill, stroke: c.ink, line: 3 });
+    skIcon[icon](ctx, x + 30, y + 30, 12, c);
+    text(ctx, up(label), x + 52, y + 36, { size: 14, weight: 'cute', color: c.ink, track: 1, maxW: sw - 66 });
+    text(ctx, v, x + 20, y + 82, { size: 36, weight: 'cute', color: c.white, stroke: c.ink, strokeW: 7, maxW: sw - 36 });
+  });
+}
+
 /* ------------------------------ registry ------------------------------ */
 export const DESIGNS = {
   noir: { name: 'Noir', wrapped: noirWrapped, profile: noirProfile },
   poster: { name: 'Poster', wrapped: posterWrapped, profile: posterProfile },
   paper: { name: 'Paper', wrapped: paperWrapped, profile: paperProfile },
   blocks: { name: 'Blocks', wrapped: blocksWrapped, profile: blocksProfile },
+  sakura: { name: 'Sakura', wrapped: sakuraWrapped, profile: sakuraProfile, fonts: [...BASE_FONTS, 'cute'] },
 };
-// the look used by /voice me and /voice wrapped; VOICE_CARD_DESIGN (noir | poster | paper | blocks) overrides it without a code change
+// the look used by /voice me and /voice wrapped; VOICE_CARD_DESIGN (noir | poster | paper | blocks | sakura) overrides it without a code change
 export const DEFAULT_DESIGN = DESIGNS[process.env.VOICE_CARD_DESIGN] ? process.env.VOICE_CARD_DESIGN : 'noir';
 
 const assetsFor = (data) => ({ avatar: data.avatar || null, friends: (data.friends || []).map((f) => ({ ...f, img: f.avatar || null })) });
@@ -499,9 +761,9 @@ const assetsFor = (data) => ({ avatar: data.avatar || null, friends: (data.frien
  *         friends: [{ name, avatar, sec }], channel: { name, sec } | null, labels }
  */
 export async function drawWrapped(data, themeId = THEME_ORDER[0], designId = DEFAULT_DESIGN) {
-  await ensureFonts();
-  const th = THEMES[themeId] || THEMES[THEME_ORDER[0]];
   const design = DESIGNS[designId] || DESIGNS[DEFAULT_DESIGN];
+  await ensureFonts(design.fonts || BASE_FONTS);
+  const th = themeOf(themeId);
   setLocale(data.lang);
   const W = 1080, H = 1350;
   const cv = createCanvas(W, H); const ctx = cv.getContext('2d');
@@ -511,9 +773,9 @@ export async function drawWrapped(data, themeId = THEME_ORDER[0], designId = DEF
 
 /** Profile card, 1000x420. data: { name, avatar, level, xp, xpInto, xpNeed, totalSec, todaySec, streak, bestStreak, rank, labels } */
 export async function drawProfile(data, themeId = THEME_ORDER[0], designId = DEFAULT_DESIGN) {
-  await ensureFonts();
-  const th = THEMES[themeId] || THEMES[THEME_ORDER[0]];
   const design = DESIGNS[designId] || DESIGNS[DEFAULT_DESIGN];
+  await ensureFonts(design.fonts || BASE_FONTS);
+  const th = themeOf(themeId);
   setLocale(data.lang);
   const W = 1000, H = 420;
   const cv = createCanvas(W, H); const ctx = cv.getContext('2d');
