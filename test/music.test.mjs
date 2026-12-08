@@ -1,0 +1,256 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
+
+const realG = globalThis.__G;
+
+// --- fakes for everything music.mjs touches ----------------------------------------------------------
+const dl = {
+  searches: [], streams: [], failYoutube: false, results: () => [], soundcloud: [],
+  async search(q, o) {
+    dl.searches.push({ q, o });
+    return o?.source?.soundcloud ? dl.soundcloud : dl.results(q, o);
+  },
+  async stream(url) {
+    dl.streams.push(url);
+    if (dl.failYoutube) throw new Error('blocked');
+    return { stream: { once() {} }, type: 'opus' };
+  },
+  async getFreeClientID() { return 'scid'; },
+  async setToken() {},
+};
+mock.module('play-dl', () => ({ default: dl }));
+
+const players = [];
+class FakePlayer {
+  handlers = {}; played = [];
+  constructor() { players.push(this); }
+  on(ev, fn) { (this.handlers[ev] ||= []).push(fn); return this; }
+  play(r) { this.played.push(r); }
+  stop() {} pause() { this.paused = true; } unpause() { this.paused = false; }
+}
+mock.module('@discordjs/voice', () => ({
+  joinVoiceChannel: () => ({ subscribe() {}, on() {}, destroy() {} }),
+  createAudioPlayer: () => new FakePlayer(),
+  createAudioResource: (stream) => ({ stream, playbackDuration: 100, volume: { setVolume() {} }, playStream: { once() {}, destroy() {} } }),
+  AudioPlayerStatus: { Idle: 'idle' },
+  VoiceConnectionStatus: { Ready: 'ready', Disconnected: 'disconnected', Signalling: 's', Connecting: 'c' },
+  entersState: async () => {},
+}));
+
+const commands = {};
+class Opt {
+  setName() { return this; } setDescription() { return this; } setRequired() { return this; } setMaxLength() { return this; }
+  setMinValue() { return this; } setMaxValue() { return this; } addChoices() { return this; }
+}
+class FakeSCB {
+  setName(n) { this.name = n; return this; } setDescription() { return this; }
+  addStringOption(fn) { fn(new Opt()); return this; } addIntegerOption(fn) { fn(new Opt()); return this; }
+}
+const embed = () => {
+  const e = { data: {} };
+  for (const k of ['Title', 'Description', 'Footer', 'Thumbnail']) e[`set${k}`] = (v) => { e.data[k.toLowerCase()] = v; return e; };
+  return e;
+};
+const settings = { music_idle_minutes: 2, music_max_queue: 100, music_default_volume: 80, command_prefix: '!' };
+globalThis.__G = {
+  def: (o) => { commands[o.data.name] = o; },
+  embed: async () => embed(),
+  L: async (gid, key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
+  get: async (gid, key) => settings[key],
+  tup: (en) => en,
+  SCB: FakeSCB,
+  client: { user: { id: 'bot' } },
+  SETTINGS: [], byKey: {}, CATEGORIES: {}, STR: {},
+  ephemeralL: async (gid, key) => ({ content: key, ephemeral: true }),
+};
+
+// --- fake Spotify (via global fetch) -------------------------------------------------------------------
+const TRACK = 'aaaaaaaaaaaaaaaaaaaaaa';
+const ALBUM = 'bbbbbbbbbbbbbbbbbbbbbb';
+const LIST = 'cccccccccccccccccccccc';
+const api = (id, name, artist, sec = 200) => ({
+  type: 'track', id, name, artists: [{ name: artist }], duration_ms: sec * 1000,
+  external_urls: { spotify: `https://open.spotify.com/track/${id}` }, album: { name: 'Alb', images: [{ url: 'big' }, { url: 'mid' }] },
+});
+const res = (body, status = 200) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) });
+let spotifyCalls = [];
+let spotifyDown = false;
+let playlistOk = true;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.includes('api-v2.soundcloud.com/resolve')) {
+    return res({ kind: 'track', media: { transcodings: [{ format: { protocol: 'progressive' }, url: 'https://api-v2.soundcloud.com/media/x/stream' }] } });
+  }
+  if (u.includes('api-v2.soundcloud.com/media')) return res({ url: 'https://cdn.example/x.mp3' });
+  spotifyCalls.push(u);
+  if (spotifyDown) return res({}, 500);
+  if (u.includes('accounts.spotify.com')) return res({ access_token: 't', expires_in: 3600 });
+  const { pathname, searchParams } = new URL(u);
+  if (pathname === '/v1/search') {
+    const q = searchParams.get('q');
+    return res({ tracks: { items: q === 'nothing here' ? [] : [api(TRACK, 'Blinding Lights', 'The Weeknd')] } });
+  }
+  if (pathname === `/v1/tracks/${TRACK}`) return res(api(TRACK, 'Blinding Lights', 'The Weeknd'));
+  if (pathname === `/v1/albums/${ALBUM}`) {
+    return res({ name: 'Album', images: [{ url: 'cover' }], tracks: { items: [api('t1', 'One', 'A'), api('t2', 'Two', 'A'), api('t3', 'Three', 'A')], next: null } });
+  }
+  if (pathname.startsWith(`/v1/playlists/${LIST}`)) return playlistOk ? res({ items: [{ item: api('p1', 'P1', 'B') }], next: null }) : res({}, 403);
+  return res({}, 404);
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (fn()) return; await sleep(25); }
+  throw new Error('timeout');
+}
+
+function interaction(query) {
+  const out = { replies: [], sent: [] };
+  out.i = {
+    guildId: 'g1', user: { username: 'aubi' },
+    options: { getString: () => query, getInteger: () => 50 },
+    member: { voice: { channelId: 'vc1', channel: { id: 'vc1', guild: { id: 'g1', voiceAdapterCreator: {} }, permissionsFor: () => ({ has: () => true }) } } },
+    channel: { send: async (p) => { out.sent.push(p); } },
+    deferReply: async () => {},
+    editReply: async (p) => { out.replies.push(p); },
+    reply: async (p) => { out.replies.push(p); },
+  };
+  return out;
+}
+const play = async (query) => { const t = interaction(query); await commands.play.execute(t.i); return t; };
+
+const YT = (title, sec, extra = {}) => ({ url: `https://youtu.be/${title.replace(/\W+/g, '')}`, title, durationInSec: sec, ...extra });
+
+beforeAll(async () => { await import('../music.mjs'); });
+
+function reset() {
+  dl.searches = []; dl.streams = []; dl.failYoutube = false; dl.soundcloud = []; dl.results = () => [];
+  spotifyCalls = []; spotifyDown = false; playlistOk = true;
+  process.env.SPOTIFY_CLIENT_ID = 'cid'; process.env.SPOTIFY_CLIENT_SECRET = 'sec';
+}
+afterEach(async () => {
+  const t = interaction('');
+  await commands.stop.execute(t.i);
+  reset();
+});
+
+describe('Spotify is the front door', () => {
+  test('a song name is searched on Spotify and the audio is matched by length', async () => {
+    reset();
+    dl.results = () => [YT('Blinding Lights (Live)', 200), YT('Blinding Lights - Official Audio', 202, { channel: { name: 'The Weeknd - Topic' } }), YT('Blinding Lights 10 hours', 36000)];
+    const t = await play('blinding lights');
+    await until(() => dl.streams.length > 0);
+    expect(spotifyCalls.some((u) => u.includes('/v1/search'))).toBe(true);
+    expect(dl.searches[0].q).toBe('The Weeknd Blinding Lights');
+    expect(dl.streams[0]).toBe('https://youtu.be/BlindingLightsOfficialAudio');
+    const em = t.replies[0].embeds[0].data;
+    expect(em.description).toContain('[Blinding Lights — The Weeknd](https://open.spotify.com/track/' + TRACK + ')');
+    expect(em.description).toContain('3:20');
+    expect(em.thumbnail).toBe('mid');
+    expect(em.footer).toEqual({ text: 'Spotify' });
+  });
+
+  test('a Spotify track link plays that exact track', async () => {
+    reset();
+    dl.results = () => [YT('Blinding Lights', 200)];
+    const t = await play(`https://open.spotify.com/track/${TRACK}?si=abc`);
+    await until(() => dl.streams.length > 0);
+    expect(spotifyCalls.some((u) => u.includes(`/v1/tracks/${TRACK}`))).toBe(true);
+    expect(t.replies[0].embeds[0].data.title).toBe('mu_title');
+  });
+
+  test('an album queues every track but only looks up audio when each one is about to play', async () => {
+    reset();
+    dl.results = () => [YT('x', 200)];
+    const t = await play(`https://open.spotify.com/album/${ALBUM}`);
+    await until(() => dl.streams.length > 0);
+    expect(t.replies[0].content).toContain('mu_added_many:{"n":2}');
+    expect(dl.searches.filter((s) => s.o?.source?.youtube).length).toBe(1);
+  });
+
+  test('only Spotify links are accepted: YouTube and SoundCloud links are refused', async () => {
+    reset();
+    for (const link of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://soundcloud.com/a/b', 'https://example.com/song.mp3']) {
+      const t = await play(link);
+      expect(t.replies[0]).toBe('mu_only_spotify');
+    }
+    expect(spotifyCalls.length).toBe(0);
+    expect(dl.searches.length).toBe(0);
+  });
+
+  test('nothing found on Spotify -> not found', async () => {
+    reset();
+    expect((await play('nothing here')).replies[0]).toBe('mu_not_found');
+    expect(dl.searches.length).toBe(0);
+  });
+
+  test('a playlist Spotify will not let the bot read gets its own message; a readable one plays', async () => {
+    reset();
+    playlistOk = false;
+    expect((await play(`https://open.spotify.com/playlist/${LIST}`)).replies[0]).toBe('mu_playlist_limited');
+    playlistOk = true;
+    dl.results = () => [YT('P1', 200)];
+    const ok = await play(`https://open.spotify.com/playlist/${LIST}`);
+    await until(() => dl.streams.length > 0);
+    expect(ok.replies[0].embeds[0].data.description).toContain('P1');
+  });
+});
+
+describe('without keys, or when Spotify is down', () => {
+  test('no keys: song names still play through the audio sources', async () => {
+    reset();
+    delete process.env.SPOTIFY_CLIENT_ID; delete process.env.SPOTIFY_CLIENT_SECRET;
+    dl.results = () => [YT('Some Song', 180)];
+    await play('some song');
+    await until(() => dl.streams.length > 0);
+    expect(dl.searches[0].q).toBe('some song');
+    expect(spotifyCalls.length).toBe(0);
+  });
+
+  test('no keys: a Spotify link says Spotify is unavailable', async () => {
+    reset();
+    delete process.env.SPOTIFY_CLIENT_ID; delete process.env.SPOTIFY_CLIENT_SECRET;
+    expect((await play(`https://open.spotify.com/track/${TRACK}`)).replies[0]).toBe('mu_spotify_fail');
+  });
+
+  test('Spotify errors: names fall back to the audio search, links report the problem', async () => {
+    reset();
+    spotifyDown = true;
+    dl.results = () => [YT('Blinding Lights', 200)];
+    await play('blinding lights');
+    await until(() => dl.streams.length > 0);
+    expect(dl.searches[0].q).toBe('blinding lights');
+    expect((await play(`https://open.spotify.com/track/${TRACK}`)).replies[0]).toBe('mu_spotify_fail');
+  });
+});
+
+describe('playback', () => {
+  test('commands that need a voice channel / a session are still guarded', async () => {
+    reset();
+    const t = interaction('x');
+    t.i.member.voice.channel = null;
+    await commands.play.execute(t.i);
+    expect(t.replies[0]).toMatchObject({ content: 'mu_need_voice' });
+    const s = interaction('');
+    await commands.skip.execute(s.i);
+    expect(s.replies[0]).toMatchObject({ content: 'mu_nothing' });
+  });
+
+  test('YouTube blocked: the song still plays from SoundCloud (kept last: it trips the 10 min YouTube pause)', async () => {
+    reset();
+    dl.failYoutube = true;
+    dl.results = () => [YT('Blinding Lights', 200), YT('Blinding Lights 2', 201)];
+    dl.soundcloud = [{ permalink: 'https://soundcloud.com/the-weeknd/blinding-lights', durationInMs: 200000 }];
+    const t = await play('blinding lights');
+    await until(() => players.some((p) => p.played.some((r) => r.stream === 'https://cdn.example/x.mp3')));
+    expect(dl.streams.length).toBe(2);
+    expect(t.sent.some((m) => String(m.content || '').includes('mu_play_error'))).toBe(false);
+  });
+});
+
+afterAll(() => {
+  // this file stubs globals; leave them as other test files expect to find them
+  globalThis.fetch = realFetch;
+  globalThis.__G = realG;
+});
