@@ -8,6 +8,7 @@ import {
 } from "@discordjs/voice";
 import m from "play-dl";
 import { youtube as yt } from "./youtube.mjs";
+import { audius, matchesSong, isAudiusUrl } from "./audius.mjs";
 import { createLimiter, pgStore } from "./music-limit.mjs";
 import { createSpotify, parseSpotify, isShortLink, rankCandidates, searchQueryFor } from "./spotify.mjs";
 
@@ -208,7 +209,7 @@ async function C(e) {
     const l = await m.search(a, { limit: 4, source: { soundcloud: "tracks" } });
     for (const i of l) {
       const pu = i.permalink || i.url;
-      n.some((u) => u.url === pu) || n.push({ url: pu, source: "soundcloud", durSec: Math.floor((i.durationInMs || 0) / 1e3) });
+      n.some((u) => u.url === pu) || n.push({ url: pu, source: "soundcloud", title: i.name || "", channel: { name: i.user?.name || "" }, durSec: Math.floor((i.durationInMs || 0) / 1e3) });
     }
     if (n.length) break;
   }
@@ -253,7 +254,7 @@ function E(e, t, n) {
       }
     };
     try {
-      const c = /soundcloud\.com/.test(t) ? await scStream(t) : await yt.stream(t);
+      const c = /soundcloud\.com/.test(t) ? await scStream(t) : isAudiusUrl(t) ? { stream: t, type: "arbitrary" } : await yt.stream(t);
       ((i = O(c.stream, { inputType: c.type, inlineVolume: !0 })),
         i.volume?.setVolume(n / 100),
         c.stream.once?.("error", y),
@@ -295,9 +296,24 @@ async function ee(e, t) {
     }
     tried && (M = Date.now() + 10 * 6e4);
   }
+  try {
+    const hits = (await audius.search(t.query)).filter((c) => matchesSong(c, want));
+    for (const c of hits.slice(0, 2))
+      try {
+        await E(e, c.url, e.volume);
+        t.dur === "?" && c.durationInSec && (t.dur = k(c.durationInSec));
+        console.log("[music] playing from audius:", t.title);
+        return;
+      } catch (a) {
+        last = a;
+        console.error("[music] audius candidate failed:", c.title, a?.message);
+      }
+  } catch (a) {
+    console.error("[music] audius search failed:", a?.message);
+  }
   let n = [];
   try {
-    n = await C(t.query);
+    n = (await C(t.query)).filter((c) => matchesSong(c, want)); // only the song that was asked for
   } catch (a) {
     last = a;
     console.error("[music] soundcloud search failed:", a?.message);

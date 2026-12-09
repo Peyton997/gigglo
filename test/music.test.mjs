@@ -77,15 +77,18 @@ const api = (id, name, artist, sec = 200) => ({
 });
 const res = (body, status = 200) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) });
 let spotifyCalls = [];
+let audiusData = [];
+const audiusCalls = [];
 let spotifyDown = false;
 let playlistOk = true;
 const realFetch = globalThis.fetch;
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url) => {  // eslint-disable-line
   const u = String(url);
   if (u.includes('api-v2.soundcloud.com/resolve')) {
     return res({ kind: 'track', media: { transcodings: [{ format: { protocol: 'progressive' }, url: 'https://api-v2.soundcloud.com/media/x/stream' }] } });
   }
   if (u.includes('api-v2.soundcloud.com/media')) return res({ url: 'https://cdn.example/x.mp3' });
+  if (u.includes('api.audius.co')) { audiusCalls.push(u); return res({ data: audiusData }); }
   spotifyCalls.push(u);
   if (spotifyDown) return res({}, 500);
   if (u.includes('accounts.spotify.com')) return res({ access_token: 't', expires_in: 3600 });
@@ -130,7 +133,7 @@ beforeAll(async () => { await import('../music.mjs'); });
 
 function reset() {
   yt.searches = []; yt.streams = []; yt.fail = false; yt.results = () => []; dl.soundcloud = [];
-  spotifyCalls = []; spotifyDown = false; playlistOk = true;
+  spotifyCalls = []; spotifyDown = false; playlistOk = true; audiusData = []; audiusCalls.length = 0;
   process.env.SPOTIFY_CLIENT_ID = 'cid'; process.env.SPOTIFY_CLIENT_SECRET = 'sec';
   process.env.MUSIC_DAILY_LIMIT_USER = '0'; process.env.MUSIC_DAILY_LIMIT_GLOBAL = '0'; delete process.env.OWNER_IDS;
 }
@@ -281,11 +284,38 @@ describe('playback', () => {
     reset();
     yt.fail = true;
     yt.results = () => [YT('Blinding Lights', 200), YT('Blinding Lights 2', 201)];
-    dl.soundcloud = [{ permalink: 'https://soundcloud.com/the-weeknd/blinding-lights', durationInMs: 200000 }];
+    dl.soundcloud = [
+      { permalink: 'https://soundcloud.com/someone/blinding-lights-remix', name: 'Totally Different Song', user: { name: 'Someone' }, durationInMs: 200000 },
+      { permalink: 'https://soundcloud.com/the-weeknd/blinding-lights', name: 'Blinding Lights', user: { name: 'The Weeknd' }, durationInMs: 200000 },
+    ];
     const t = await play('blinding lights');
     await until(() => players.some((p) => p.played.some((r) => r.stream === 'https://cdn.example/x.mp3')));
     expect(yt.streams.length).toBe(2);
     expect(t.sent.some((m) => String(m.content || '').includes('mu_play_error'))).toBe(false);
+  });
+});
+
+describe('Audius backup (YouTube is already paused by the test above)', () => {
+  const au = (id, title, user, duration) => ({ id, title, duration, is_streamable: true, user: { name: user } });
+
+  test('plays the matching Audius track when YouTube is down', async () => {
+    reset();
+    yt.fail = true;
+    audiusData = [au('zz1', 'Blinding Lights (Remix)', 'Random Dj', 200), au('zz2', 'Blinding Lights', 'The Weeknd Fan', 201)];
+    yt.results = () => [];
+    await play('blinding lights');
+    await until(() => players.some((p) => p.played.some((r) => String(r.stream).includes('/tracks/zz2/stream'))));
+    expect(audiusCalls[0]).toContain('query=The+Weeknd+Blinding+Lights');
+  });
+
+  test('a look-alike by someone else is never played', async () => {
+    reset();
+    yt.fail = true;
+    audiusData = [au('no1', 'Blinding Lights', 'Some Cover Band', 200), au('no2', 'Dracula', 'Tame Impala', 200)];
+    dl.soundcloud = [];
+    const t = await play('blinding lights');
+    await until(() => t.sent.some((m) => String(m.content || '').includes('mu_play_error')));
+    expect(players.some((p) => p.played.some((r) => String(r.stream).includes('/tracks/no')))).toBe(false);
   });
 });
 
