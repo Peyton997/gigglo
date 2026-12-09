@@ -8,6 +8,8 @@ import {
 } from "@discordjs/voice";
 import m from "play-dl";
 import { youtube as yt } from "./youtube.mjs";
+import { audius, matchesSong, isAudiusUrl } from "./audius.mjs";
+import { createLimiter, pgStore } from "./music-limit.mjs";
 import { createSpotify, parseSpotify, isShortLink, rankCandidates, searchQueryFor } from "./spotify.mjs";
 
 // Music: Spotify is the front door (search, links, cover art, track info). Spotify never hands out audio,
@@ -98,6 +100,21 @@ const I = (e) => {
       "❌ Spotify doesn't let me read that playlist. Try an album, a single song or a song name.",
       "❌ Spotify bu çalma listesini okumama izin vermiyor. Albüm, tek şarkı veya şarkı adı dene.",
       "❌ Spotify bu pleylisti oxumağa icazə vermir. Albom, tək mahnı və ya mahnı adı yoxla.",
+    ),
+    mu_limit_user: s(
+      "⏳ You've used your {max} songs for today. It resets <t:{reset}:R>.",
+      "⏳ Bugünkü {max} şarkı hakkını kullandın. <t:{reset}:R> yenilenir.",
+      "⏳ Bugünkü {max} mahnı haqqını istifadə etdin. <t:{reset}:R> yenilənir.",
+    ),
+    mu_limit_global: s(
+      "⏳ The bot has reached its daily music limit. It resets <t:{reset}:R>.",
+      "⏳ Bot bugünkü müzik sınırına ulaştı. <t:{reset}:R> yenilenir.",
+      "⏳ Bot bugünkü musiqi limitinə çatdı. <t:{reset}:R> yenilənir.",
+    ),
+    mu_limit_trimmed: s(
+      "ℹ️ Only {n} songs fit in today's limit.",
+      "ℹ️ Bugünkü hakkına sadece {n} şarkı sığdı.",
+      "ℹ️ Bugünkü haqqına yalnız {n} mahnı sığdı.",
     ),
     mu_not_found: s("❌ No results found.", "❌ Sonuç bulunamadı.", "❌ Nəticə tapılmadı."),
     mu_connect_fail: s("❌ I couldn't connect to the voice channel.", "❌ Ses kanalına bağlanamadım.", "❌ Səs kanalına qoşula bilmədim."),
@@ -192,7 +209,7 @@ async function C(e) {
     const l = await m.search(a, { limit: 4, source: { soundcloud: "tracks" } });
     for (const i of l) {
       const pu = i.permalink || i.url;
-      n.some((u) => u.url === pu) || n.push({ url: pu, source: "soundcloud", durSec: Math.floor((i.durationInMs || 0) / 1e3) });
+      n.some((u) => u.url === pu) || n.push({ url: pu, source: "soundcloud", title: i.name || "", channel: { name: i.user?.name || "" }, durSec: Math.floor((i.durationInMs || 0) / 1e3) });
     }
     if (n.length) break;
   }
@@ -237,7 +254,7 @@ function E(e, t, n) {
       }
     };
     try {
-      const c = /soundcloud\.com/.test(t) ? await scStream(t) : await yt.stream(t);
+      const c = /soundcloud\.com/.test(t) ? await scStream(t) : isAudiusUrl(t) ? { stream: t, type: "arbitrary" } : await yt.stream(t);
       ((i = O(c.stream, { inputType: c.type, inlineVolume: !0 })),
         i.volume?.setVolume(n / 100),
         c.stream.once?.("error", y),
@@ -279,9 +296,24 @@ async function ee(e, t) {
     }
     tried && (M = Date.now() + 10 * 6e4);
   }
+  try {
+    const hits = (await audius.search(t.query)).filter((c) => matchesSong(c, want));
+    for (const c of hits.slice(0, 2))
+      try {
+        await E(e, c.url, e.volume);
+        t.dur === "?" && c.durationInSec && (t.dur = k(c.durationInSec));
+        console.log("[music] playing from audius:", t.title);
+        return;
+      } catch (a) {
+        last = a;
+        console.error("[music] audius candidate failed:", c.title, a?.message);
+      }
+  } catch (a) {
+    console.error("[music] audius search failed:", a?.message);
+  }
   let n = [];
   try {
-    n = await C(t.query);
+    n = (await C(t.query)).filter((c) => matchesSong(c, want)); // only the song that was asked for
   } catch (a) {
     last = a;
     console.error("[music] soundcloud search failed:", a?.message);
@@ -299,6 +331,8 @@ async function ee(e, t) {
 
 // --- Spotify front door ---------------------------------------------------------------------------------
 const sp = createSpotify();
+let limiter = null;
+const getLimiter = () => (limiter ||= createLimiter(j.sql ? { store: pgStore(j.sql) } : {}));
 class MusicError extends Error {
   constructor(code) {
     super(code);
@@ -493,7 +527,16 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
     const d = Number(await S(t, "music_max_queue")) || 100,
       y = d - (u ? u.songs.length : 0);
     if (y <= 0) return e.editReply(await r(t, "mu_queue_full", { max: d }));
-    const c = i.songs.slice(0, y);
+    let c = i.songs.slice(0, y),
+      trimmed = !1;
+    try {
+      const lim = await getLimiter().check(e.user.id, c.length);
+      if (!lim.allowed)
+        return e.editReply(await r(t, lim.reason === "global" ? "mu_limit_global" : "mu_limit_user", { max: lim.max, reset: lim.reset }));
+      lim.allowed < c.length && ((c = c.slice(0, lim.allowed)), (trimmed = !0));
+    } catch (g) {
+      console.error("[music] limit check failed:", g?.message); // never block music because the counter is down
+    }
     if (u) u.text = e.channel;
     else {
       ((u = new te(t, e.channel)), (u.volume = Number(await S(t, "music_default_volume")) || 80), _.set(t, u));
@@ -503,7 +546,13 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
         return (console.error("[music] connect failed:", g?.message), u.destroy(), e.editReply(await r(t, "mu_connect_fail")));
       }
     }
-    const R = !u.current && u.songs.length === 0,
+    try {
+      await getLimiter().commit(e.user.id, c.length);
+    } catch (g) {
+      console.error("[music] limit count failed:", g?.message);
+    }
+    const note = trimmed ? `\n${await r(t, "mu_limit_trimmed", { n: c.length })}` : "",
+      R = !u.current && u.songs.length === 0,
       P = u.songs.length + 1;
     if ((u.songs.push(...c), R)) {
       ((u.skipAnnounce = !0), u.next());
@@ -512,12 +561,12 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
           ? `
 ${await r(t, "mu_added_many", { n: c.length - 1 })}`
           : "";
-      return e.editReply({ embeds: [await nowEmbed(t, c[0])], content: A || void 0 });
+      return e.editReply({ embeds: [await nowEmbed(t, c[0])], content: A + note || void 0 });
     }
     return e.editReply(
-      i.many || c.length > 1
+      (i.many || c.length > 1
         ? await r(t, "mu_added_many", { n: c.length })
-        : await r(t, "mu_added", { pos: P, title: c[0].title, dur: c[0].dur }),
+        : await r(t, "mu_added", { pos: P, title: c[0].title, dur: c[0].dur })) + note,
     );
   },
 }),
