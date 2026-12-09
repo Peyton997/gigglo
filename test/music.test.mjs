@@ -58,13 +58,24 @@ let searchData = [];
 let resolveData = null;
 let playlistData = [];
 let apiDown = false;
+let audiusDown = false;
+let jamendoData = [];
 let streamFails = 0; // how many stream requests answer 500 before one works
 const apiCalls = [];
 const streamed = [];
 globalThis.fetch = async (url) => {
   const u = new URL(String(url));
+  if (u.hostname === 'api.jamendo.com') {
+    apiCalls.push('jamendo');
+    if (apiDown) return res(null, 503);
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ headers: { status: 'success' }, results: jamendoData }) };
+  }
+  if (u.hostname.endsWith('storage.jamendo.com')) {
+    streamed.push(`jm${u.searchParams.get('trackid')}`);
+    return { ok: true, status: 200, url: String(url), headers: { get: (k) => (k === 'content-type' ? 'audio/mpeg' : null) }, body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); c.close(); } }) };
+  }
   apiCalls.push(u.pathname);
-  if (apiDown) return res(null, 503);
+  if (apiDown || audiusDown) return res(null, 503);
   const m = /^\/v1\/tracks\/([^/]+)\/stream$/.exec(u.pathname);
   if (m) {
     streamed.push(m[1]);
@@ -103,7 +114,7 @@ const played = (id) => players.some((p) => p.played.some((r) => r.stream && stre
 beforeAll(async () => { await import('../music.mjs'); });
 
 function reset() {
-  searchData = []; resolveData = null; playlistData = []; apiDown = false; streamFails = 0;
+  searchData = []; resolveData = null; playlistData = []; apiDown = false; audiusDown = false; jamendoData = []; delete process.env.JAMENDO_CLIENT_ID; streamFails = 0;
   apiCalls.length = 0; streamed.length = 0;
   delete process.env.OWNER_IDS;
   process.env.MUSIC_DAILY_LIMIT_USER = '0'; process.env.MUSIC_DAILY_LIMIT_GLOBAL = '0';
@@ -196,8 +207,8 @@ describe('Audius', () => {
   test('Audius down -> says so instead of hanging', async () => {
     reset();
     apiDown = true;
-    expect((await play('like fire')).replies[0]).toBe('mu_audius_fail');
-    expect((await play('https://audius.co/a/b')).replies[0]).toBe('mu_audius_fail');
+    expect((await play('like fire')).replies[0]).toBe('mu_sources_fail');
+    expect((await play('https://audius.co/a/b')).replies[0]).toBe('mu_sources_fail');
   });
 
   test('a stream that fails once is retried and plays', async () => {
@@ -216,6 +227,48 @@ describe('Audius', () => {
     const t = await play('broken');
     await until(() => t.sent.some((m) => String(m.content || '').includes('mu_play_error')));
     expect(streamed.length).toBe(2);
+  });
+});
+
+describe('Jamendo (second source, needs JAMENDO_CLIENT_ID)', () => {
+  const jm = (id, name, artist, duration = 200) => ({ id, name, artist_name: artist, duration, image: `https://jm/${id}.jpg`, shareurl: `https://www.jamendo.com/track/${id}`, audio: `https://prod-1.storage.jamendo.com/?trackid=${id}&format=mp32` });
+
+  test('without a client id Jamendo is never asked', async () => {
+    reset();
+    searchData = [trk('a1', 'Like Fire', 'Biometrix')];
+    jamendoData = [jm('77', 'Like Fire', 'Someone')];
+    await play('like fire');
+    await until(() => streamed.includes('a1'));
+    expect(apiCalls).not.toContain('jamendo');
+  });
+
+  test('a result that has every word of the query beats Audius order, and the card says Jamendo', async () => {
+    reset();
+    process.env.JAMENDO_CLIENT_ID = 'k';
+    searchData = [trk('a1', 'Totally Unrelated', 'Nobody')];
+    jamendoData = [jm('77', 'Last Christmas', 'Some Band')];
+    const t = await play('last christmas');
+    await until(() => streamed.includes('jm77'));
+    const em = t.replies[0].embeds[0].data;
+    expect(em.footer).toEqual({ text: 'Jamendo' });
+    expect(em.description).toContain('[Last Christmas — Some Band](https://www.jamendo.com/track/77)');
+    expect(em.thumbnail).toBe('https://jm/77.jpg');
+  });
+
+  test('Audius down but Jamendo up: still plays', async () => {
+    reset();
+    process.env.JAMENDO_CLIENT_ID = 'k';
+    audiusDown = true;
+    jamendoData = [jm('88', 'Like Fire', 'Band')];
+    await play('like fire');
+    await until(() => streamed.includes('jm88'));
+  });
+
+  test('both down -> sources message', async () => {
+    reset();
+    process.env.JAMENDO_CLIENT_ID = 'k';
+    apiDown = true;
+    expect((await play('like fire')).replies[0]).toBe('mu_sources_fail');
   });
 });
 

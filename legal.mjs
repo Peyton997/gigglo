@@ -70,7 +70,7 @@ const PRIVACY = () => page('Privacy Policy', `
 <h2>3. Third parties</h2>
 <ul>
 <li><strong>Google Gemini API:</strong> receives the AI prompts, attachments and suspicious content described above to produce answers or security opinions. See <a href="https://policies.google.com/privacy">Google's Privacy Policy</a>.</li>
-<li><strong>Music (Audius):</strong> the song name or Audius link you give <code>/play</code> is sent to Audius to find and stream the song. No user names or IDs are sent. See <a href="https://audius.co/legal/privacy-policy">Audius' Privacy Policy</a>.</li>
+<li><strong>Music (Audius, Jamendo):</strong> the song name or Audius link you give <code>/play</code> is sent to Audius and Jamendo to find and stream the song. No user names or IDs are sent. See <a href="https://audius.co/legal/privacy-policy">Audius' Privacy Policy</a>.</li>
 <li><strong>Hosting:</strong> the bot runs on Render and stores data in a Neon PostgreSQL database. Data is processed there on our behalf.</li>
 <li><strong>Discord</strong> itself, which provides the platform the bot runs on.</li>
 </ul>

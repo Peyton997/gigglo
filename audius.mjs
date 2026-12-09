@@ -22,6 +22,31 @@ export function pickBest(query, tracks) {
   return full || (tracks || [])[0] || null;
 }
 
+/**
+ * Audio of a track as a Node stream ffmpeg can read. Fetched here (not by ffmpeg) so a failure says why:
+ * the status code, the content type, or a timeout instead of a silent hang.
+ */
+export async function openStream(f, url, log = (...a) => console.log('[music]', ...a)) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), STREAM_WAIT_MS);
+  let r;
+  try {
+    r = await f(url, { redirect: 'follow', signal: ctl.signal });
+  } catch (e) {
+    throw new Error(ctl.signal.aborted ? `audio stream: no answer in ${STREAM_WAIT_MS / 1000}s` : `audio stream: ${e?.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!r.ok) throw new Error(`audio stream: HTTP ${r.status}`);
+  const type = r.headers?.get?.('content-type') || '';
+  if (!/audio|video|octet-stream|mpeg|ogg/i.test(type)) throw new Error(`audio stream: unexpected content type "${type}"`);
+  if (!r.body) throw new Error('audio stream: empty body');
+  let host = '?';
+  try { host = new URL(r.url || url).host; } catch { /* log only */ }
+  log(`audio stream ok: ${host} ${type}`);
+  return { stream: Readable.fromWeb(r.body), type: 'arbitrary' };
+}
+
 /** @param {{ fetch?: typeof fetch, env?: () => Record<string, string | undefined>, log?: (...a: any[]) => void }} [opts] */
 export function createAudius(opts = {}) {
   const f = opts.fetch || ((...a) => globalThis.fetch(...a));
@@ -41,6 +66,7 @@ export function createAudius(opts = {}) {
       cover: art['480x480'] || art['150x150'] || art['1000x1000'] || null,
       link: t.permalink ? `https://audius.co${t.permalink}` : null,
       streamUrl: `${base()}/tracks/${encodeURIComponent(t.id)}/stream?${qs({})}`,
+      source: 'audius',
     };
   };
 
@@ -71,32 +97,10 @@ export function createAudius(opts = {}) {
     return [t];
   }
 
-  /**
-   * Audio of a track as a Node stream ffmpeg can read. Fetched here (not by ffmpeg) so a failure says why:
-   * the status code, the content type, or a timeout instead of a silent hang.
-   */
-  async function stream(url) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), STREAM_WAIT_MS);
-    let r;
-    try {
-      r = await f(url, { redirect: 'follow', signal: ctl.signal });
-    } catch (e) {
-      throw new Error(ctl.signal.aborted ? `audius stream: no answer in ${STREAM_WAIT_MS / 1000}s` : `audius stream: ${e?.message}`);
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!r.ok) throw new Error(`audius stream: HTTP ${r.status}`);
-    const type = r.headers?.get?.('content-type') || '';
-    if (!/audio|video|octet-stream|mpeg|ogg/i.test(type)) throw new Error(`audius stream: unexpected content type "${type}"`);
-    if (!r.body) throw new Error('audius stream: empty body');
-    let host = '?';
-    try { host = new URL(r.url || url).host; } catch { /* log only */ }
-    log(`audius stream ok: ${host} ${type}`);
-    return { stream: Readable.fromWeb(r.body), type: 'arbitrary' };
-  }
+  const stream = (url) => openStream(f, url, log);
 
   return { search, resolve, stream };
 }
 
 export const audius = createAudius();
+

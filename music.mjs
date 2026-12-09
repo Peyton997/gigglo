@@ -7,9 +7,10 @@ import {
   entersState as T,
 } from "@discordjs/voice";
 import { audius, isAudiusLink, pickBest } from "./audius.mjs";
+import { jamendo } from "./jamendo.mjs";
 import { createLimiter, pgStore } from "./music-limit.mjs";
 
-// Music: everything comes from Audius (search, links, cover art and the audio), see audius.mjs.
+// Music: Audius and Jamendo are the sources (search, cover art and the audio), see audius.mjs / jamendo.mjs.
 
 const j = globalThis.__G,
   { def: V, embed: b, L: B, get: S, tup: s, SCB: p, client: z, SETTINGS: G, byKey: F, CATEGORIES: U, STR: Q, ephemeralL: h } = j;
@@ -17,9 +18,9 @@ U.music = {
   label: s("Music", "Müzik", "Musiqi"),
   emoji: "🎵",
   description: s(
-    "Play music from Audius by song name or link",
-    "Audius'tan şarkı adı veya linkle müzik çal",
-    "Audius-dan mahnı adı və ya linklə musiqi çal",
+    "Play music by song name (Audius and Jamendo)",
+    "Şarkı adıyla müzik çal (Audius ve Jamendo)",
+    "Mahnı adı ilə musiqi çal (Audius və Jamendo)",
   ),
 };
 const I = (e) => {
@@ -81,10 +82,10 @@ const I = (e) => {
       "❌ Bu link/sorgu çözümlenemedi. Kontrol edip tekrar dene.",
       "❌ Bu link/sorğu həll edilə bilmədi. Yoxlayıb yenidən cəhd et.",
     ),
-    mu_audius_fail: s(
-      "❌ Audius isn't available right now. Try again in a moment.",
-      "❌ Audius şu an kullanılamıyor. Biraz sonra tekrar dene.",
-      "❌ Audius hazırda əlçatan deyil. Bir az sonra yenidən yoxla.",
+    mu_sources_fail: s(
+      "❌ The music sources aren't available right now. Try again in a moment.",
+      "❌ Müzik kaynakları şu an kullanılamıyor. Biraz sonra tekrar dene.",
+      "❌ Musiqi mənbələri hazırda əlçatan deyil. Bir az sonra yenidən yoxla.",
     ),
     mu_only_audius: s(
       "❌ Only song names and Audius links (audius.co) work.",
@@ -185,7 +186,7 @@ function E(e, song, n) {
       }
     };
     try {
-      const c = await audius.stream(song.streamUrl);
+      const c = await (song.source === "jamendo" ? jamendo : audius).stream(song.streamUrl);
       ((i = O(c.stream, { inputType: c.type, inlineVolume: !0 })),
         i.volume?.setVolume(n / 100),
         c.stream.once?.("error", y),
@@ -210,7 +211,7 @@ async function ee(e, t) {
       return;
     } catch (a) {
       last = a;
-      console.error("[music] audius stream failed:", t.title, `(try ${attempt})`, a?.message);
+      console.error("[music] stream failed:", t.source, t.title, `(try ${attempt})`, a?.message);
     }
   }
   throw last;
@@ -230,7 +231,7 @@ const toSong = (t, by) => ({
   streamUrl: t.streamUrl,
   link: t.link,
   cover: t.cover,
-  source: "audius",
+  source: t.source || "audius",
   dur: t.durSec ? k(t.durSec) : "?",
   durSec: t.durSec,
   by,
@@ -244,16 +245,20 @@ async function Z(input, by) {
       const tracks = await audius.resolve(text);
       return { songs: tracks.map((t) => toSong(t, by)), many: tracks.length > 1 };
     }
-    const best = pickBest(text, await audius.search(text, 5));
+    // both sources at once; if one is down the other still answers. Audius first on ties.
+    const [a, jm] = await Promise.allSettled([audius.search(text, 5), jamendo.search(text, 5)]);
+    for (const x of [a, jm]) x.status === "rejected" && console.error("[music] search failed:", x.reason?.message);
+    if ([a, ...(jamendo.configured() ? [jm] : [])].every((x) => x.status === "rejected")) throw a.reason; // every source we asked is down
+    const best = pickBest(text, [...(a.value || []), ...(jm.value || [])]);
     return { songs: best ? [toSong(best, by)] : [], many: !1 };
   } catch (e) {
     if (e instanceof MusicError) throw e;
     if (e.code === "not-found") return { songs: [], many: !1 };
-    console.error("[music] audius lookup failed:", e?.message);
-    throw new MusicError("audius-off");
+    console.error("[music] lookup failed:", e?.message);
+    throw new MusicError("sources-off");
   }
 }
-const failKey = { "only-audius": "mu_only_audius", "audius-off": "mu_audius_fail" };
+const failKey = { "only-audius": "mu_only_audius", "sources-off": "mu_sources_fail" };
 
 // --- player ------------------------------------------------------------------------------------------------
 const esc = (t) => String(t).replace(/[\[\]]/g, "\\$&");
@@ -261,7 +266,7 @@ const shown = (song) => (song.link ? `[${esc(song.title)}](${song.link})` : song
 async function nowEmbed(gid, song) {
   const em = (await b(gid)).setTitle(await r(gid, "mu_title")).setDescription(await r(gid, "mu_now", { title: shown(song), dur: song.dur, by: song.by }));
   song.cover && em.setThumbnail(song.cover);
-  em.setFooter({ text: "Audius" });
+  em.setFooter({ text: song.source === "jamendo" ? "Jamendo" : "Audius" });
   return em;
 }
 const _ = new Map();
@@ -358,7 +363,7 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
 (f({
   data: new p()
     .setName("play")
-    .setDescription("Play a song from Audius by name or link")
+    .setDescription("Play a song by name or an Audius link")
     .addStringOption((e) => e.setName("query").setDescription("Song name or Audius link").setRequired(!0).setMaxLength(300)),
   usage: "<song name or Audius link>",
   aliases: ["p"],
@@ -533,4 +538,4 @@ ${await r(t, "mu_added_many", { n: c.length - 1 })}`
       return ((t.loop = o), e.reply(await r(e.guildId, "mu_loop_set", { mode: await r(e.guildId, `mu_loop_${o}`) })));
     },
   }),
-  console.log("[music] module loaded; source: audius; ffmpeg:", Bun.which("ffmpeg") || "not found"));
+  console.log("[music] module loaded; sources: audius", jamendo.configured() ? "+ jamendo" : "(jamendo: no JAMENDO_CLIENT_ID)", "; ffmpeg:", Bun.which("ffmpeg") || "not found"));
