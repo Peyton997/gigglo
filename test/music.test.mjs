@@ -3,21 +3,25 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bu
 const realG = globalThis.__G;
 
 // --- fakes for everything music.mjs touches ----------------------------------------------------------
+// play-dl is only used for the SoundCloud backup now
 const dl = {
-  searches: [], streams: [], failYoutube: false, results: () => [], soundcloud: [],
-  async search(q, o) {
-    dl.searches.push({ q, o });
-    return o?.source?.soundcloud ? dl.soundcloud : dl.results(q, o);
-  },
-  async stream(url) {
-    dl.streams.push(url);
-    if (dl.failYoutube) throw new Error('blocked');
-    return { stream: { once() {} }, type: 'opus' };
-  },
+  soundcloud: [],
+  async search() { return dl.soundcloud; },
   async getFreeClientID() { return 'scid'; },
   async setToken() {},
 };
 mock.module('play-dl', () => ({ default: dl }));
+// YouTube lives in youtube.mjs
+const yt = {
+  searches: [], streams: [], fail: false, results: () => [],
+  async search(q) { yt.searches.push(q); return yt.results(q); },
+  async stream(url) {
+    yt.streams.push(url);
+    if (yt.fail) throw new Error('blocked');
+    return { stream: { once() {} }, type: 'arbitrary' };
+  },
+};
+mock.module('../youtube.mjs', () => ({ youtube: yt }));
 
 const players = [];
 class FakePlayer {
@@ -125,7 +129,7 @@ const YT = (title, sec, extra = {}) => ({ url: `https://youtu.be/${title.replace
 beforeAll(async () => { await import('../music.mjs'); });
 
 function reset() {
-  dl.searches = []; dl.streams = []; dl.failYoutube = false; dl.soundcloud = []; dl.results = () => [];
+  yt.searches = []; yt.streams = []; yt.fail = false; yt.results = () => []; dl.soundcloud = [];
   spotifyCalls = []; spotifyDown = false; playlistOk = true;
   process.env.SPOTIFY_CLIENT_ID = 'cid'; process.env.SPOTIFY_CLIENT_SECRET = 'sec';
 }
@@ -138,12 +142,12 @@ afterEach(async () => {
 describe('Spotify is the front door', () => {
   test('a song name is searched on Spotify and the audio is matched by length', async () => {
     reset();
-    dl.results = () => [YT('Blinding Lights (Live)', 200), YT('Blinding Lights - Official Audio', 202, { channel: { name: 'The Weeknd - Topic' } }), YT('Blinding Lights 10 hours', 36000)];
+    yt.results = () => [YT('Blinding Lights (Live)', 200), YT('Blinding Lights - Official Audio', 202, { channel: { name: 'The Weeknd - Topic' } }), YT('Blinding Lights 10 hours', 36000)];
     const t = await play('blinding lights');
-    await until(() => dl.streams.length > 0);
+    await until(() => yt.streams.length > 0);
     expect(spotifyCalls.some((u) => u.includes('/v1/search'))).toBe(true);
-    expect(dl.searches[0].q).toBe('The Weeknd Blinding Lights');
-    expect(dl.streams[0]).toBe('https://youtu.be/BlindingLightsOfficialAudio');
+    expect(yt.searches[0]).toBe('The Weeknd Blinding Lights');
+    expect(yt.streams[0]).toBe('https://youtu.be/BlindingLightsOfficialAudio');
     const em = t.replies[0].embeds[0].data;
     expect(em.description).toContain('[Blinding Lights — The Weeknd](https://open.spotify.com/track/' + TRACK + ')');
     expect(em.description).toContain('3:20');
@@ -153,20 +157,20 @@ describe('Spotify is the front door', () => {
 
   test('a Spotify track link plays that exact track', async () => {
     reset();
-    dl.results = () => [YT('Blinding Lights', 200)];
+    yt.results = () => [YT('Blinding Lights', 200)];
     const t = await play(`https://open.spotify.com/track/${TRACK}?si=abc`);
-    await until(() => dl.streams.length > 0);
+    await until(() => yt.streams.length > 0);
     expect(spotifyCalls.some((u) => u.includes(`/v1/tracks/${TRACK}`))).toBe(true);
     expect(t.replies[0].embeds[0].data.title).toBe('mu_title');
   });
 
   test('an album queues every track but only looks up audio when each one is about to play', async () => {
     reset();
-    dl.results = () => [YT('x', 200)];
+    yt.results = () => [YT('x', 200)];
     const t = await play(`https://open.spotify.com/album/${ALBUM}`);
-    await until(() => dl.streams.length > 0);
+    await until(() => yt.streams.length > 0);
     expect(t.replies[0].content).toContain('mu_added_many:{"n":2}');
-    expect(dl.searches.filter((s) => s.o?.source?.youtube).length).toBe(1);
+    expect(yt.searches.length).toBe(1);
   });
 
   test('only Spotify links are accepted: YouTube and SoundCloud links are refused', async () => {
@@ -176,13 +180,13 @@ describe('Spotify is the front door', () => {
       expect(t.replies[0]).toBe('mu_only_spotify');
     }
     expect(spotifyCalls.length).toBe(0);
-    expect(dl.searches.length).toBe(0);
+    expect(yt.searches.length).toBe(0);
   });
 
   test('nothing found on Spotify -> not found', async () => {
     reset();
     expect((await play('nothing here')).replies[0]).toBe('mu_not_found');
-    expect(dl.searches.length).toBe(0);
+    expect(yt.searches.length).toBe(0);
   });
 
   test('a playlist Spotify will not let the bot read gets its own message; a readable one plays', async () => {
@@ -190,9 +194,9 @@ describe('Spotify is the front door', () => {
     playlistOk = false;
     expect((await play(`https://open.spotify.com/playlist/${LIST}`)).replies[0]).toBe('mu_playlist_limited');
     playlistOk = true;
-    dl.results = () => [YT('P1', 200)];
+    yt.results = () => [YT('P1', 200)];
     const ok = await play(`https://open.spotify.com/playlist/${LIST}`);
-    await until(() => dl.streams.length > 0);
+    await until(() => yt.streams.length > 0);
     expect(ok.replies[0].embeds[0].data.description).toContain('P1');
   });
 });
@@ -201,10 +205,10 @@ describe('without keys, or when Spotify is down', () => {
   test('no keys: song names still play through the audio sources', async () => {
     reset();
     delete process.env.SPOTIFY_CLIENT_ID; delete process.env.SPOTIFY_CLIENT_SECRET;
-    dl.results = () => [YT('Some Song', 180)];
+    yt.results = () => [YT('Some Song', 180)];
     await play('some song');
-    await until(() => dl.streams.length > 0);
-    expect(dl.searches[0].q).toBe('some song');
+    await until(() => yt.streams.length > 0);
+    expect(yt.searches[0]).toBe('some song');
     expect(spotifyCalls.length).toBe(0);
   });
 
@@ -217,10 +221,10 @@ describe('without keys, or when Spotify is down', () => {
   test('Spotify errors: names fall back to the audio search, links report the problem', async () => {
     reset();
     spotifyDown = true;
-    dl.results = () => [YT('Blinding Lights', 200)];
+    yt.results = () => [YT('Blinding Lights', 200)];
     await play('blinding lights');
-    await until(() => dl.streams.length > 0);
-    expect(dl.searches[0].q).toBe('blinding lights');
+    await until(() => yt.streams.length > 0);
+    expect(yt.searches[0]).toBe('blinding lights');
     expect((await play(`https://open.spotify.com/track/${TRACK}`)).replies[0]).toBe('mu_spotify_fail');
   });
 });
@@ -239,12 +243,12 @@ describe('playback', () => {
 
   test('YouTube blocked: the song still plays from SoundCloud (kept last: it trips the 10 min YouTube pause)', async () => {
     reset();
-    dl.failYoutube = true;
-    dl.results = () => [YT('Blinding Lights', 200), YT('Blinding Lights 2', 201)];
+    yt.fail = true;
+    yt.results = () => [YT('Blinding Lights', 200), YT('Blinding Lights 2', 201)];
     dl.soundcloud = [{ permalink: 'https://soundcloud.com/the-weeknd/blinding-lights', durationInMs: 200000 }];
     const t = await play('blinding lights');
     await until(() => players.some((p) => p.played.some((r) => r.stream === 'https://cdn.example/x.mp3')));
-    expect(dl.streams.length).toBe(2);
+    expect(yt.streams.length).toBe(2);
     expect(t.sent.some((m) => String(m.content || '').includes('mu_play_error'))).toBe(false);
   });
 });

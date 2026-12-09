@@ -13,6 +13,7 @@
     "libsodium-wrappers": "latest",
     "opusscript": "latest",
     "play-dl": "latest",
+    "youtubei.js": "latest",
     "adm-zip": "latest"
   }
 }

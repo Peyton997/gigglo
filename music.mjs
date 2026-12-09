@@ -7,10 +7,11 @@ import {
   entersState as T,
 } from "@discordjs/voice";
 import m from "play-dl";
+import { youtube as yt } from "./youtube.mjs";
 import { createSpotify, parseSpotify, isShortLink, rankCandidates, searchQueryFor } from "./spotify.mjs";
 
 // Music: Spotify is the front door (search, links, cover art, track info). Spotify never hands out audio,
-// so each track is matched to an audio source right before it plays (YouTube first, SoundCloud as backup).
+// so each track is matched to an audio source right before it plays (YouTube via youtube.mjs, SoundCloud as backup).
 // Without SPOTIFY_CLIENT_ID/SECRET, plain song names still work through the audio sources directly.
 
 const j = globalThis.__G,
@@ -175,7 +176,6 @@ function q() {
     x
   );
 }
-Bun.env.YT_COOKIE && m.setToken({ youtube: { cookie: Bun.env.YT_COOKIE } }).catch(() => {});
 const H = (e) =>
   e
     .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
@@ -237,7 +237,7 @@ function E(e, t, n) {
       }
     };
     try {
-      const c = /soundcloud\.com/.test(t) ? await scStream(t) : await m.stream(t);
+      const c = /soundcloud\.com/.test(t) ? await scStream(t) : await yt.stream(t);
       ((i = O(c.stream, { inputType: c.type, inlineVolume: !0 })),
         i.volume?.setVolume(n / 100),
         c.stream.once?.("error", y),
@@ -260,7 +260,7 @@ async function ee(e, t) {
   if (Date.now() > M) {
     let found = [];
     try {
-      found = rankCandidates(await m.search(t.query, { limit: 6, source: { youtube: "video" } }), want);
+      found = rankCandidates(await yt.search(t.query, 6), want);
     } catch (a) {
       last = a;
       console.error("[music] youtube search failed:", a?.message);

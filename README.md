@@ -23,14 +23,14 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
-| `music.mjs` + `spotify.mjs` | Music module. Spotify is the front door (`/play` takes a Spotify track / album / playlist link or a song name), `spotify.mjs` is the small Web API client. Spotify gives no audio, so each song is matched to YouTube (by length, live/cover versions lose) right before it plays, SoundCloud is the backup. See Music below. Tests: `bun test test/spotify.test.mjs test/music.test.mjs`. |
+| `music.mjs` + `spotify.mjs` + `youtube.mjs` | Music module. Spotify is the front door (`/play` takes a Spotify track / album / playlist link or a song name), `spotify.mjs` is the small Web API client. Spotify gives no audio, so each song is matched to YouTube (by length, live/cover versions lose) right before it plays; `youtube.mjs` does the YouTube search and audio with youtubei.js (tries several clients), SoundCloud is the backup (it mostly serves 30 second previews). See Music below. Tests: `bun test test/spotify.test.mjs test/youtube.test.mjs test/music.test.mjs`. |
 | `ticket.mjs` | Ticket system: panel with 7 type buttons, short form, private channel per ticket, claim / priority (🟢🟡🔴) / close, HTML transcript to the log channel and the opener, star rating, blacklist, auto-close. Tests: `bun test test/ticket.test.mjs`. |
 | `ai.mjs` | AI (Google Gemini): `/ai ask`, `@mention` chat (screenshots and code files too), model fallback chain, per-user / server / global rate limits, and the security helpers used by Kalkan. Tests: `bun test test/ai.test.mjs`. |
 | `kalkan-adapter.mjs` + `kalkan/` | Kalkan security module (anti-nuke, auto-moderation, raid shield, backups, recovery…). The adapter activates it in every server and keeps its data in Postgres. Tests: `bun test test/kalkan-adapter.test.mjs` and `cd kalkan && npm test`. |
 
 ## Environment variables
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
-`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` — Spotify app keys for music (optional `SPOTIFY_MARKET`, default `US`). Without them `/play` still plays song names, but Spotify links say "Spotify isn't available". `YT_COOKIE` — optional, helps when YouTube blocks the server.
+`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` — Spotify app keys for music (optional `SPOTIFY_MARKET`, default `US`). Without them `/play` still plays song names, but Spotify links say "Spotify isn't available". `YT_COOKIE` — optional (cookie header of a logged-in YouTube browser session), helps when YouTube says "sign in to confirm you're not a bot" to the server.
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
 
 ### Music
