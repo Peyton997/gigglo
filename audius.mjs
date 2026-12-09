@@ -1,61 +1,102 @@
-// Audius as a free backup audio source (full-length streams, mostly independent music).
-// It is only used when YouTube fails, and only for results that really are the song Spotify named:
-// playing a wrong song is worse than playing nothing.
+// Audius is the music source: search, links, cover art and the audio itself come from one free API.
+// (Spotify gives no audio and YouTube blocks the hosting IP, so nothing else is needed.)
+// Audius has mostly independent music: electronic, hip-hop, remixes. Big label pop is mostly missing.
 //   AUDIUS_API   override the API host (default https://api.audius.co/v1)
-//   AUDIUS=off   turn it off
+import { Readable } from 'node:stream';
 
 const APP = 'Gigglo';
+const STREAM_WAIT_MS = 12000;
 
-const clean = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
-  .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\b(feat|ft|featuring|with|prod|official|audio|video|lyrics?|hd|hq)\b.*$/g, ' ')
-  .replace(/[^a-z0-9]+/g, ' ').trim();
-const tokens = (s) => clean(s).split(' ').filter(Boolean);
-
-/**
- * Is this search result the song Spotify named? Needs every word of the song name in the title, one
- * artist (all words) in the title or uploader name, and a length within a few seconds.
- * Without a song name (plain name searches) there is nothing to compare, so it is accepted.
- */
-export function matchesSong(c, want = {}) {
-  if (!want.name) return true;
-  const title = new Set(tokens(c.title));
-  const name = tokens(want.name);
-  if (!name.length || !name.every((w) => title.has(w))) return false;
-  const seen = new Set([...title, ...tokens(c.channel?.name)]);
-  const artists = (want.artists || []).map(tokens).filter((t) => t.length);
-  if (artists.length && !artists.some((t) => t.every((w) => seen.has(w)))) return false;
-  const dur = Number(want.durSec) || 0;
-  const len = Number(c.durationInSec ?? c.durSec) || 0;
-  if (dur && len && Math.abs(len - dur) > Math.max(10, Math.round(dur * 0.06))) return false;
-  return true;
+export class AudiusError extends Error {
+  constructor(code, message) { super(message || code); this.code = code; }
 }
 
-/** @param {{ fetch?: typeof fetch, env?: () => Record<string, string | undefined> }} [opts] */
+export const isAudiusLink = (s) => /^https?:\/\/(?:www\.)?audius\.co\/[^\s]+$/i.test(String(s || '').trim());
+
+const words = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+
+/** Of Audius' own relevance-ordered results, prefer one that has every word of the query in title + artist. */
+export function pickBest(query, tracks) {
+  const q = words(query);
+  const full = (tracks || []).find((t) => { const have = new Set(words(`${t.title} ${t.artist}`)); return q.length && q.every((w) => have.has(w)); });
+  return full || (tracks || [])[0] || null;
+}
+
+/** @param {{ fetch?: typeof fetch, env?: () => Record<string, string | undefined>, log?: (...a: any[]) => void }} [opts] */
 export function createAudius(opts = {}) {
   const f = opts.fetch || ((...a) => globalThis.fetch(...a));
   const env = opts.env || (() => process.env);
+  const log = opts.log || ((...a) => console.log('[music]', ...a));
   const base = () => (env().AUDIUS_API || 'https://api.audius.co/v1').replace(/\/+$/, '');
-  const enabled = () => String(env().AUDIUS || '').toLowerCase() !== 'off';
 
-  /** Streamable tracks for a text query; `url` can be handed straight to ffmpeg. */
-  async function search(query, limit = 8) {
-    const q = String(query || '').trim();
-    if (!q || !enabled()) return [];
-    const r = await f(`${base()}/tracks/search?${new URLSearchParams({ query: q, app_name: APP, limit: String(limit) })}`);
-    if (!r.ok) throw new Error(`audius search ${r.status}`);
-    const out = [];
-    for (const t of (await r.json())?.data || []) {
-      if (!t?.id || !t.title || t.is_streamable === false || t.is_delete || t.access?.stream === false) continue;
-      out.push({
-        id: t.id, url: `${base()}/tracks/${encodeURIComponent(t.id)}/stream?app_name=${APP}`, title: t.title,
-        durationInSec: Number(t.duration) || 0, channel: { name: t.user?.name || t.user?.handle || '' }, source: 'audius',
-      });
-    }
-    return out;
+  const qs = (o) => new URLSearchParams({ ...o, app_name: APP }).toString();
+  const track = (t) => {
+    if (!t?.id || !t.title || t.is_streamable === false || t.is_delete || t.access?.stream === false) return null;
+    const art = t.artwork || {};
+    return {
+      id: t.id,
+      title: t.title,
+      artist: t.user?.name || t.user?.handle || '',
+      durSec: Number(t.duration) || 0,
+      cover: art['480x480'] || art['150x150'] || art['1000x1000'] || null,
+      link: t.permalink ? `https://audius.co${t.permalink}` : null,
+      streamUrl: `${base()}/tracks/${encodeURIComponent(t.id)}/stream?${qs({})}`,
+    };
+  };
+
+  async function get(path, params) {
+    const r = await f(`${base()}${path}?${qs(params)}`);
+    if (r.status === 404) throw new AudiusError('not-found');
+    if (!r.ok) throw new AudiusError('http', `audius ${path} ${r.status}`);
+    return (await r.json())?.data;
   }
 
-  return { search, enabled };
+  /** Streamable tracks matching a text query, in Audius' relevance order. */
+  async function search(query, limit = 5) {
+    const q = String(query || '').trim().slice(0, 200);
+    if (!q) return [];
+    return ((await get('/tracks/search', { query: q, limit: String(limit) })) || []).map(track).filter(Boolean);
+  }
+
+  /** An audius.co link -> one track, or the tracks of a playlist/album (up to 100). */
+  async function resolve(url) {
+    const d = await get('/resolve', { url: String(url).trim() });
+    if (!d) throw new AudiusError('not-found');
+    if (d.playlist_name || d.playlist_id) {
+      const tracks = (await get(`/playlists/${encodeURIComponent(d.id || d.playlist_id)}/tracks`, {})) || [];
+      return tracks.map(track).filter(Boolean).slice(0, 100);
+    }
+    const t = track(d);
+    if (!t) throw new AudiusError('not-found');
+    return [t];
+  }
+
+  /**
+   * Audio of a track as a Node stream ffmpeg can read. Fetched here (not by ffmpeg) so a failure says why:
+   * the status code, the content type, or a timeout instead of a silent hang.
+   */
+  async function stream(url) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), STREAM_WAIT_MS);
+    let r;
+    try {
+      r = await f(url, { redirect: 'follow', signal: ctl.signal });
+    } catch (e) {
+      throw new Error(ctl.signal.aborted ? `audius stream: no answer in ${STREAM_WAIT_MS / 1000}s` : `audius stream: ${e?.message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!r.ok) throw new Error(`audius stream: HTTP ${r.status}`);
+    const type = r.headers?.get?.('content-type') || '';
+    if (!/audio|video|octet-stream|mpeg|ogg/i.test(type)) throw new Error(`audius stream: unexpected content type "${type}"`);
+    if (!r.body) throw new Error('audius stream: empty body');
+    let host = '?';
+    try { host = new URL(r.url || url).host; } catch { /* log only */ }
+    log(`audius stream ok: ${host} ${type}`);
+    return { stream: Readable.fromWeb(r.body), type: 'arbitrary' };
+  }
+
+  return { search, resolve, stream };
 }
 
 export const audius = createAudius();
-export const isAudiusUrl = (u) => /\/v1\/tracks\/[^/]+\/stream\b/.test(String(u)) && /audius/i.test(String(u));

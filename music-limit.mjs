@@ -1,12 +1,11 @@
-// Daily music limits. Every song that streams through YouTube costs the bot owner proxy traffic, so
-// each person gets a number of songs per day and the whole bot has a daily cap too.
-//   MUSIC_DAILY_LIMIT_USER    songs per person per day (default 10, 0 = unlimited)
-//   MUSIC_DAILY_LIMIT_GLOBAL  songs per day across all servers (default 150, 0 = unlimited)
+// Optional daily music limits (off by default). Set them if the bot ever pays for traffic or gets abused.
+//   MUSIC_DAILY_LIMIT_USER    songs per person per day (default 0 = unlimited)
+//   MUSIC_DAILY_LIMIT_GLOBAL  songs per day across all servers (default 0 = unlimited)
 // Bot owners (OWNER_IDS) are not limited. Days run on UTC time; counts are kept in Postgres so a
 // restart does not hand out new songs.
 
-export const DEFAULT_USER_LIMIT = 10;
-export const DEFAULT_GLOBAL_LIMIT = 150;
+export const DEFAULT_USER_LIMIT = 0; // Audius is free, so no limit unless the env says so
+export const DEFAULT_GLOBAL_LIMIT = 0;
 
 const num = (v, d) => { const n = Number(v); return v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? d : Math.floor(n); };
 
