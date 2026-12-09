@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createYoutube, videoId, CLIENTS } from '../youtube.mjs';
+import { createYoutube, videoId, proxiedFetch, CLIENTS } from '../youtube.mjs';
 
 const video = (id, title, seconds, author = 'Chan') => ({ type: 'Video', video_id: id, title: { text: title }, duration: { seconds }, author: { name: author } });
 const webStream = (bytes = [1, 2, 3]) => new ReadableStream({ start(c) { c.enqueue(new Uint8Array(bytes)); c.close(); } });
@@ -80,5 +80,16 @@ describe('stream', () => {
   test('rejects things that are not a video', async () => {
     const yt = createYoutube({ log: quiet, create: async () => ({}) });
     await expect(yt.stream('https://example.com/x')).rejects.toThrow('not a youtube video');
+  });
+});
+
+describe('proxiedFetch', () => {
+  test('adds the proxy to every request and keeps the other options', async () => {
+    const seen = [];
+    const f = proxiedFetch('http://u:p@proxy.example:8080', async (input, init) => { seen.push({ input, init }); return 'ok'; });
+    expect(await f('https://www.youtube.com/x', { method: 'POST', headers: { a: '1' } })).toBe('ok');
+    expect(seen[0]).toEqual({ input: 'https://www.youtube.com/x', init: { method: 'POST', headers: { a: '1' }, proxy: 'http://u:p@proxy.example:8080' } });
+    await f('https://www.youtube.com/y');
+    expect(seen[1].init).toEqual({ proxy: 'http://u:p@proxy.example:8080' });
   });
 });

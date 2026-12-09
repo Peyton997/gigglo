@@ -34,6 +34,15 @@ export const isShortLink = (input) => SHORT_RE.test(String(input || '').trim());
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Spotify explains refusals in the body ({"error":{"message":"..."}}); keep that for the logs.
+async function detailOf(r) {
+  try {
+    const text = await r.text();
+    try { return String(JSON.parse(text)?.error?.message || JSON.parse(text)?.error_description || '').slice(0, 200); } catch { return text.slice(0, 200); }
+  } catch { return ''; }
+}
+const withDetail = (base, d) => (d ? `${base}: ${d}` : base);
+
 function normTrack(t, album) {
   if (!t || (t.type && t.type !== 'track') || !t.name) return null; // episodes, removed/unavailable items
   const artists = (t.artists || []).map((a) => a.name).filter(Boolean);
@@ -88,7 +97,7 @@ export function createSpotify(opts = {}) {
         },
         body: 'grant_type=client_credentials',
       });
-      if (!r.ok) throw new SpotifyError('auth', `spotify token ${r.status}`);
+      if (!r.ok) throw new SpotifyError('auth', withDetail(`spotify token ${r.status}`, await detailOf(r)));
       const j = await r.json();
       if (!j.access_token) throw new SpotifyError('auth', 'spotify token missing');
       token = j.access_token;
@@ -115,8 +124,8 @@ export function createSpotify(opts = {}) {
         throw new SpotifyError('rate-limit', 'spotify rate limit');
       }
       if (r.status === 404) throw new SpotifyError('not-found');
-      if (r.status === 403) throw new SpotifyError('forbidden');
-      if (!r.ok) throw new SpotifyError('http', `spotify ${r.status}`);
+      if (r.status === 403) throw new SpotifyError('forbidden', withDetail('spotify 403', await detailOf(r)));
+      if (!r.ok) throw new SpotifyError('http', withDetail(`spotify ${r.status}`, await detailOf(r)));
       return r.json();
     }
   }

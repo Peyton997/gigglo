@@ -1,16 +1,21 @@
 // YouTube audio source for the music module (search + audio stream), built on youtubei.js.
 // play-dl's YouTube parser broke when YouTube changed its pages, so this uses a maintained library.
 // Optional env YT_COOKIE (a cookie header string from a logged-in browser) helps when YouTube
-// asks the server to "sign in to confirm you're not a bot".
+// asks the server to "sign in to confirm you're not a bot". Optional env YT_PROXY (http://user:pass@host:port)
+// sends all YouTube traffic through a proxy; use it when YouTube answers 403 to the hosting provider's IPs.
 import { Readable } from 'node:stream';
 
 // Tried in this order. ANDROID_VR needs neither a PO token nor deciphering; the others are backups.
 export const CLIENTS = ['ANDROID_VR', 'TV', 'IOS', 'WEB'];
 
+/** fetch that goes through an HTTP(S) proxy (Bun's `proxy` option). */
+export const proxiedFetch = (proxy, base = (...a) => globalThis.fetch(...a)) => (input, init) => base(input, { ...init, proxy });
+
 async function defaultCreate() {
   const { Innertube, Log } = await import('youtubei.js');
   try { Log?.setLevel?.(Log.Level.ERROR); } catch { /* quieter logs are optional */ }
-  return Innertube.create({ cookie: process.env.YT_COOKIE || undefined });
+  const proxy = process.env.YT_PROXY;
+  return Innertube.create({ cookie: process.env.YT_COOKIE || undefined, fetch: proxy ? proxiedFetch(proxy) : undefined });
 }
 
 const ID_RE = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/)([\w-]{11})/;
