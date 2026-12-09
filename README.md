@@ -30,7 +30,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 
 ## Environment variables
 `DISCORD_TOKEN`, `CLIENT_ID`, `OWNER_IDS`, `DATABASE_URL` (Postgres, e.g. Neon) — required. Optional `EXTRA_OWNER_IDS` (comma-separated Discord IDs) adds more owners without touching `OWNER_IDS`.
-`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` — Spotify app keys for music (optional `SPOTIFY_MARKET`, default `US`). Without them `/play` still plays song names, but Spotify links say "Spotify isn't available". `YT_COOKIE` — optional (cookie header of a logged-in YouTube browser session), helps when YouTube says "sign in to confirm you're not a bot" to the server.
+`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` — Spotify app keys for music (optional `SPOTIFY_MARKET`, default `US`). Without them `/play` still plays song names, but Spotify links say "Spotify isn't available". `YT_COOKIE` — optional (cookie header of a logged-in YouTube browser session), helps when YouTube says "sign in to confirm you're not a bot" to the server. `YT_PROXY` — optional (`http://user:pass@host:port`), sends all YouTube traffic through a proxy; needed when YouTube answers 403 to the hosting provider's IP addresses (check the Render logs for `youtube client … failed … 403`).
 `AI_API_KEY` — optional, a Google AI Studio key (https://aistudio.google.com/apikey). Without it `/ai` answers "not set up" and the AI guard stays idle. See the AI section for the other `AI_*` settings.
 
 ### Music

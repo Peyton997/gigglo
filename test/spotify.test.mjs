@@ -223,3 +223,27 @@ describe('audio matching', () => {
     expect(rankCandidates([{ title: 'no url' }, null], want)).toEqual([]);
   });
 });
+
+describe('error details for the logs', () => {
+  const failing = (status, body) => {
+    const sp = createSpotify({
+      env: () => ({ id: 'a', secret: 'b' }), sleep: async () => {},
+      fetch: async (url) => (String(url).includes('accounts.spotify.com')
+        ? json({ access_token: 't', expires_in: 3600 })
+        : { ...json(body, status), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) }),
+    });
+    return sp.search('x');
+  };
+  test('403 keeps the reason Spotify gives', async () => {
+    await expect(failing(403, { error: { status: 403, message: 'Active premium subscription required for the owner of the app' } }))
+      .rejects.toMatchObject({ code: 'forbidden', message: 'spotify 403: Active premium subscription required for the owner of the app' });
+  });
+  test('other statuses and non-json bodies', async () => {
+    await expect(failing(500, 'oops')).rejects.toMatchObject({ code: 'http', message: 'spotify 500: oops' });
+    await expect(failing(403, {})).rejects.toMatchObject({ code: 'forbidden', message: 'spotify 403' });
+  });
+  test('a rejected token says why', async () => {
+    const sp = createSpotify({ env: () => ({ id: 'a', secret: 'b' }), fetch: async () => ({ ...json({ error: 'invalid_client', error_description: 'Invalid client secret' }, 400), text: async () => JSON.stringify({ error: 'invalid_client', error_description: 'Invalid client secret' }) }) });
+    await expect(sp.search('x')).rejects.toMatchObject({ code: 'auth', message: 'spotify token 400: Invalid client secret' });
+  });
+});
