@@ -6,15 +6,10 @@ import {
   VoiceConnectionStatus as v,
   entersState as T,
 } from "@discordjs/voice";
-import m from "play-dl";
-import { youtube as yt } from "./youtube.mjs";
-import { audius, matchesSong, isAudiusUrl } from "./audius.mjs";
+import { audius, isAudiusLink, pickBest } from "./audius.mjs";
 import { createLimiter, pgStore } from "./music-limit.mjs";
-import { createSpotify, parseSpotify, isShortLink, rankCandidates, searchQueryFor } from "./spotify.mjs";
 
-// Music: Spotify is the front door (search, links, cover art, track info). Spotify never hands out audio,
-// so each track is matched to an audio source right before it plays (YouTube via youtube.mjs, SoundCloud as backup).
-// Without SPOTIFY_CLIENT_ID/SECRET, plain song names still work through the audio sources directly.
+// Music: everything comes from Audius (search, links, cover art and the audio), see audius.mjs.
 
 const j = globalThis.__G,
   { def: V, embed: b, L: B, get: S, tup: s, SCB: p, client: z, SETTINGS: G, byKey: F, CATEGORIES: U, STR: Q, ephemeralL: h } = j;
@@ -22,9 +17,9 @@ U.music = {
   label: s("Music", "Müzik", "Musiqi"),
   emoji: "🎵",
   description: s(
-    "Play music from Spotify links or song names",
-    "Spotify linkleri veya şarkı adıyla müzik çal",
-    "Spotify linkləri və ya mahnı adı ilə musiqi çal",
+    "Play music from Audius by song name or link",
+    "Audius'tan şarkı adı veya linkle müzik çal",
+    "Audius-dan mahnı adı və ya linklə musiqi çal",
   ),
 };
 const I = (e) => {
@@ -86,20 +81,15 @@ const I = (e) => {
       "❌ Bu link/sorgu çözümlenemedi. Kontrol edip tekrar dene.",
       "❌ Bu link/sorğu həll edilə bilmədi. Yoxlayıb yenidən cəhd et.",
     ),
-    mu_spotify_fail: s(
-      "❌ Spotify isn't available right now. Try again in a moment or search by song name.",
-      "❌ Spotify şu an kullanılamıyor. Biraz sonra tekrar dene ya da şarkı adıyla ara.",
-      "❌ Spotify hazırda əlçatan deyil. Bir az sonra yenidən yoxla və ya mahnı adı ilə axtar.",
+    mu_audius_fail: s(
+      "❌ Audius isn't available right now. Try again in a moment.",
+      "❌ Audius şu an kullanılamıyor. Biraz sonra tekrar dene.",
+      "❌ Audius hazırda əlçatan deyil. Bir az sonra yenidən yoxla.",
     ),
-    mu_only_spotify: s(
-      "❌ Only Spotify links and song names work. Paste a Spotify link or type the song name.",
-      "❌ Sadece Spotify linkleri ve şarkı adları çalışır. Spotify linki yapıştır ya da şarkı adını yaz.",
-      "❌ Yalnız Spotify linkləri və mahnı adları işləyir. Spotify linki yapışdır və ya mahnı adını yaz.",
-    ),
-    mu_playlist_limited: s(
-      "❌ Spotify doesn't let me read that playlist. Try an album, a single song or a song name.",
-      "❌ Spotify bu çalma listesini okumama izin vermiyor. Albüm, tek şarkı veya şarkı adı dene.",
-      "❌ Spotify bu pleylisti oxumağa icazə vermir. Albom, tək mahnı və ya mahnı adı yoxla.",
+    mu_only_audius: s(
+      "❌ Only song names and Audius links (audius.co) work.",
+      "❌ Sadece şarkı adları ve Audius linkleri (audius.co) çalışır.",
+      "❌ Yalnız mahnı adları və Audius linkləri (audius.co) işləyir.",
     ),
     mu_limit_user: s(
       "⏳ You've used your {max} songs for today. It resets <t:{reset}:R>.",
@@ -163,9 +153,9 @@ const I = (e) => {
     mu_stopped: s("⏹️ Stopped and cleared the queue.", "⏹️ Durduruldu ve kuyruk temizlendi.", "⏹️ Dayandırıldı və növbə təmizləndi."),
     mu_left: s("👋 Left the voice channel.", "👋 Ses kanalından ayrıldım.", "👋 Səs kanalından çıxdım."),
     mu_usage_play: s(
-      "⚠️ Usage: `{prefix}play <song name or Spotify link>`",
-      "⚠️ Kullanım: `{prefix}play <şarkı adı veya Spotify linki>`",
-      "⚠️ İstifadə: `{prefix}play <mahnı adı və ya Spotify linki>`",
+      "⚠️ Usage: `{prefix}play <song name or Audius link>`",
+      "⚠️ Kullanım: `{prefix}play <şarkı adı veya Audius linki>`",
+      "⚠️ İstifadə: `{prefix}play <mahnı adı və ya Audius linki>`",
     ),
   }));
 const k = (e) => {
@@ -178,67 +168,8 @@ const k = (e) => {
   },
   r = (e, t, n) => B(e, t, n);
 
-// --- audio sources (YouTube first, SoundCloud as backup) ---------------------------------------------
-let SCID = null;
-let x = null;
-function q() {
-  return (
-    x ||
-      (x = (async () => {
-        const e = await m.getFreeClientID();
-        ((SCID = e), await m.setToken({ soundcloud: { client_id: e } }));
-      })().catch((e) => {
-        throw ((x = null), e);
-      })),
-    x
-  );
-}
-const H = (e) =>
-  e
-    .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
-    .replace(/\b(official|video|audio|lyrics?|hd|hq|4k|music video|mv|ft\.?|feat\.?)\b.*$/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-async function C(e) {
-  await q();
-  const n = [],
-    o = new Set();
-  for (const a of [H(e), e]) {
-    if (!a || o.has(a)) continue;
-    o.add(a);
-    const l = await m.search(a, { limit: 4, source: { soundcloud: "tracks" } });
-    for (const i of l) {
-      const pu = i.permalink || i.url;
-      n.some((u) => u.url === pu) || n.push({ url: pu, source: "soundcloud", title: i.name || "", channel: { name: i.user?.name || "" }, durSec: Math.floor((i.durationInMs || 0) / 1e3) });
-    }
-    if (n.length) break;
-  }
-  return n;
-}
-async function scStream(url) {
-  await q();
-  const r = await fetch("https://api-v2.soundcloud.com/resolve?url=" + encodeURIComponent(url) + "&client_id=" + SCID);
-  if (!r.ok) throw new Error("soundcloud resolve " + r.status);
-  const t = await r.json();
-  if (t.kind !== "track") throw new Error("soundcloud: not a track");
-  if (t.policy === "SNIP" || t.policy === "BLOCK") throw new Error("soundcloud: preview/blocked track");
-  const tr = (t.media?.transcodings || []).filter((x) => !x.snipped);
-  const pick =
-    tr.find((x) => x.format?.protocol === "progressive") ||
-    tr.find((x) => x.format?.protocol === "hls" && /mpeg/.test(x.format?.mime_type || "")) ||
-    tr.find((x) => x.format?.protocol === "hls");
-  if (!pick) throw new Error("soundcloud: no full-length stream");
-  const u = new URL(pick.url);
-  u.searchParams.set("client_id", SCID);
-  t.track_authorization && u.searchParams.set("track_authorization", t.track_authorization);
-  const j = await fetch(u);
-  if (!j.ok) throw new Error("soundcloud stream " + j.status);
-  const d = await j.json();
-  if (!d.url) throw new Error("soundcloud: empty stream url");
-  return { stream: d.url, type: "arbitrary" };
-}
-let M = 0; // YouTube is skipped until this time after a playback failure
-function E(e, t, n) {
+// --- audio -----------------------------------------------------------------------------------------------------
+function E(e, song, n) {
   return new Promise(async (o, a) => {
     let l = !1,
       i = null,
@@ -254,7 +185,7 @@ function E(e, t, n) {
       }
     };
     try {
-      const c = /soundcloud\.com/.test(t) ? await scStream(t) : isAudiusUrl(t) ? { stream: t, type: "arbitrary" } : await yt.stream(t);
+      const c = await audius.stream(song.streamUrl);
       ((i = O(c.stream, { inputType: c.type, inlineVolume: !0 })),
         i.volume?.setVolume(n / 100),
         c.stream.once?.("error", y),
@@ -270,67 +201,22 @@ function E(e, t, n) {
     }
   });
 }
-// Find audio for a song and start it. Spotify songs are matched by length so live/cover versions lose.
+// Start a song; one retry because content nodes are sometimes slow to answer.
 async function ee(e, t) {
-  const want = { durSec: t.durSec, name: t.name, artists: t.artists };
   let last = null;
-  if (Date.now() > M) {
-    let found = [];
+  for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      found = rankCandidates(await yt.search(t.query, 6), want);
+      await E(e, t, e.volume);
+      return;
     } catch (a) {
       last = a;
-      console.error("[music] youtube search failed:", a?.message);
+      console.error("[music] audius stream failed:", t.title, `(try ${attempt})`, a?.message);
     }
-    let tried = 0;
-    for (const c of found.slice(0, 2)) {
-      tried++;
-      try {
-        await E(e, c.url, e.volume);
-        t.dur === "?" && c.durationInSec && (t.dur = k(c.durationInSec));
-        return;
-      } catch (a) {
-        last = a;
-        console.error("[music] youtube playback failed:", a?.message);
-      }
-    }
-    tried && (M = Date.now() + 10 * 6e4);
   }
-  try {
-    const hits = (await audius.search(t.query)).filter((c) => matchesSong(c, want));
-    for (const c of hits.slice(0, 2))
-      try {
-        await E(e, c.url, e.volume);
-        t.dur === "?" && c.durationInSec && (t.dur = k(c.durationInSec));
-        console.log("[music] playing from audius:", t.title);
-        return;
-      } catch (a) {
-        last = a;
-        console.error("[music] audius candidate failed:", c.title, a?.message);
-      }
-  } catch (a) {
-    console.error("[music] audius search failed:", a?.message);
-  }
-  let n = [];
-  try {
-    n = (await C(t.query)).filter((c) => matchesSong(c, want)); // only the song that was asked for
-  } catch (a) {
-    last = a;
-    console.error("[music] soundcloud search failed:", a?.message);
-  }
-  for (const a of n.slice(0, 3))
-    try {
-      await E(e, a.url, e.volume);
-      t.dur === "?" && a.durSec && (t.dur = k(a.durSec));
-      return;
-    } catch (l) {
-      ((last = l), console.error("[music] soundcloud candidate failed:", a.url, l?.message));
-    }
-  throw last || new Error("no playable source for: " + t.title);
+  throw last;
 }
 
-// --- Spotify front door ---------------------------------------------------------------------------------
-const sp = createSpotify();
+// --- what the user typed -> queue entries ------------------------------------------------------------------
 let limiter = null;
 const getLimiter = () => (limiter ||= createLimiter(j.sql ? { store: pgStore(j.sql) } : {}));
 class MusicError extends Error {
@@ -339,61 +225,35 @@ class MusicError extends Error {
     this.code = code;
   }
 }
-const spotifySong = (t, by) => {
-  const sec = Math.round((t.durationMs || 0) / 1e3);
-  return {
-    title: t.title,
-    name: t.name,
-    artists: t.artists,
-    query: searchQueryFor(t),
-    source: "spotify",
-    dur: sec ? k(sec) : "?",
-    durSec: sec,
-    link: t.link,
-    cover: t.cover,
-    by,
-  };
-};
-const nameSong = (text, by) => ({ title: text, query: text, source: "search", dur: "?", durSec: 0, by });
-const many = (songs) => ({ songs, many: !0 });
-const one = (songs) => ({ songs, many: !1 });
-
-// Turns what the user typed into queue entries: Spotify link, or a song name (searched on Spotify).
+const toSong = (t, by) => ({
+  title: t.artist ? `${t.title} — ${t.artist}` : t.title,
+  streamUrl: t.streamUrl,
+  link: t.link,
+  cover: t.cover,
+  source: "audius",
+  dur: t.durSec ? k(t.durSec) : "?",
+  durSec: t.durSec,
+  by,
+});
+// An audius.co link (track or playlist) or a song name (best match on Audius).
 async function Z(input, by) {
   const text = String(input).trim();
-  let ref = parseSpotify(text);
-  if (!ref && isShortLink(text)) {
-    try {
-      ref = await sp.resolveShortLink(text);
-    } catch (e) {
-      console.error("[music] spotify short link failed:", e?.message);
-    }
-    if (!ref) throw new MusicError("resolve");
-  }
-  if (!ref && /^https?:\/\//i.test(text)) throw new MusicError("only-spotify");
-  if (!sp.configured()) {
-    if (ref) throw new MusicError("spotify-off");
-    return one([nameSong(text, by)]); // no keys yet: names still play
-  }
   try {
-    if (!ref) {
-      const found = await sp.search(text, 1);
-      return one(found.length ? [spotifySong(found[0], by)] : []);
+    if (/^https?:\/\//i.test(text)) {
+      if (!isAudiusLink(text)) throw new MusicError("only-audius");
+      const tracks = await audius.resolve(text);
+      return { songs: tracks.map((t) => toSong(t, by)), many: tracks.length > 1 };
     }
-    if (ref.type === "track") return one([spotifySong(await sp.track(ref.id), by)]);
-    if (ref.type === "album") return many((await sp.album(ref.id)).tracks.map((t) => spotifySong(t, by)));
-    if (ref.type === "playlist") return many((await sp.playlist(ref.id)).map((t) => spotifySong(t, by)));
-    throw new MusicError("resolve");
+    const best = pickBest(text, await audius.search(text, 5));
+    return { songs: best ? [toSong(best, by)] : [], many: !1 };
   } catch (e) {
     if (e instanceof MusicError) throw e;
-    if (e.code === "not-found") return one([]);
-    if (e.code === "playlist-unavailable") throw new MusicError("playlist-limited");
-    console.error("[music] spotify failed:", e?.message);
-    if (!ref) return one([nameSong(text, by)]); // Spotify hiccup: the song name still plays
-    throw new MusicError("spotify-off");
+    if (e.code === "not-found") return { songs: [], many: !1 };
+    console.error("[music] audius lookup failed:", e?.message);
+    throw new MusicError("audius-off");
   }
 }
-const failKey = { "only-spotify": "mu_only_spotify", "spotify-off": "mu_spotify_fail", "playlist-limited": "mu_playlist_limited" };
+const failKey = { "only-audius": "mu_only_audius", "audius-off": "mu_audius_fail" };
 
 // --- player ------------------------------------------------------------------------------------------------
 const esc = (t) => String(t).replace(/[\[\]]/g, "\\$&");
@@ -401,7 +261,7 @@ const shown = (song) => (song.link ? `[${esc(song.title)}](${song.link})` : song
 async function nowEmbed(gid, song) {
   const em = (await b(gid)).setTitle(await r(gid, "mu_title")).setDescription(await r(gid, "mu_now", { title: shown(song), dur: song.dur, by: song.by }));
   song.cover && em.setThumbnail(song.cover);
-  song.source === "spotify" && em.setFooter({ text: "Spotify" });
+  em.setFooter({ text: "Audius" });
   return em;
 }
 const _ = new Map();
@@ -498,9 +358,9 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
 (f({
   data: new p()
     .setName("play")
-    .setDescription("Play a song from a Spotify link or a song name")
-    .addStringOption((e) => e.setName("query").setDescription("Spotify link or song name").setRequired(!0).setMaxLength(300)),
-  usage: "<song name or Spotify link>",
+    .setDescription("Play a song from Audius by name or link")
+    .addStringOption((e) => e.setName("query").setDescription("Song name or Audius link").setRequired(!0).setMaxLength(300)),
+  usage: "<song name or Audius link>",
   aliases: ["p"],
   async execute(e) {
     const t = e.guildId,
@@ -673,4 +533,4 @@ ${await r(t, "mu_added_many", { n: c.length - 1 })}`
       return ((t.loop = o), e.reply(await r(e.guildId, "mu_loop_set", { mode: await r(e.guildId, `mu_loop_${o}`) })));
     },
   }),
-  console.log("[music] module loaded; spotify:", sp.configured() ? "on" : "no keys (song names only)", "; ffmpeg:", Bun.which("ffmpeg") || "not found"));
+  console.log("[music] module loaded; source: audius; ffmpeg:", Bun.which("ffmpeg") || "not found"));

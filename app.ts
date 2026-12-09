@@ -1,7 +1,6 @@
 import 'discord.js';
 import '@napi-rs/canvas';
 import '@discordjs/voice';
-import 'play-dl';
 import 'opusscript';
 import 'libsodium-wrappers';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
