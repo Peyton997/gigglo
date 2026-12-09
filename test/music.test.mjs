@@ -109,10 +109,10 @@ async function until(fn, ms = 3000) {
   throw new Error('timeout');
 }
 
-function interaction(query) {
+function interaction(query, userId = 'u1') {
   const out = { replies: [], sent: [] };
   out.i = {
-    guildId: 'g1', user: { username: 'aubi' },
+    guildId: 'g1', user: { id: userId, username: 'aubi' },
     options: { getString: () => query, getInteger: () => 50 },
     member: { voice: { channelId: 'vc1', channel: { id: 'vc1', guild: { id: 'g1', voiceAdapterCreator: {} }, permissionsFor: () => ({ has: () => true }) } } },
     channel: { send: async (p) => { out.sent.push(p); } },
@@ -122,7 +122,7 @@ function interaction(query) {
   };
   return out;
 }
-const play = async (query) => { const t = interaction(query); await commands.play.execute(t.i); return t; };
+const play = async (query, userId) => { const t = interaction(query, userId); await commands.play.execute(t.i); return t; };
 
 const YT = (title, sec, extra = {}) => ({ url: `https://youtu.be/${title.replace(/\W+/g, '')}`, title, durationInSec: sec, ...extra });
 
@@ -132,11 +132,47 @@ function reset() {
   yt.searches = []; yt.streams = []; yt.fail = false; yt.results = () => []; dl.soundcloud = [];
   spotifyCalls = []; spotifyDown = false; playlistOk = true;
   process.env.SPOTIFY_CLIENT_ID = 'cid'; process.env.SPOTIFY_CLIENT_SECRET = 'sec';
+  process.env.MUSIC_DAILY_LIMIT_USER = '0'; process.env.MUSIC_DAILY_LIMIT_GLOBAL = '0'; delete process.env.OWNER_IDS;
 }
 afterEach(async () => {
   const t = interaction('');
   await commands.stop.execute(t.i);
   reset();
+});
+
+// first on purpose: the bot-wide counter starts at zero here
+describe('daily limits', () => {
+  test('the bot-wide cap stops everybody once it is used up', async () => {
+    reset();
+    process.env.MUSIC_DAILY_LIMIT_GLOBAL = '1';
+    yt.results = () => [YT('Blinding Lights', 200)];
+    await play('blinding lights', 'ga');
+    const t = await play('blinding lights', 'gb');
+    expect(t.replies[0]).toMatch(/^mu_limit_global:\{"max":1,"reset":\d+\}$/);
+  });
+
+  test('per person: an album is trimmed to what is left, then the next /play is refused', async () => {
+    reset();
+    process.env.MUSIC_DAILY_LIMIT_USER = '2';
+    yt.results = () => [YT('x', 200)];
+    const first = await play(`https://open.spotify.com/album/${ALBUM}`, 'pa');
+    await until(() => yt.streams.length > 0);
+    expect(first.replies[0].content).toContain('mu_added_many:{"n":1}');
+    expect(first.replies[0].content).toContain('mu_limit_trimmed:{"n":2}');
+    const again = await play('blinding lights', 'pa');
+    expect(again.replies[0]).toMatch(/^mu_limit_user:\{"max":2,"reset":\d+\}$/);
+    expect(yt.searches.length).toBe(1);
+    const other = await play('blinding lights', 'pb'); // somebody else still has songs left
+    expect(JSON.stringify(other.replies[0])).not.toContain('mu_limit');
+  });
+
+  test('bot owners play without limits', async () => {
+    reset();
+    process.env.MUSIC_DAILY_LIMIT_USER = '1';
+    process.env.OWNER_IDS = 'boss';
+    yt.results = () => [YT('Blinding Lights', 200)];
+    for (let n = 0; n < 3; n++) expect(JSON.stringify((await play('blinding lights', 'boss')).replies[0])).not.toContain('mu_limit');
+  });
 });
 
 describe('Spotify is the front door', () => {
