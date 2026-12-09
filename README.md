@@ -1,6 +1,6 @@
 # Gigglo
 
-Gigglo is a global Discord bot: **games** (fun/casino/social commands with a shared economy; some are switched off, see below), **music** (Audius), **protection** (Kalkan, an automatic security module), a **ticket system** and an **AI** (Gemini) that chats, reads screenshots / code and helps Kalkan spot scams and malicious files.
+Gigglo is a global Discord bot: **games** (fun/casino/social commands with a shared economy; some are switched off, see below), **music** (Audius, Jamendo), **protection** (Kalkan, an automatic security module), a **ticket system** and an **AI** (Gemini) that chats, reads screenshots / code and helps Kalkan spot scams and malicious files.
 
 ## How it works for every server
 - **One set of commands, English names.** Every command, subcommand and option is in English (`/ticket setup`, `/config show`, `/ai ask` …). The language a server picks only changes what the bot *says*, never what the commands are called.
@@ -23,7 +23,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
-| `music.mjs` + `audius.mjs` + `music-limit.mjs` | Music module. Everything comes from Audius: `/play` takes a song name or an audius.co link, `audius.mjs` is the small API client (search, links, cover art, audio stream). Optional daily limits in `music-limit.mjs`. See Music below. Tests: `bun test test/audius.test.mjs test/music.test.mjs test/music-limit.test.mjs`. |
+| `music.mjs` + `audius.mjs` + `music-limit.mjs` | Music module. Sources are Audius and Jamendo: `/play` takes a song name or an audius.co link, `audius.mjs` / `jamendo.mjs` are the small API clients (search, cover art, audio stream). Optional daily limits in `music-limit.mjs`. See Music below. Tests: `bun test test/audius.test.mjs test/music.test.mjs test/music-limit.test.mjs`. |
 | `ticket.mjs` | Ticket system: panel with 7 type buttons, short form, private channel per ticket, claim / priority (🟢🟡🔴) / close, HTML transcript to the log channel and the opener, star rating, blacklist, auto-close. Tests: `bun test test/ticket.test.mjs`. |
 | `ai.mjs` | AI (Google Gemini): `/ai ask`, `@mention` chat (screenshots and code files too), model fallback chain, per-user / server / global rate limits, and the security helpers used by Kalkan. Tests: `bun test test/ai.test.mjs`. |
 | `kalkan-adapter.mjs` + `kalkan/` | Kalkan security module (anti-nuke, auto-moderation, raid shield, backups, recovery…). The adapter activates it in every server and keeps its data in Postgres. Tests: `bun test test/kalkan-adapter.test.mjs` and `cd kalkan && npm test`. |
@@ -36,6 +36,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 ### Music
 `/play <song name or Audius link>`, `/skip /pause /resume /stop /disconnect /nowplaying /queue /volume /loop` (also with the prefix). Search, links, cover art and the audio itself come from [Audius](https://audius.co) (free, no key). Spotify and YouTube are not used any more: Spotify gives no audio and needs an owner with Premium, and YouTube blocks the hosting provider's IP.
 - Audius has mostly independent music (electronic, hip-hop, remixes). Big label pop is mostly missing, so some songs will not be found. A song name plays the best match (a result with every word of the query is preferred); an audius.co track or playlist link plays exactly that.
+- **Jamendo** (`jamendo.mjs`) is a second source with a bigger independent catalog. It needs a free `JAMENDO_CLIENT_ID` (devportal.jamendo.com); without it only Audius is used. A name search asks both at once and plays the result that has every word of the query (Audius wins ties); if one is down the other still answers. Many Jamendo tracks are Creative Commons non-commercial: do not sell access to this source.
 - The audio is fetched by the bot itself, so failures are explicit in the Render logs (`audius stream failed: ... HTTP 404` / `no answer in 12s` / `unexpected content type`) and a failed stream is retried once. `AUDIUS_API` changes the API host.
 - **Daily limit** (`music-limit.mjs`, off by default): `MUSIC_DAILY_LIMIT_USER` songs per person and `MUSIC_DAILY_LIMIT_GLOBAL` for the whole bot per day (`0` = unlimited). Bot owners are never limited. Counts live in Postgres (`music_usage`), and if the counter is down music keeps working.
 

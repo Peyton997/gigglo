@@ -45,6 +45,7 @@ describe('search', () => {
     const r = await a.search('like fire');
     expect(r).toEqual([{
       id: 'abc', title: 'Like Fire', artist: 'Biometrix', durSec: 185, cover: 'big.jpg', link: 'https://audius.co/biometrix/like-fire',
+      source: 'audius',
       streamUrl: 'https://api.audius.co/v1/tracks/abc/stream?app_name=Gigglo',
     }]);
     expect(calls[0]).toBe('https://api.audius.co/v1/tracks/search?query=like+fire&limit=5&app_name=Gigglo');
@@ -98,7 +99,7 @@ describe('stream', () => {
     await expect(run(async () => resp({ ok: false, status: 404 }))).rejects.toThrow('HTTP 404');
     await expect(run(async () => resp({ headers: { get: () => 'text/html' } }))).rejects.toThrow('unexpected content type "text/html"');
     await expect(run(async () => resp({ body: null }))).rejects.toThrow('empty body');
-    await expect(run(async () => { throw new Error('ECONNRESET'); })).rejects.toThrow('audius stream: ECONNRESET');
+    await expect(run(async () => { throw new Error('ECONNRESET'); })).rejects.toThrow('audio stream: ECONNRESET');
   });
   test('a hanging answer is cut off', async () => {
     const a = createAudius({ env: () => ({}), log: noLog, fetch: (u, { signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))) });
