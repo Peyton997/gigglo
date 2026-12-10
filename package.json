@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "start": "bun run index.ts"
+    "start": "bun run index.ts",
+    "emoji:build": "bun run scripts/build-emoji.mjs"
   },
   "dependencies": {
     "@discordjs/voice": "latest",

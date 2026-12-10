@@ -110,3 +110,11 @@ Off by default. Turn it on per server with `/ai-guard mode` and pick *alert* (re
 - **Files**: scripts (`.js .py .sh .bat .ps1 …`, up to 100 KB) with dangerous patterns (token / browser-data theft, webhooks, download-and-run, obfuscation, reverse shells …) and plugin `.jar` files that Kalkan's static scan rates risky are sent for a second opinion. Clean files are never sent.
 - **Alerts** go to the Kalkan alert channel with three buttons: delete message, timeout 1 h, false alarm. Staff with the matching permission press them; the AI never acts alone, and if it is unavailable nothing happens.
 - **Privacy**: the suspicious message text or file content that is analysed is sent to Google's Gemini API. Nothing else is. Tell your members in your rules if that matters on your server.
+
+## Emojis
+
+Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 🎵 🏆 …) so it does not look like every other bot. At startup `emoji.mjs` uploads the PNGs in `emoji/` as the bot's *application emojis* (named `gg_<name>`, nothing to set up, they work in every server and in DMs) and from then on message text shows them instead of the plain unicode emojis.
+
+- Only message text is changed (content, embed title/description/fields, text displays); buttons, menus, footers and author lines keep unicode because custom emojis do not render there.
+- If anything fails (rate limit, offline) the unicode emojis simply stay. `GG_EMOJI=0` switches the whole thing off.
+- Change the art in `emoji-art.mjs`, run `bun run emoji:build` (add a path to also get a preview sheet), delete the old emoji of that name in the Developer Portal (Emojis tab) and redeploy.
