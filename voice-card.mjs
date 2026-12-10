@@ -782,3 +782,6 @@ export async function drawProfile(data, themeId = THEME_ORDER[0], designId = DEF
   design.profile(ctx, data, th, W, H, assetsFor(data));
   return cv.toBuffer('image/png');
 }
+
+/** Drawing kit shared with other Noir cards (profile-card.mjs). */
+export const kit = { rr, box, hline, vline, text, measure, avatar, ring, arc, rgba, font, fitText, NOIR, noirBackdrop, themeOf, setLocale, up, fmtXp };

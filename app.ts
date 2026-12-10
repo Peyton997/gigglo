@@ -16,6 +16,7 @@ if (Bun.env.EXTRA_OWNER_IDS) {
 }
 
 const dir = import.meta.dir;
+(globalThis as any).__profileReply = async (d: any) => (await import(dir + '/profile-card.mjs')).profileReply(d);
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
 // Commands switched off for this server setup (code stays in bot.tsx; delete a name here to bring it back).
 (globalThis as any).__disabledCmds = [

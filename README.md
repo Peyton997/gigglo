@@ -124,3 +124,7 @@ Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 �
 - `v2.mjs` has `card({ title, text, thumb, fields, rows, footer })`: one container with no stripe colour, so it blends into the chat background. The music panel, the pick menu, `/queue` and `/help` use it. A V2 message cannot carry `content` or embeds, and the flag can never be removed from it, so every later edit of such a message must be V2 too (`plain(text)` for short texts).
 - Embeds still exist elsewhere (profile, tickets, games). Their default colour is now `#2B2D31`, Discord's dark embed background, so the stripe looks transparent. It is still the per-server `embed_color` setting; status colours (win/lose, ticket priority) are kept on purpose.
 - Next to migrate: voice panel, ticket panel, games.
+
+## Profile card
+
+`/profile` (aliases `/profil`, `/level`) draws `profile-card.mjs`: Noir look in Gigglo green (avatar with a level-progress ring, XP bar, balance / daily streak / total XP / rank; top 3 ranks get gold, silver, bronze). From Dec 1 to Jan 10 it automatically gets the New Year look (Santa hat on the avatar, soft snow, gold line). `CARD_SEASON=winter` forces that look, `CARD_SEASON=off` keeps it plain all year. If the new card ever fails to draw, the command falls back to the old one.
