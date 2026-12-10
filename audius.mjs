@@ -22,6 +22,14 @@ export function pickBest(query, tracks) {
   return full || (tracks || [])[0] || null;
 }
 
+/** Sort for a pick list: tracks that have every query word first, the rest after, each group keeping its order. */
+export function rankTracks(query, tracks) {
+  const q = words(query);
+  const full = (t) => { const have = new Set(words(`${t.title} ${t.artist}`)); return q.length > 0 && q.every((w) => have.has(w)); };
+  const list = tracks || [];
+  return [...list.filter(full), ...list.filter((t) => !full(t))];
+}
+
 /**
  * Audio of a track as a Node stream ffmpeg can read. Fetched here (not by ffmpeg) so a failure says why:
  * the status code, the content type, or a timeout instead of a silent hang.
