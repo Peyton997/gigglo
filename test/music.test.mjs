@@ -22,6 +22,7 @@ mock.module('@discordjs/voice', () => ({
 }));
 
 const commands = {};
+let onInteraction = null;
 class Opt {
   setName() { return this; } setDescription() { return this; } setRequired() { return this; } setMaxLength() { return this; }
   setMinValue() { return this; } setMaxValue() { return this; } addChoices() { return this; }
@@ -35,7 +36,7 @@ const embed = () => {
   for (const k of ['Title', 'Description', 'Footer', 'Thumbnail']) e[`set${k}`] = (v) => { e.data[k.toLowerCase()] = v; return e; };
   return e;
 };
-const settings = { music_idle_minutes: 2, music_max_queue: 100, music_default_volume: 80, command_prefix: '!' };
+const settings = { music_pick: false, music_idle_minutes: 2, music_max_queue: 100, music_default_volume: 80, command_prefix: '!' };
 globalThis.__G = {
   def: (o) => { commands[o.data.name] = o; },
   embed: async () => embed(),
@@ -43,7 +44,7 @@ globalThis.__G = {
   get: async (gid, key) => settings[key],
   tup: (en) => en,
   SCB: FakeSCB,
-  client: { user: { id: 'bot' } },
+  client: { user: { id: 'bot' }, on: (ev, fn) => { if (ev === 'interactionCreate') onInteraction = fn; } },
   SETTINGS: [], byKey: {}, CATEGORIES: {}, STR: {},
   ephemeralL: async (gid, key) => ({ content: key, ephemeral: true }),
 };
@@ -168,7 +169,7 @@ describe('Audius', () => {
     expect(em.description).toContain('[Like Fire (Remix) — Biometrix](https://audius.co/biometrix/x2)');
     expect(em.description).toContain('3:05');
     expect(em.thumbnail).toBe('https://img/x2.jpg');
-    expect(em.footer).toEqual({ text: 'Audius' });
+    expect(em.footer.text).toContain('Audius');
     expect(played('x2')).toBe(true);
   });
 
@@ -250,7 +251,7 @@ describe('Jamendo (second source, needs JAMENDO_CLIENT_ID)', () => {
     const t = await play('last christmas');
     await until(() => streamed.includes('jm77'));
     const em = t.replies[0].embeds[0].data;
-    expect(em.footer).toEqual({ text: 'Jamendo' });
+    expect(em.footer.text).toContain('Jamendo');
     expect(em.description).toContain('[Last Christmas — Some Band](https://www.jamendo.com/track/77)');
     expect(em.thumbnail).toBe('https://jm/77.jpg');
   });
@@ -269,6 +270,130 @@ describe('Jamendo (second source, needs JAMENDO_CLIENT_ID)', () => {
     process.env.JAMENDO_CLIENT_ID = 'k';
     apiDown = true;
     expect((await play('like fire')).replies[0]).toBe('mu_sources_fail');
+  });
+});
+
+// --- control panel + pick menu ----------------------------------------------------------------------------
+const ids = (payload) => payload.components.flatMap((row) => row.components.map((c) => c.data.custom_id));
+function click(customId, extra = {}) {
+  const out = { calls: [] };
+  out.i = {
+    guildId: 'g1', customId, user: { id: 'u1', username: 'aubi' }, values: [],
+    member: { voice: { channelId: 'vc1', channel: { id: 'vc1', guild: { id: 'g1', voiceAdapterCreator: {} }, permissionsFor: () => ({ has: () => true }) } } },
+    channel: { send: async () => {} }, message: { edit: async () => {} },
+    isButton: () => customId.startsWith('mu:') && !customId.startsWith('mu:pick:'),
+    isStringSelectMenu: () => customId.startsWith('mu:pick:'),
+    update: async (p) => { out.calls.push(['update', p]); },
+    reply: async (p) => { out.calls.push(['reply', p]); },
+    followUp: async (p) => { out.calls.push(['followUp', p]); },
+    deferUpdate: async () => { out.calls.push(['deferUpdate']); },
+    ...extra,
+  };
+  return out;
+}
+const press = async (id, extra) => { const c = click(`mu:${id}`, extra); await onInteraction(c.i); return c; };
+
+describe('control panel', () => {
+  async function startPlaying() {
+    reset();
+    resolveData = trk('p1', 'Like Fire', 'Biometrix');
+    const t = await play('https://audius.co/biometrix/like-fire');
+    await until(() => streamed.includes('p1'));
+    return t;
+  }
+
+  test('the now-playing message carries two rows of buttons', async () => {
+    const t = await startPlaying();
+    expect(ids(t.replies[0])).toEqual(['mu:pause', 'mu:skip', 'mu:shuffle', 'mu:loop', 'mu:stop', 'mu:vdn', 'mu:vup', 'mu:queue']);
+  });
+
+  test('pause toggles and the panel redraws', async () => {
+    await startPlaying();
+    const a = await press('pause');
+    expect(a.calls[0][0]).toBe('update');
+    expect(a.calls[0][1].embeds[0].data.title).toContain('⏸');
+    expect(players.at(-1).paused).toBe(true);
+    const b = await press('pause');
+    expect(b.calls[0][1].embeds[0].data.title).not.toContain('⏸');
+    expect(players.at(-1).paused).toBe(false);
+  });
+
+  test('loop cycles off -> queue -> track -> off, volume moves by 10', async () => {
+    await startPlaying();
+    const foot = (c) => c.calls[0][1].embeds[0].data.footer.text;
+    expect(foot(await press('loop'))).toContain('mu_loop_queue');
+    expect(foot(await press('loop'))).toContain('mu_loop_track');
+    expect(foot(await press('loop'))).toContain('mu_loop_off');
+    expect(foot(await press('vup'))).toContain('"vol":90');
+    expect(foot(await press('vdn'))).toContain('"vol":80');
+  });
+
+  test('someone outside the voice channel is refused', async () => {
+    await startPlaying();
+    const c = await press('skip', { member: { voice: { channelId: 'other' } } });
+    expect(c.calls[0]).toEqual(['reply', { content: 'mu_same_channel', ephemeral: true }]);
+  });
+
+  test('stop clears everything and strips the buttons; later presses say the panel is stale', async () => {
+    await startPlaying();
+    const c = await press('stop');
+    expect(c.calls[0][1].components).toEqual([]);
+    const late = await press('pause');
+    expect(late.calls[0]).toEqual(['reply', { content: 'mu_panel_stale', ephemeral: true }]);
+  });
+});
+
+describe('pick menu', () => {
+  const pickSetup = () => {
+    reset();
+    settings.music_pick = true;
+    searchData = [trk('p1', 'Last Christmas', 'Wham'), trk('p2', 'Last Christmas', 'Cover Band', 190), trk('p3', 'Unrelated', 'Nobody')];
+  };
+  afterEach(() => { settings.music_pick = false; });
+
+  test('a name search with several matches shows a menu instead of playing', async () => {
+    pickSetup();
+    const t = await play('last christmas');
+    const msg = t.replies[0];
+    expect(msg.embeds[0].data.description).toContain('Last Christmas — Cover Band');
+    const menu = msg.components[0].components[0];
+    expect(menu.data.custom_id).toMatch(/^mu:pick:/);
+    expect(menu.options.map((o) => o.data.value)).toEqual(['0', '1', '2']);
+    expect(menu.options[0].data.description).toBe('Audius · 3:20');
+    await sleep(100);
+    expect(streamed).toEqual([]);
+  });
+
+  test('choosing an entry plays exactly that song', async () => {
+    pickSetup();
+    const t = await play('last christmas');
+    const c = click(t.replies[0].components[0].components[0].data.custom_id, { values: ['1'] });
+    await onInteraction(c.i);
+    await until(() => streamed.includes('p2'));
+    expect(c.calls[0][0]).toBe('update');
+    expect(ids(c.calls[0][1])).toContain('mu:pause');
+    expect(streamed).not.toContain('p1');
+  });
+
+  test('only the person who searched can choose', async () => {
+    pickSetup();
+    const t = await play('last christmas');
+    const c = click(t.replies[0].components[0].components[0].data.custom_id, { values: ['0'], user: { id: 'intruder', username: 'x' } });
+    await onInteraction(c.i);
+    expect(c.calls[0]).toEqual(['reply', { content: 'mu_pick_notyours', ephemeral: true }]);
+    expect(streamed).toEqual([]);
+  });
+
+  test('a single match, or the setting turned off, plays straight away', async () => {
+    pickSetup();
+    searchData = [trk('s1', 'Only One', 'Solo')];
+    await play('only one');
+    await until(() => streamed.includes('s1'));
+    await commands.stop.execute(interaction('').i);
+    searchData = [trk('q1', 'Two A', 'A'), trk('q2', 'Two B', 'B')];
+    settings.music_pick = false;
+    await play('two');
+    await until(() => streamed.includes('q1'));
   });
 });
 
