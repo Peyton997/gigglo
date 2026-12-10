@@ -118,3 +118,9 @@ Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 �
 - Only message text is changed (content, embed title/description/fields, text displays); buttons, menus, footers and author lines keep unicode because custom emojis do not render there.
 - If anything fails (rate limit, offline) the unicode emojis simply stay. `GG_EMOJI=0` switches the whole thing off.
 - Change the art in `emoji-art.mjs`, run `bun run emoji:build` (add a path to also get a preview sheet), delete the old emoji of that name in the Developer Portal (Emojis tab) and redeploy.
+
+## Message layout (Components V2) and transparent look
+
+- `v2.mjs` has `card({ title, text, thumb, fields, rows, footer })`: one container with no stripe colour, so it blends into the chat background. The music panel, the pick menu, `/queue` and `/help` use it. A V2 message cannot carry `content` or embeds, and the flag can never be removed from it, so every later edit of such a message must be V2 too (`plain(text)` for short texts).
+- Embeds still exist elsewhere (profile, tickets, games). Their default colour is now `#2B2D31`, Discord's dark embed background, so the stripe looks transparent. It is still the per-server `embed_color` setting; status colours (win/lose, ticket priority) are kept on purpose.
+- Next to migrate: voice panel, ticket panel, games.

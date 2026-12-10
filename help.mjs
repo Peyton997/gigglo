@@ -4,6 +4,7 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, StringSelectMenuBuilder,
 } from 'discord.js';
+import { card } from './v2.mjs';
 
 const L = (en, tr, az) => ({ en, tr, az });
 const pick = (o, lang) => o[lang] || o.en;
@@ -126,25 +127,22 @@ export async function install(G) {
     return groups;
   }
 
-  const embedFor = async (gid) => (await G.embed(gid));
-
   async function homePayload(gid, uid) {
     const lang = await getLang(gid);
     const groups = collect();
     const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
     const total = shown.reduce((n, c) => n + groups.get(c.id).length, 0);
     const all = new Set([...groups.values()].flat().map((c) => c.name));
-    const e = (await embedFor(gid)).setTitle(`✨ ${pick(TXT.title, lang)}`)
-      .setDescription(pick(TXT.intro, lang))
-      .addFields(
+    return card({
+      title: `✨ ${pick(TXT.title, lang)}`,
+      text: pick(TXT.intro, lang),
+      fields: [
         { name: `📂 ${pick(TXT.cats, lang)}`, value: shown.map((c) => `${c.emoji} **${pick(c.name, lang)}** — ${groups.get(c.id).length}`).join('\n') },
         { name: `🚀 ${pick(TXT.quick, lang)}`, value: QUICK.filter((q) => all.has(q)).map((q) => `\`/${q}\``).join('  ') || '—' },
-      )
-      .setFooter({ text: `${total} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}` });
-    return {
-      embeds: [e],
-      components: [menuRow(shown, groups, lang, uid, null), buttonRow(lang, uid, true)],
-    };
+      ],
+      footer: `${total} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}`,
+      rows: [menuRow(shown, groups, lang, uid, null), buttonRow(lang, uid, true)],
+    });
   }
 
   async function categoryPayload(gid, uid, catId) {
@@ -155,11 +153,13 @@ export async function install(G) {
     if (!cat) return homePayload(gid, uid);
     const list = groups.get(cat.id);
     let body = '';
-    for (const c of list) { const l = lineOf(c); if ((body + l).length > 3800) { body += '…'; break; } body += `${l}\n`; }
-    const e = (await embedFor(gid)).setTitle(`${cat.emoji} ${pick(cat.name, lang)}`)
-      .setDescription(`*${pick(cat.desc, lang)}*\n\n${body}`)
-      .setFooter({ text: `${list.length} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}` });
-    return { embeds: [e], components: [menuRow(shown, groups, lang, uid, cat.id), buttonRow(lang, uid, false)] };
+    for (const c of list) { const l = lineOf(c); if ((body + l).length > 3300) { body += '…'; break; } body += `${l}\n`; }
+    return card({
+      title: `${cat.emoji} ${pick(cat.name, lang)}`,
+      text: `*${pick(cat.desc, lang)}*\n\n${body}`,
+      footer: `${list.length} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}`,
+      rows: [menuRow(shown, groups, lang, uid, cat.id), buttonRow(lang, uid, false)],
+    });
   }
 
   function menuRow(shown, groups, lang, uid, current) {
@@ -180,7 +180,7 @@ export async function install(G) {
   // Replaces the old flat /help list (bot.tsx calls this when present).
   globalThis.__helpUI = async (e) => {
     const payload = await homePayload(e.guildId, e.user.id);
-    return e.reply({ ...payload, flags: MessageFlags.Ephemeral });
+    return e.reply({ ...payload, flags: payload.flags | MessageFlags.Ephemeral });
   };
 
   client.on('interactionCreate', async (i) => {

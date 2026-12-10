@@ -337,8 +337,8 @@ export const LIMITS = Object.freeze({
   title: 256, description: 2000, footer: 512, welcome: 1500, typeWelcome: 1000, typeName: 40, typeDesc: 80,
   label: 45, questions: 5, types: 10, url: 512, answerShort: 200, answerLong: 1000,
 });
-export const DEFAULT_COLOR = '#8b5cf6';
-const PANEL_FALLBACK_COLOR = 0x8b5cf6;
+export const DEFAULT_COLOR = '#2b2d31';
+const PANEL_FALLBACK_COLOR = 0x2b2d31; // Discord's dark embed background: the stripe looks transparent
 
 // Single line: control chars, newlines and zero-width characters become spaces, runs of spaces collapse.
 export const cleanLine = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, ' ').replace(/ {2,}/g, ' ').trim();
@@ -595,7 +595,7 @@ export function formatDuration(ms) {
 
 export const PRIORITIES = ['green', 'yellow', 'red'];
 const PRIO_EMOJI = { green: '🟢', yellow: '🟡', red: '🔴' };
-const PRIO_COLOR = { none: 0x8b5cf6, green: 0x22c55e, yellow: 0xeab308, red: 0xef4444 };
+const PRIO_COLOR = { none: 0x2b2d31, green: 0x22c55e, yellow: 0xeab308, red: 0xef4444 };
 export const normalizePriority = (p) => (p === 'urgent' ? 'red' : PRIORITIES.includes(p) ? p : 'none');
 const prioLabel = (p, lang) => (PRIO_EMOJI[p] ? `${PRIO_EMOJI[p]} ${pick(T[`prio_${p}`], lang)}` : `⚪ ${pick(T.prio_none, lang)}`);
 
@@ -1100,7 +1100,7 @@ export async function install(G, { store: injected, sweepEvery = 10 * 60 * 1000 
       const html = renderTranscript({ guildName: guild.name, ticket: t, typeName: type.name, messages, lang });
       file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: `ticket-${String(t.number).padStart(4, '0')}.html` });
     } catch (e) { console.error('[ticket] transcript failed:', e?.message || e); }
-    const info = new EmbedBuilder().setColor(0x6b7280).addFields(
+    const info = new EmbedBuilder().setColor(0x2b2d31).addFields(
       { name: pick(T.f_opener, lang), value: `<@${t.openerId}>`, inline: true },
       { name: pick(T.f_closed_by, lang), value: auto ? pick(T.auto_by, lang) : `<@${byId}>`, inline: true },
       { name: pick(T.f_claimed, lang), value: t.claimedBy ? `<@${t.claimedBy}>` : pick(T.nobody, lang), inline: true },
@@ -1415,7 +1415,7 @@ export async function install(G, { store: injected, sweepEvery = 10 * 60 * 1000 
     const customLook = [cfg.panelTitle, cfg.panelDescription, cfg.panelFooter, cfg.panelColor, cfg.panelImage, cfg.panelThumbnail].some((v) => v != null);
     const maxOpen = cfg.maxOpen ?? DEFAULT_MAX_OPEN;
     const hours = cfg.autoCloseHours ?? DEFAULT_AUTO_CLOSE;
-    const embed = new EmbedBuilder().setColor(0x8b5cf6).setTitle(`🎫 ${pick(T.status_title, lang)}`).addFields(
+    const embed = new EmbedBuilder().setColor(0x2b2d31).setTitle(`🎫 ${pick(T.status_title, lang)}`).addFields(
       { name: pick(T.s_panel, lang), value: panelValue, inline: true },
       { name: pick(T.s_category, lang), value: chan(cfg.categoryId), inline: true },
       { name: pick(T.s_log, lang), value: chan(cfg.logChannelId), inline: true },
@@ -1504,7 +1504,7 @@ export async function install(G, { store: injected, sweepEvery = 10 * 60 * 1000 
       if (key === 'stats') {
         if (!isStaff(e, cfg)) return e.reply(ephemeral(tt(lang, 'staff_only')));
         const st = await store.stats(e.guildId);
-        const embed = new EmbedBuilder().setColor(0x8b5cf6).setTitle(`📊 ${pick(T.st_title, lang)}`).addFields(
+        const embed = new EmbedBuilder().setColor(0x2b2d31).setTitle(`📊 ${pick(T.st_title, lang)}`).addFields(
           { name: pick(T.st_total, lang), value: String(st.total), inline: true },
           { name: pick(T.st_open, lang), value: String(st.open), inline: true },
           { name: pick(T.st_closed, lang), value: String(st.closed), inline: true },
@@ -1616,7 +1616,7 @@ export async function install(G, { store: injected, sweepEvery = 10 * 60 * 1000 
         const types = editableTypes(cfg, lang);
         if (sub === 'list') {
           const lines = types.map((t) => `${t.emoji ? `${t.emoji} ` : ''}**${t.name}** · \`${t.id}\` · ${t.questions.length ? tt(lang, 'q_count', { n: t.questions.length }) : pick(T.q_none, lang)}${t.welcome ? ' · 💬' : ''}${t.desc ? `\n> ${t.desc}` : ''}`);
-          const embed = new EmbedBuilder().setColor(0x8b5cf6).setTitle(`🎫 ${pick(T.type_list_title, lang)} (${types.length}/${LIMITS.types})`)
+          const embed = new EmbedBuilder().setColor(0x2b2d31).setTitle(`🎫 ${pick(T.type_list_title, lang)} (${types.length}/${LIMITS.types})`)
             .setDescription(lines.join('\n').slice(0, 4000)).setFooter({ text: pick(T[cfg.types?.length ? 'type_list_custom' : 'type_list_default'], lang).replace(/`/g, '') });
           return e.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
         }

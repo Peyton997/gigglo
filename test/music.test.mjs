@@ -90,6 +90,13 @@ globalThis.fetch = async (url) => {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// V2 payloads: containers made by builders -> plain JSON, then helpers to look inside
+const tree = (p) => JSON.parse(JSON.stringify(p.components));
+const flat = (n) => (Array.isArray(n) ? n.flatMap(flat) : [n, ...flat(n.components || []), ...(n.accessory ? [n.accessory] : [])]);
+const parts = (p, type) => flat(tree(p)).filter((x) => x.type === type);
+const texts = (p) => parts(p, 10).map((x) => x.content).join('\n');
+const thumbOf = (p) => parts(p, 11)[0]?.media.url;
+const V2FLAG = 1 << 15;
 async function until(fn, ms = 3000) {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (fn()) return; await sleep(25); }
@@ -143,8 +150,8 @@ describe('daily limits (optional, off by default)', () => {
     playlistData = [trk('p1', 'One', 'A'), trk('p2', 'Two', 'A'), trk('p3', 'Three', 'A')];
     const first = await play('https://audius.co/u/playlist/mix', 'pa');
     await until(() => streamed.length > 0);
-    expect(first.replies[0].content).toContain('mu_added_many:{"n":1}');
-    expect(first.replies[0].content).toContain('mu_limit_trimmed:{"n":2}');
+    expect(texts(first.replies[0])).toContain('mu_added_many:{"n":1}');
+    expect(texts(first.replies[0])).toContain('mu_limit_trimmed:{"n":2}');
     searchData = [trk('s1', 'Like Fire', 'Biometrix')];
     expect((await play('like fire', 'pa')).replies[0]).toMatch(/^mu_limit_user:\{"max":2,"reset":\d+\}$/);
     expect(JSON.stringify((await play('like fire', 'pb')).replies[0])).not.toContain('mu_limit');
@@ -165,11 +172,12 @@ describe('Audius', () => {
     searchData = [trk('x1', 'Something Else', 'Other'), trk('x2', 'Like Fire (Remix)', 'Biometrix', 185)];
     const t = await play('like fire');
     await until(() => streamed.includes('x2'));
-    const em = t.replies[0].embeds[0].data;
-    expect(em.description).toContain('[Like Fire (Remix) — Biometrix](https://audius.co/biometrix/x2)');
-    expect(em.description).toContain('3:05');
-    expect(em.thumbnail).toBe('https://img/x2.jpg');
-    expect(em.footer.text).toContain('Audius');
+    const msg = t.replies[0];
+    expect(msg.flags & V2FLAG).toBe(V2FLAG);
+    expect(texts(msg)).toContain('[Like Fire (Remix) — Biometrix](https://audius.co/biometrix/x2)');
+    expect(texts(msg)).toContain('3:05');
+    expect(thumbOf(msg)).toBe('https://img/x2.jpg');
+    expect(texts(msg)).toContain('Audius');
     expect(played('x2')).toBe(true);
   });
 
@@ -187,7 +195,7 @@ describe('Audius', () => {
     playlistData = [trk('q1', 'One', 'A'), trk('q2', 'Two', 'A'), trk('q3', 'Three', 'A')];
     const t = await play('https://audius.co/u/playlist/mix');
     await until(() => streamed.length > 0);
-    expect(t.replies[0].content).toContain('mu_added_many:{"n":2}');
+    expect(texts(t.replies[0])).toContain('mu_added_many:{"n":2}');
     expect(streamed).toEqual(['q1']);
   });
 
@@ -250,10 +258,10 @@ describe('Jamendo (second source, needs JAMENDO_CLIENT_ID)', () => {
     jamendoData = [jm('77', 'Last Christmas', 'Some Band')];
     const t = await play('last christmas');
     await until(() => streamed.includes('jm77'));
-    const em = t.replies[0].embeds[0].data;
-    expect(em.footer.text).toContain('Jamendo');
-    expect(em.description).toContain('[Last Christmas — Some Band](https://www.jamendo.com/track/77)');
-    expect(em.thumbnail).toBe('https://jm/77.jpg');
+    const msg = t.replies[0];
+    expect(texts(msg)).toContain('Jamendo');
+    expect(texts(msg)).toContain('[Last Christmas — Some Band](https://www.jamendo.com/track/77)');
+    expect(thumbOf(msg)).toBe('https://jm/77.jpg');
   });
 
   test('Audius down but Jamendo up: still plays', async () => {
@@ -274,7 +282,7 @@ describe('Jamendo (second source, needs JAMENDO_CLIENT_ID)', () => {
 });
 
 // --- control panel + pick menu ----------------------------------------------------------------------------
-const ids = (payload) => payload.components.flatMap((row) => row.components.map((c) => c.data.custom_id));
+const ids = (payload) => [...parts(payload, 2), ...parts(payload, 3)].map((c) => c.custom_id);
 function click(customId, extra = {}) {
   const out = { calls: [] };
   out.i = {
@@ -311,16 +319,16 @@ describe('control panel', () => {
     await startPlaying();
     const a = await press('pause');
     expect(a.calls[0][0]).toBe('update');
-    expect(a.calls[0][1].embeds[0].data.title).toContain('⏸');
+    expect(texts(a.calls[0][1])).toMatch(/## mu_title ⏸/);
     expect(players.at(-1).paused).toBe(true);
     const b = await press('pause');
-    expect(b.calls[0][1].embeds[0].data.title).not.toContain('⏸');
+    expect(texts(b.calls[0][1])).not.toContain('⏸');
     expect(players.at(-1).paused).toBe(false);
   });
 
   test('loop cycles off -> queue -> track -> off, volume moves by 10', async () => {
     await startPlaying();
-    const foot = (c) => c.calls[0][1].embeds[0].data.footer.text;
+    const foot = (c) => texts(c.calls[0][1]);
     expect(foot(await press('loop'))).toContain('mu_loop_queue');
     expect(foot(await press('loop'))).toContain('mu_loop_track');
     expect(foot(await press('loop'))).toContain('mu_loop_off');
@@ -337,7 +345,9 @@ describe('control panel', () => {
   test('stop clears everything and strips the buttons; later presses say the panel is stale', async () => {
     await startPlaying();
     const c = await press('stop');
-    expect(c.calls[0][1].components).toEqual([]);
+    expect(ids(c.calls[0][1])).toEqual([]);
+    expect(texts(c.calls[0][1])).toBe('mu_stopped');
+    expect(c.calls[0][1].flags & V2FLAG).toBe(V2FLAG);
     const late = await press('pause');
     expect(late.calls[0]).toEqual(['reply', { content: 'mu_panel_stale', ephemeral: true }]);
   });
@@ -355,11 +365,12 @@ describe('pick menu', () => {
     pickSetup();
     const t = await play('last christmas');
     const msg = t.replies[0];
-    expect(msg.embeds[0].data.description).toContain('Last Christmas — Cover Band');
-    const menu = msg.components[0].components[0];
-    expect(menu.data.custom_id).toMatch(/^mu:pick:/);
-    expect(menu.options.map((o) => o.data.value)).toEqual(['0', '1', '2']);
-    expect(menu.options[0].data.description).toBe('Audius · 3:20');
+    expect(msg.flags & V2FLAG).toBe(V2FLAG);
+    expect(texts(msg)).toContain('Last Christmas — Cover Band');
+    const menu = parts(msg, 3)[0];
+    expect(menu.custom_id).toMatch(/^mu:pick:/);
+    expect(menu.options.map((o) => o.value)).toEqual(['0', '1', '2']);
+    expect(menu.options[0].description).toBe('Audius · 3:20');
     await sleep(100);
     expect(streamed).toEqual([]);
   });
@@ -367,7 +378,7 @@ describe('pick menu', () => {
   test('choosing an entry plays exactly that song', async () => {
     pickSetup();
     const t = await play('last christmas');
-    const c = click(t.replies[0].components[0].components[0].data.custom_id, { values: ['1'] });
+    const c = click(parts(t.replies[0], 3)[0].custom_id, { values: ['1'] });
     await onInteraction(c.i);
     await until(() => streamed.includes('p2'));
     expect(c.calls[0][0]).toBe('update');
@@ -378,7 +389,7 @@ describe('pick menu', () => {
   test('only the person who searched can choose', async () => {
     pickSetup();
     const t = await play('last christmas');
-    const c = click(t.replies[0].components[0].components[0].data.custom_id, { values: ['0'], user: { id: 'intruder', username: 'x' } });
+    const c = click(parts(t.replies[0], 3)[0].custom_id, { values: ['0'], user: { id: 'intruder', username: 'x' } });
     await onInteraction(c.i);
     expect(c.calls[0]).toEqual(['reply', { content: 'mu_pick_notyours', ephemeral: true }]);
     expect(streamed).toEqual([]);

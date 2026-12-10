@@ -8,6 +8,7 @@ import {
 } from "@discordjs/voice";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } from "discord.js";
 import { audius, isAudiusLink, rankTracks } from "./audius.mjs";
+import { card, plain } from "./v2.mjs";
 import { jamendo } from "./jamendo.mjs";
 import { createLimiter, pgStore } from "./music-limit.mjs";
 
@@ -288,16 +289,17 @@ const failKey = { "only-audius": "mu_only_audius", "sources-off": "mu_sources_fa
 // --- player ------------------------------------------------------------------------------------------------
 const esc = (t) => String(t).replace(/[\[\]]/g, "\\$&");
 const shown = (song) => (song.link ? `[${esc(song.title)}](${song.link})` : song.title);
-async function nowEmbed(gid, song, sess) {
-  const em = (await b(gid)).setTitle((await r(gid, "mu_title")) + (sess?.paused ? " ⏸" : "")).setDescription(await r(gid, "mu_now", { title: shown(song), dur: song.dur, by: song.by }));
-  song.cover && em.setThumbnail(song.cover);
+async function nowCard(gid, song, sess, { live = !0, note = "" } = {}) {
   const src = song.source === "jamendo" ? "Jamendo" : "Audius";
-  em.setFooter({
-    text: sess
+  return card({
+    title: (await r(gid, "mu_title")) + (sess?.paused ? " ⏸" : ""),
+    text: (await r(gid, "mu_now", { title: shown(song), dur: song.dur, by: song.by })) + (note ? `\n\n${note}` : ""),
+    thumb: /^https?:\/\//.test(song.cover || "") ? song.cover : undefined,
+    footer: sess
       ? await r(gid, "mu_panel_footer", { src, loop: await r(gid, `mu_loop_${sess.loop}`), vol: sess.volume, n: sess.songs.length })
       : src,
+    rows: live && sess ? controls(sess) : [],
   });
-  return em;
 }
 // The control panel: embed + two rows of icon buttons (customId "mu:<action>", handled by onButton below).
 function controls(sess) {
@@ -313,18 +315,16 @@ function controls(sess) {
     new ActionRowBuilder().addComponents(btn("vdn", "🔉"), btn("vup", "🔊"), btn("queue", "📜")),
   ];
 }
-async function panelPayload(gid, sess, song = sess.current) {
-  return { embeds: [await nowEmbed(gid, song, sess)], components: controls(sess) };
-}
-async function queueEmbed(t, n) {
-  const o =
-      n.songs.slice(0, 15).map((u, d) => `${d + 1}. **${u.title}** (${u.dur}) — ${u.by}`).join("\n") || (await r(t, "mu_up_next")),
-    a = n.current ? `${await r(t, "mu_now", { title: shown(n.current), dur: n.current.dur, by: n.current.by })}\n\n` : "",
-    l = await r(t, `mu_loop_${n.loop}`);
-  return (await b(t))
-    .setTitle(await r(t, "mu_queue_title"))
-    .setDescription(a + o)
-    .setFooter({ text: await r(t, "mu_queue_footer", { loop: l, vol: n.volume }) });
+const panelPayload = (gid, sess, song = sess.current, opts) => nowCard(gid, song, sess, opts);
+async function queueCard(t, n, ephemeral = !1) {
+  const o = n.songs.slice(0, 15).map((u, d) => `${d + 1}. **${u.title}** (${u.dur}) — ${u.by}`).join("\n") || (await r(t, "mu_up_next")),
+    a = n.current ? `${await r(t, "mu_now", { title: shown(n.current), dur: n.current.dur, by: n.current.by })}\n\n` : "";
+  return card({
+    title: await r(t, "mu_queue_title"),
+    text: a + o,
+    footer: await r(t, "mu_queue_footer", { loop: await r(t, `mu_loop_${n.loop}`), vol: n.volume }),
+    ephemeral,
+  });
 }
 const _ = new Map();
 class te {
@@ -343,6 +343,7 @@ class te {
   starting = !1;
   paused = !1;
   panel = null; // the message that carries the live buttons
+  panelSong = null;
   constructor(t, n) {
     ((this.guildId = t),
       (this.text = n),
@@ -396,7 +397,7 @@ class te {
   async announce(t) {
     await this.retire();
     const m = await this.text?.send(await panelPayload(this.guildId, this, t));
-    this.panel = m?.edit ? m : null;
+    ((this.panel = m?.edit ? m : null), (this.panelSong = t));
   }
   pause() {
     (this.player.pause(), (this.paused = !0));
@@ -406,16 +407,18 @@ class te {
   }
   // take the buttons off the old panel so only the newest one is live
   async retire() {
-    const m = this.panel;
+    const m = this.panel,
+      song = this.panelSong || this.current;
     this.panel = null;
     try {
-      await m?.edit({ components: [] });
+      // same card without the buttons (a V2 message cannot just drop its components)
+      m && song && (await m.edit(await panelPayload(this.guildId, this, song, { live: !1 })));
     } catch {}
   }
   // redraw the panel after a change made by a slash/prefix command
   async refresh() {
     try {
-      this.current && (await this.panel?.edit(await panelPayload(this.guildId, this)));
+      this.current && (await this.panel?.edit(await panelPayload(this.guildId, this, this.panelSong || this.current)));
     } catch {}
   }
   onEnd(t = !1) {
@@ -479,8 +482,8 @@ async function enqueue(ctx, songs, many) {
   if ((u.songs.push(...c), R)) {
     ((u.skipAnnounce = !0), u.next());
     const A = c.length > 1 ? `\n${await r(t, "mu_added_many", { n: c.length - 1 })}` : "";
-    const sent = await ctx.respond({ ...(await panelPayload(t, u, c[0])), content: A + note || void 0 });
-    u.panel = sent?.edit ? sent : ctx.message || null;
+    const sent = await ctx.respond(await panelPayload(t, u, c[0], { note: (A + note).trim() }));
+    ((u.panel = sent?.edit ? sent : ctx.message || null), (u.panelSong = c[0]));
     return;
   }
   return ctx.respond(
@@ -497,9 +500,6 @@ async function showPicker(e, t, query, songs) {
   const id = Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
   picks.set(id, { user: e.user.id, songs, t });
   const list = songs.map((x, n) => `**${n + 1}.** ${esc(x.title)} · ${x.dur} · ${x.source === "jamendo" ? "Jamendo" : "Audius"}`).join("\n");
-  const em = (await b(t))
-    .setTitle(await r(t, "mu_pick_title"))
-    .setDescription(`${await r(t, "mu_pick_hint", { q: query.slice(0, 80) })}\n\n${list}`);
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`mu:pick:${id}`)
     .setPlaceholder(await r(t, "mu_pick_placeholder"))
@@ -510,11 +510,17 @@ async function showPicker(e, t, query, songs) {
         value: String(n),
       })),
     );
-  await e.editReply({ embeds: [em], components: [new ActionRowBuilder().addComponents(menu)] });
+  await e.editReply(
+    card({
+      title: await r(t, "mu_pick_title"),
+      text: `${await r(t, "mu_pick_hint", { q: query.slice(0, 80) })}\n\n${list}`,
+      rows: [new ActionRowBuilder().addComponents(menu)],
+    }),
+  );
   const timer = setTimeout(async () => {
     if (!picks.delete(id)) return;
     try {
-      await e.editReply({ content: await r(t, "mu_pick_expired"), embeds: [], components: [] });
+      await e.editReply(plain(await r(t, "mu_pick_expired")));
     } catch {}
   }, PICK_MS);
   timer.unref?.();
@@ -523,7 +529,7 @@ async function onPick(i) {
   const gid = i.guildId,
     id = i.customId.split(":")[2],
     entry = picks.get(id);
-  if (!entry) return i.update({ content: await r(gid, "mu_pick_expired"), embeds: [], components: [] });
+  if (!entry) return i.update(plain(await r(gid, "mu_pick_expired")));
   if (i.user.id !== entry.user) return i.reply(await h(gid, "mu_pick_notyours"));
   const vc = i.member?.voice?.channel;
   if (!vc) return i.reply(await h(gid, "mu_need_voice"));
@@ -533,7 +539,7 @@ async function onPick(i) {
   if (cur && cur.voiceChannelId !== vc.id) return i.reply(await h(gid, "mu_same_channel"));
   picks.delete(id);
   const song = entry.songs[Number(i.values?.[0])];
-  const wrap = (x) => i.update(typeof x === "string" ? { content: x, embeds: [], components: [] } : { content: null, embeds: [], components: [], ...x });
+  const wrap = (x) => i.update(typeof x === "string" ? plain(x) : x); // the pick message is V2, so every edit of it is too
   if (!song) return wrap(await r(gid, "mu_not_found"));
   return enqueue({ t: gid, user: i.user, channel: i.channel, vc, respond: wrap, message: i.message }, [song], !1);
 }
@@ -544,7 +550,6 @@ async function onButton(i) {
     act = i.customId.slice(3),
     sess = _.get(gid);
   if (!sess || !sess.current) {
-    i.message?.edit?.({ components: [] }).catch?.(() => {});
     return i.reply(await h(gid, "mu_panel_stale"));
   }
   if (i.member?.voice?.channelId !== sess.voiceChannelId) return i.reply(await h(gid, "mu_same_channel"));
@@ -573,10 +578,10 @@ async function onButton(i) {
       sess.resource?.volume?.setVolume(sess.volume / 100);
       return i.update(await panelPayload(gid, sess));
     case "queue":
-      return i.reply({ embeds: [await queueEmbed(gid, sess)], ephemeral: !0 });
+      return i.reply(await queueCard(gid, sess, !0));
     case "stop":
       sess.panel = null;
-      await i.update({ content: await r(gid, "mu_stopped"), embeds: [], components: [] });
+      await i.update(plain(await r(gid, "mu_stopped")));
       return sess.destroy();
   }
 }
@@ -678,8 +683,7 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
       const t = e.guildId,
         n = _.get(t);
       if (!n || (!n.current && !n.songs.length)) return e.reply(await h(t, "mu_queue_empty"));
-      const i = await queueEmbed(t, n);
-      return e.reply({ embeds: [i] });
+      return e.reply(await queueCard(t, n));
     },
   }),
   f({
