@@ -44,3 +44,26 @@ describe('profileReply', () => {
     expect(r.files.length).toBe(1);
   });
 });
+
+describe('Festival Mode', () => {
+  const fest = { level: 7, into: 80, need: 275, frac: 80 / 275, max: false, sp: 1234, rank: 2, title: { en: 'Snowball', tr: 'Kartopu' } };
+  test('shows the festival level instead of the normal one, with the winter look, in both languages', async () => {
+    const normal = await drawProfileCard(data, { winter: false });
+    const f = await drawProfileCard({ ...data, fest }, { winter: false });
+    const ftr = await drawProfileCard({ ...data, fest, lang: 'tr' }, { winter: false });
+    expect(dims(f)).toEqual([1000, 440]);
+    expect(Buffer.compare(f, normal)).not.toBe(0);
+    expect(Buffer.compare(f, ftr)).not.toBe(0);
+    expect(Buffer.compare(f, await drawProfileCard({ ...data, fest }, { winter: true }))).toBe(0); // winter is always on in this mode
+  });
+  test('level 0, the maximum level and odd numbers do not break the card', async () => {
+    const max = { ...fest, level: 40, into: 0, need: 0, frac: 1, max: true, sp: 10 ** 9, rank: 1 };
+    expect((await drawProfileCard({ ...data, fest: max }, {})).length).toBeGreaterThan(1000);
+    expect((await drawProfileCard({ ...data, fest: { ...fest, level: 0, into: 0, need: 100, frac: 0, sp: 0, rank: 9999 } }, {})).length).toBeGreaterThan(1000);
+    expect((await drawProfileCard({ ...data, fest: { ...fest, frac: 7 } }, {})).length).toBeGreaterThan(1000);
+  });
+  test('profileReply passes it on', async () => {
+    const r = await profileReply({ ...data, fest, avatarUrl: null }, {});
+    expect(r.files).toHaveLength(1);
+  });
+});

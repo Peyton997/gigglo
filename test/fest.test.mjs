@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MessageFlags } from 'discord.js';
+import { MessageFlags, PermissionFlagsBits as P } from 'discord.js';
 import * as C from '../fest-core.mjs';
 import { install, memoryStore, pgStore } from '../fest.mjs';
 
@@ -21,10 +21,10 @@ const last = (a) => a[a.length - 1];
 
 /* ---- fake Discord ---- */
 function setup({ lang = 'en', rv = 0.5, start = D10, balance = 100000 } = {}) {
-  const S = { T: start, rv, lang, handlers: {}, cmds: {}, pays: [], wallet: new Map(), chans: {}, edits: [] };
+  const S = { T: start, rv, lang, handlers: {}, cmds: {}, pays: [], wallet: new Map(), chans: {}, edits: [], pinned: [], guild: null, members: {} };
   const chan = (id) => (S.chans[id] ||= {
     id, sent: [],
-    send: async (p) => { const m = { id: `${id}-m${chan(id).sent.length}`, channelId: id }; chan(id).sent.push(p); return m; },
+    send: async (p) => { const m = { id: `${id}-m${chan(id).sent.length}`, channelId: id, pin: async () => { S.pinned.push(id); } }; chan(id).sent.push(p); return m; },
     messages: { fetch: async (mid) => ({ edit: async (p) => { S.edits.push([mid, p]); } }) },
   });
   S.chan = chan;
@@ -32,6 +32,8 @@ function setup({ lang = 'en', rv = 0.5, start = D10, balance = 100000 } = {}) {
   const client = {
     on: (ev, fn) => { (S.handlers[ev] ||= []).push(fn); },
     channels: { fetch: async (id) => (id.startsWith('c') ? chan(id) : null) },
+    user: { id: 'bot1' },
+    guilds: { cache: new Map() },
   };
   const G = {
     client,
@@ -52,7 +54,7 @@ function setup({ lang = 'en', rv = 0.5, start = D10, balance = 100000 } = {}) {
   S.slash = (name, { uid = 'u1', opts = {}, admin = false } = {}) => {
     const calls = { defer: null, edits: [], follow: [], replies: [], deleted: false };
     const i = {
-      guildId: 'g1', channelId: 'c1', channel: chan('c1'), user: user(uid), memberPermissions: { has: () => admin }, calls,
+      guildId: 'g1', guild: S.guild, channelId: 'c1', channel: chan('c1'), user: user(uid), memberPermissions: { has: () => admin }, calls,
       options: { getUser: (n) => opts[n] ?? null, getString: (n) => opts[n] ?? null, getInteger: (n) => opts[n] ?? null },
       deferReply: async (o) => { calls.defer = o || {}; i.deferred = true; },
       editReply: async (p) => { calls.edits.push(p); },
@@ -66,7 +68,7 @@ function setup({ lang = 'en', rv = 0.5, start = D10, balance = 100000 } = {}) {
   S.click = (customId, { uid = 'u1', admin = false, values, menu = false } = {}) => {
     const calls = { edits: [], follow: [], replies: [], deferred: false };
     const i = {
-      customId, guildId: 'g1', channelId: 'c1', channel: chan('c1'), user: user(uid), memberPermissions: { has: () => admin }, values, calls,
+      customId, guildId: 'g1', guild: S.guild, channelId: 'c1', channel: chan('c1'), user: user(uid), memberPermissions: { has: () => admin }, values, calls,
       isButton: () => !menu, isChannelSelectMenu: () => menu === 'channel', isStringSelectMenu: () => menu === 'string',
       deferUpdate: async () => { calls.deferred = true; i.deferred = true; },
       editReply: async (p) => { calls.edits.push(p); },
@@ -75,6 +77,33 @@ function setup({ lang = 'en', rv = 0.5, start = D10, balance = 100000 } = {}) {
     };
     i.press = async () => { await S.emit('interactionCreate', i); return i; };
     return i;
+  };
+  /** A fake server: channels, roles and members that remember what the bot did to them. */
+  S.makeGuild = ({ manageChannels = true, manageRoles = true } = {}) => {
+    let n = 0;
+    const channels = new Map(), roles = new Map();
+    const memberOf = (uid) => (S.members[uid] ||= {
+      id: uid,
+      roles: {
+        cache: new Map(),
+        add: async (ids) => { for (const id of [].concat(ids)) S.members[uid].roles.cache.set(id, { id }); },
+        remove: async (ids) => { for (const id of [].concat(ids)) S.members[uid].roles.cache.delete(id); },
+      },
+    });
+    const guild = {
+      id: 'g1', channels, roles,
+      members: { me: { permissions: { has: (perm) => (perm === P.ManageChannels ? manageChannels : perm === P.ManageRoles ? manageRoles : false) } }, fetch: async (uid) => memberOf(uid) },
+    };
+    guild.channels = {
+      cache: channels, fetch: async (id) => channels.get(id) ?? null,
+      create: async (o) => { const c = Object.assign(chan(`c-new${++n}`), { name: o.name, type: o.type, parentId: o.parent ?? null, topic: o.topic, delete: async () => { channels.delete(c.id); } }); channels.set(c.id, c); return c; },
+    };
+    guild.roles = {
+      cache: roles, fetch: async (id) => roles.get(id) ?? null,
+      create: async (o) => { const r = { id: `r${++n}`, name: o.name, color: o.color, delete: async () => { roles.delete(r.id); } }; roles.set(r.id, r); return r; },
+    };
+    S.guild = guild; client.guilds.cache.set('g1', guild);
+    return guild;
   };
   /** Open the hub and press a navigation button; returns the card shown. */
   S.panel = async (act, opts = {}) => { const i = await S.click(`fest:${opts.uid || 'u1'}:${act}`, opts).press(); return last(i.calls.edits); };
@@ -704,6 +733,168 @@ describe('everything serializes for Discord', () => {
       const j = c.data.toJSON();
       expect(j.description.length).toBeLessThanOrEqual(100);
       for (const o of j.options || []) expect(o.description.length).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
+describe('festival mode: setup and restore', () => {
+  const NEXT_YEAR_DAY = Date.parse('2027-01-11T12:00:00Z');
+  test('the setup page is for admins and starts "off"', async () => {
+    const S = setup(); await S.install(); S.makeGuild();
+    const hub = await S.slash('fest', { admin: true }); await hub.run();
+    expect(ids(last(hub.calls.edits))).toContain('fest:u1:setup');
+    const user = S.slash('fest'); await user.run();
+    expect(ids(last(user.calls.edits))).not.toContain('fest:u1:setup');
+    const p = await S.panel('setup', { admin: true });
+    expect(texts(p)).toContain('Festival Mode is **off**');
+    expect(btn(p, 'fest:u1:sp_run').label).toBe('Set up');
+    expect(btn(p, 'fest:u1:sp_ask').disabled).toBe(true);
+    const i = await S.click('fest:u1:sp_run').press(); // not an admin
+    expect(texts(i.calls.follow[0])).toContain('Manage Server');
+    expect(S.guild.roles.cache.size).toBe(0);
+  });
+  test('one tap creates the category, the channel, 3 team roles and 9 title roles and turns the mode on', async () => {
+    const S = setup(); const f = await S.install(); const g = S.makeGuild();
+    const p = await S.panel('sp_run', { admin: true });
+    expect(g.roles.cache.size).toBe(12);
+    expect(g.channels.cache.size).toBe(2);
+    const [cat, ch] = [...g.channels.cache.values()];
+    expect(cat.name).toContain('Winter Fest'); expect(ch.parentId).toBe(cat.id);
+    const cfg = await f.cfgOf('g1');
+    expect(cfg.channelId).toBe(ch.id);
+    expect(cfg.setup.channelId).toBe(ch.id);
+    expect(texts(ch.sent[0])).toContain('Welcome to Winter Fest 2027');
+    expect(S.pinned).toContain(ch.id);
+    const names = [...g.roles.cache.values()].map((r) => r.name);
+    expect(names).toContain('🎅 Team Santa'); expect(names).toContain('❄️ Snowflake'); expect(names).toContain('🎆 New Year Legend');
+    expect(texts(p)).toContain('Festival channel ready'); expect(texts(p)).toContain('12 roles ready');
+    expect(texts(p)).toContain('Festival Mode is **on**'); expect(texts(p)).toContain('Team roles: **3/3**'); expect(texts(p)).toContain('Title roles: **9/9**');
+    expect(btn(p, 'fest:u1:sp_run').label).toBe('Repair');
+    expect(texts(await S.panel('home', { admin: true }))).toContain('Festival Mode is on');
+  });
+  test('Turkish servers get Turkish role names', async () => {
+    const S = setup({ lang: 'tr' }); await S.install(); const g = S.makeGuild();
+    await S.panel('sp_run', { admin: true });
+    expect([...g.roles.cache.values()].map((r) => r.name)).toContain('❄️ Kar Tanesi');
+  });
+  test('running it again repairs instead of duplicating', async () => {
+    const S = setup(); const f = await S.install(); const g = S.makeGuild();
+    await S.panel('sp_run', { admin: true });
+    await S.panel('sp_run', { admin: true });
+    expect(g.roles.cache.size).toBe(12); expect(g.channels.cache.size).toBe(2);
+    const gone = (await f.cfgOf('g1')).setup.titleRoles['10'];
+    g.roles.cache.delete(gone);
+    const p = await S.panel('sp_run', { admin: true });
+    expect(g.roles.cache.size).toBe(12);
+    expect(texts(p)).toContain('12 roles ready');
+  });
+  test('missing permissions are explained and the mode still turns on', async () => {
+    const S = setup(); const f = await S.install(); const g = S.makeGuild({ manageRoles: false });
+    let p = await S.panel('sp_run', { admin: true });
+    expect(g.roles.cache.size).toBe(0); expect(g.channels.cache.size).toBe(2);
+    expect(texts(p)).toContain('Manage Roles'); expect(texts(p)).toContain('Festival Mode is on');
+    const S2 = setup(); await S2.install(); const g2 = S2.makeGuild({ manageChannels: false });
+    p = await S2.panel('sp_run', { admin: true });
+    expect(g2.channels.cache.size).toBe(0); expect(g2.roles.cache.size).toBe(12);
+    expect(texts(p)).toContain('Manage Channels');
+    expect((await f.cfgOf('g1')).setup).toBeTruthy();
+  });
+  test('players get their team and title roles, and they follow level-ups and team changes', async () => {
+    const S = setup(); const f = await S.install(); const g = S.makeGuild();
+    await f.award('g1', 'u1', 300); // already playing before the setup
+    await S.panel('sp_run', { admin: true }); await f.idle();
+    const S_ = (await f.cfgOf('g1')).setup;
+    const has = (uid) => [...S.members[uid].roles.cache.keys()];
+    expect(has('u1')).toContain(S_.titleRoles['1']);
+    expect(has('u1')).toContain(S_.teamRoles[(await f.userOf('g1', 'u1')).team]);
+    await S.panel('tj:santa', { uid: 'u2' }); await f.idle();
+    expect(has('u2')).toEqual([S_.teamRoles.santa]);
+    await f.award('g1', 'u2', 600); await f.idle(); // level 4 -> Snowflake
+    expect(has('u2')).toContain(S_.titleRoles['1']);
+    await f.award('g1', 'u2', 200); await f.idle(); // level 5 -> Snowball replaces Snowflake
+    expect(has('u2')).toContain(S_.titleRoles['5']); expect(has('u2')).not.toContain(S_.titleRoles['1']);
+    S.T += 25 * 3600_000; await S.panel('tj:frost', { uid: 'u2' }); await f.idle();
+    expect(has('u2')).toContain(S_.teamRoles.frost); expect(has('u2')).not.toContain(S_.teamRoles.santa);
+    expect(has('u2')).toHaveLength(2);
+  });
+  test('while the mode is on /profile shows the festival level, and only then', async () => {
+    const S = setup(); const f = await S.install(); S.makeGuild();
+    await f.award('g1', 'u1', 300); await f.award('g1', 'u2', 900);
+    expect(await f.profileInfo('g1', 'u1')).toBeNull();
+    await S.panel('sp_run', { admin: true });
+    const a = await f.profileInfo('g1', 'u1'), b = await f.profileInfo('g1', 'u2');
+    expect(a.level).toBe(2); expect(a.sp).toBe(300); expect(a.rank).toBe(2); expect(b.rank).toBe(1);
+    expect(a.into).toBe(75); expect(a.need).toBe(150); expect(a.frac).toBeCloseTo(0.5);
+    expect(a.title.en).toBe('Snowflake'); expect(a.title.tr).toBe('Kar Tanesi');
+    const fresh = await f.profileInfo('g1', 'u9');
+    expect(fresh.level).toBe(0); expect(fresh.sp).toBe(0);
+    // the festival is over -> normal level again, even though the setup was never restored by hand
+    S.T = NEXT_YEAR_DAY;
+    expect(await f.profileInfo('g1', 'u1')).toBeNull();
+  });
+  test('restore asks first, then removes everything it created and brings the normal level back', async () => {
+    const S = setup(); const f = await S.install(); const g = S.makeGuild();
+    const cfg = await f.cfgOf('g1'); cfg.channelId = 'c7'; // a drop channel the admin had picked before
+    await f.award('g1', 'u1', 300);
+    await S.panel('sp_run', { admin: true }); await f.idle();
+    expect(cfg.channelId).not.toBe('c7');
+    let p = await S.panel('sp_ask', { admin: true });
+    expect(texts(p)).toContain('Restore the normal levels?');
+    expect(g.roles.cache.size).toBe(12); expect(g.channels.cache.size).toBe(2); // nothing happened yet
+    p = await S.panel('sp_yes', { admin: true });
+    expect(g.roles.cache.size).toBe(0); expect(g.channels.cache.size).toBe(0);
+    expect(texts(p)).toContain('12 roles'); expect(texts(p)).toContain('2 channels'); expect(texts(p)).toContain('Festival Mode is **off**');
+    expect(cfg.setup).toBeNull(); expect(cfg.channelId).toBe('c7');
+    expect(await f.profileInfo('g1', 'u1')).toBeNull();
+    expect((await f.userOf('g1', 'u1')).sp).toBe(300); // points are never deleted
+    expect(texts(await S.panel('home', { admin: true }))).not.toContain('Festival Mode is on');
+    p = await S.panel('sp_yes', { admin: true });
+    expect(texts(p)).toContain('Nothing to restore');
+  });
+  test('a new setup after a restore gets fresh roles for everybody', async () => {
+    const S = setup(); const f = await S.install(); S.makeGuild();
+    await f.award('g1', 'u1', 300);
+    await S.panel('sp_run', { admin: true }); await f.idle();
+    await S.panel('sp_yes', { admin: true });
+    S.members.u1.roles.cache.clear();
+    await S.panel('sp_run', { admin: true }); await f.idle();
+    expect(S.members.u1.roles.cache.size).toBe(2);
+  });
+  test('after Jan 10 it ends by itself: thanks, winners, roles removed, normal levels back, channel kept', async () => {
+    const S = setup(); const f = await S.install(); const g = S.makeGuild();
+    await f.award('g1', 'u1', 500); await f.award('g1', 'u2', 300);
+    await S.panel('sp_run', { admin: true }); await f.idle();
+    const ch = [...g.channels.cache.values()][1];
+    const cfg = await f.cfgOf('g1');
+    S.T = NEXT_YEAR_DAY;
+    await f.tick();
+    const bye = last(ch.sent);
+    expect(texts(bye)).toContain('Winter Fest is over');
+    expect(texts(bye)).toContain('Winning team'); expect(texts(bye)).toContain('<@u1>');
+    expect(texts(bye)).toContain('festival roles were removed');
+    expect(g.roles.cache.size).toBe(0); expect(g.channels.cache.size).toBe(2);
+    expect(cfg.setup).toBeNull(); expect(cfg.ended).toBe(true);
+    const n = ch.sent.length;
+    await f.tick();
+    expect(ch.sent).toHaveLength(n); // only once
+    await S.chat('u1', 'back to normal'); // no SP any more
+    expect((await f.userOf('g1', 'u1')).sp).toBe(500);
+  });
+  test('a server that never played gets no goodbye', async () => {
+    const S = setup({ start: NEXT_YEAR_DAY }); const f = await S.install();
+    await S.chat('u1', 'hello there');
+    await f.tick();
+    expect(S.chan('c1').sent).toHaveLength(0);
+  });
+  test('the setup pages are valid V2 payloads in both languages', async () => {
+    for (const lang of ['en', 'tr']) {
+      const S = setup({ lang }); await S.install(); S.makeGuild();
+      for (const act of ['setup', 'sp_run', 'sp_ask', 'setup']) {
+        const p = await S.panel(act, { admin: true });
+        expect(p.flags & V2).toBe(V2);
+        expect(texts(p).length).toBeLessThanOrEqual(4000);
+        for (const b of buttons(p)) expect(b.label.length).toBeLessThanOrEqual(80);
+      }
     }
   });
 });
