@@ -11,8 +11,10 @@ const GOLD = '#F2C14E', SILVER = '#C9CED6', BRONZE = '#D08A4E', RED = '#E5484D',
 const W = 1000, H = 440;
 
 export const WORDS = {
-  en: { title: 'Profile', lv: 'LV', balance: 'Balance', streak: 'Daily streak', xp: 'Total XP', rank: 'Rank', next: (n, l) => `${n} XP to level ${l}`, ny: 'Happy New Year', foot: 'GIGGLO  /  PROFILE', footNy: 'GIGGLO  /  HAPPY NEW YEAR 2027' },
-  tr: { title: 'Profil', lv: 'SV', balance: 'Bakiye', streak: 'Günlük seri', xp: 'Toplam XP', rank: 'Sıra', next: (n, l) => `${l}. seviyeye ${n} XP`, ny: 'Mutlu yıllar', foot: 'GIGGLO  /  PROFİL', footNy: 'GIGGLO  /  MUTLU YILLAR 2027' },
+  en: { title: 'Profile', lv: 'LV', balance: 'Balance', streak: 'Daily streak', xp: 'Total XP', rank: 'Rank', next: (n, l) => `${n} XP to level ${l}`, ny: 'Happy New Year', foot: 'GIGGLO  /  PROFILE', footNy: 'GIGGLO  /  HAPPY NEW YEAR 2027',
+    fest: { sp: 'Snow points', next: (n, l) => `${n} SP to level ${l}`, max: 'MAX LEVEL', foot: 'GIGGLO  /  WINTER FEST 2027' } },
+  tr: { title: 'Profil', lv: 'SV', balance: 'Bakiye', streak: 'Günlük seri', xp: 'Toplam XP', rank: 'Sıra', next: (n, l) => `${l}. seviyeye ${n} XP`, ny: 'Mutlu yıllar', foot: 'GIGGLO  /  PROFİL', footNy: 'GIGGLO  /  MUTLU YILLAR 2027',
+    fest: { sp: 'Kar puanı', next: (n, l) => `${l}. seviyeye ${n} KP`, max: 'MAKSİMUM SEVİYE', foot: 'GIGGLO  /  KIŞ FESTİVALİ 2027' } },
 };
 
 /** Winter look on? CARD_SEASON=winter|off forces it, otherwise Dec 1 - Jan 10. */
@@ -70,15 +72,19 @@ function hat(ctx, cx, cy, outer, deg = -132) {
 
 /**
  * data: { name, avatar (Image|null), xp, rank, balance, streak, lang }  (level and progress are worked out: 100 XP per level)
+ * data.fest (Festival Mode, see fest.mjs): { level, into, need, frac, max, sp, rank, title: { en, tr } } shows the festival level instead
  * opts: { winter, themeId }
  */
-export async function drawProfileCard(data, { winter = isWinter(), themeId = 'lime' } = {}) {
+export async function drawProfileCard(data, { winter: winterOpt = isWinter(), themeId = 'lime' } = {}) {
   await ensureFonts();
+  const F = data.fest || null, winter = winterOpt || !!F; // Festival Mode always has the winter look
   const th = { ...(THEMES[themeId] || THEMES.lime) };
   const lang = data.lang === 'tr' ? 'tr' : 'en', L = WORDS[lang];
   setLocale(lang);
   const xp = Math.max(0, Math.floor(Number(data.xp) || 0));
-  const level = Math.floor(xp / 100) + 1, into = xp % 100, need = 100;
+  const level = F ? F.level : Math.floor(xp / 100) + 1, into = F ? F.into : xp % 100, need = F ? Math.max(1, F.need) : 100;
+  const frac = F ? Math.max(0, Math.min(1, F.frac)) : into / need;
+  const rankShown = F ? F.rank : data.rank;
   const cv = createCanvas(W, H), ctx = cv.getContext('2d');
   noirBackdrop(ctx, W, H, th, { x: 160, y: 170, r: 560, alpha: winter ? 0.09 : 0.1 });
 
@@ -92,29 +98,29 @@ export async function drawProfileCard(data, { winter = isWinter(), themeId = 'li
   ring(ctx, cx, cy, r + 14, rgba('#FFFFFF', 0.05), 2);
   avatar(ctx, data.avatar || null, data.name, cx, cy, r - 18, { fill: th.a, ink: NOIR.bg });
   ring(ctx, cx, cy, r, NOIR.line, 8);
-  arc(ctx, cx, cy, r, into / need, th.a, 8);
+  arc(ctx, cx, cy, r, frac, th.a, 8);
   if (winter) hat(ctx, cx, cy, r + 4);
   box(ctx, cx - 54, cy + r - 14, 108, 40, { fill: th.a });
   text(ctx, `${L.lv} ${level}`, cx, cy + r + 15, { size: 22, weight: 'black', color: NOIR.bg, align: 'center', track: 2 });
 
   vline(ctx, 296, 40, 290, NOIR.line, 2);
-  text(ctx, up(L.title), 322, 78, { size: 18, weight: 'bold', color: th.a, track: 6 });
+  text(ctx, up(F ? `${L.title}  /  ${F.title[lang] || F.title.en}` : L.title), 322, 78, { size: 18, weight: 'bold', color: th.a, track: 6, maxW: 520 });
   if (winter) text(ctx, up(L.ny), W - 50, 78, { size: 16, weight: 'bold', color: GOLD, track: 5, align: 'right' });
   text(ctx, data.name, 322, 146, { size: 58, weight: 'black', color: NOIR.ink, maxW: 628 });
-  text(ctx, `${into.toLocaleString('en-US')} / ${need} XP`, 322, 194, { size: 22, weight: 'medium', color: NOIR.mute });
-  text(ctx, L.next(need - into, level + 1), W - 50, 194, { size: 18, weight: 'medium', color: NOIR.dim, align: 'right' });
+  text(ctx, F && F.max ? L.fest.max : `${into.toLocaleString('en-US')} / ${need.toLocaleString('en-US')} ${F ? (lang === 'tr' ? 'KP' : 'SP') : 'XP'}`, 322, 194, { size: 22, weight: 'medium', color: NOIR.mute });
+  text(ctx, F ? (F.max ? '' : L.fest.next(need - into, level + 1)) : L.next(need - into, level + 1), W - 50, 194, { size: 18, weight: 'medium', color: NOIR.dim, align: 'right' });
   const bx = 322, bw = W - 50 - bx;
   box(ctx, bx, 214, bw, 10, { fill: NOIR.line });
-  box(ctx, bx, 214, Math.max(10, bw * (into / need)), 10, { fill: th.a });
+  box(ctx, bx, 214, Math.max(10, bw * frac), 10, { fill: th.a });
   for (const q of [0.25, 0.5, 0.75]) vline(ctx, bx + bw * q, 214, 224, NOIR.bg, 3); // quarter marks
 
   hline(ctx, 50, W - 50, 304, NOIR.line, 2);
-  const rankInk = { 1: GOLD, 2: SILVER, 3: BRONZE }[data.rank] || NOIR.ink;
+  const rankInk = { 1: GOLD, 2: SILVER, 3: BRONZE }[rankShown] || NOIR.ink;
   const stats = [
     [L.balance, Number(data.balance || 0).toLocaleString('en-US'), NOIR.ink],
     [L.streak, String(data.streak ?? 0), NOIR.ink],
-    [L.xp, xp.toLocaleString('en-US'), NOIR.ink],
-    [L.rank, `#${data.rank ?? '-'}`, rankInk],
+    F ? [L.fest.sp, Number(F.sp || 0).toLocaleString('en-US'), NOIR.ink] : [L.xp, xp.toLocaleString('en-US'), NOIR.ink],
+    [L.rank, `#${rankShown ?? '-'}`, rankInk],
   ];
   const sw = (W - 100) / 4;
   stats.forEach(([label, v, ink], k) => {
@@ -123,7 +129,7 @@ export async function drawProfileCard(data, { winter = isWinter(), themeId = 'li
     text(ctx, v, x, 362, { size: 44, weight: 'black', color: ink, maxW: sw - 44 });
     text(ctx, up(label), x, 392, { size: 15, weight: 'bold', color: NOIR.mute, track: 3, maxW: sw - 44 });
   });
-  text(ctx, winter ? L.footNy : L.foot, W / 2, 424, { size: 12, weight: 'bold', color: winter ? rgba(GOLD, 0.7) : NOIR.dim, track: 5, align: 'center' });
+  text(ctx, F ? L.fest.foot : winter ? L.footNy : L.foot, W / 2, 424, { size: 12, weight: 'bold', color: winter ? rgba(GOLD, 0.7) : NOIR.dim, track: 5, align: 'center' });
   if (winter) { sparkle(ctx, 62, 62, 11, GOLD); sparkle(ctx, 944, 126, 8, rgba(GOLD, 0.7)); }
   return cv.toBuffer('image/png');
 }

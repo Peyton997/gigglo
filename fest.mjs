@@ -52,7 +52,7 @@ export function pgStore(sql) {
 
 /* ------------------------------------------------------------------ defaults */
 export const newCfg = () => ({
-  enabled: true, channelId: null, drops: true, tz: 3, snow: 0, stages: 0, nextDrop: 0, fw: null,
+  enabled: true, channelId: null, drops: true, tz: 3, snow: 0, stages: 0, nextDrop: 0, fw: null, setup: null, ended: false,
   teams: { santa: 0, elf: 0, frost: 0 }, tn: { santa: 0, elf: 0, frost: 0 },
 });
 export const newUser = () => ({
@@ -197,7 +197,8 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     if (!sp) return out;
     const cfg = await cfgOf(gid);
     const u = await userOf(gid, uid);
-    if (!u.team) { u.team = weakestTeam(cfg); u.teamAt = 0; cfg.tn[u.team] = (cfg.tn[u.team] || 0) + 1; }
+    let joined = false;
+    if (!u.team) { u.team = weakestTeam(cfg); u.teamAt = 0; cfg.tn[u.team] = (cfg.tn[u.team] || 0) + 1; joined = true; }
     u.sp += sp;
     cfg.teams[u.team] = (cfg.teams[u.team] || 0) + sp;
     cfg.snow += sp;
@@ -208,6 +209,7 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     saveU(gid, uid); saveC(gid);
     out.gain = sp; out.lv = u.lv; out.team = u.team;
     await pay(gid, uid, out.coins);
+    if (cfg.setup && (joined || out.up.length)) queueSync(gid, uid);
     if (out.stages.length) background(celebrate(gid, out.stages, ctx.channel));
     return out;
   }
@@ -238,6 +240,146 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     }
   }
 
+  /* ================================================================== Festival Mode: setup, restore, roles */
+  // "Setup" prepares the server (channel, roles) and turns the festival level into the server's level (/profile, /level).
+  // "Restore" (or Jan 10) removes what it created and the normal level is back. Festival points are never deleted.
+  const REASON = 'Winter Fest';
+  const CATEGORY_NAME = '🎄 Winter Fest', CHANNEL_NAME = '❄️┃festival';
+  const TITLE_BANDS = C.TITLES.filter((x) => x[0] >= 1);
+  const TITLE_COLORS = { 1: 0xa9c7e8, 5: 0xc9d6e6, 10: 0x4cc38a, 15: 0xc98b5e, 20: 0xa8754b, 25: 0xe9f1fa, 30: 0xe5484d, 35: 0x5aa9ff, 40: 0xf2c14e };
+  const bandOf = (lv) => { let b = 0; for (const x of TITLE_BANDS) if (lv >= x[0]) b = x[0]; return b; };
+  const guildOf = (gid) => client.guilds?.cache?.get(gid) || null;
+  const can = (guild, perm) => !!guild?.members?.me?.permissions?.has?.(perm);
+  const festMode = (cfg, at) => !!cfg.setup && active(cfg, at);
+  const roleOf = async (guild, id) => (id ? guild.roles.cache?.get?.(id) || (await guild.roles.fetch(id).catch(() => null)) : null);
+  const chanOf = async (guild, id) => (id ? guild.channels.cache?.get?.(id) || (await guild.channels.fetch(id).catch(() => null)) : null);
+  const allRoleIds = (S) => [...Object.values(S.teamRoles || {}), ...Object.values(S.titleRoles || {})];
+  const welcomeCard = (lang) => card({ title: t(lang, 'wc_title', { year }), text: t(lang, 'wc_text'), footer: t(lang, 'wc_footer') });
+
+  let chain = Promise.resolve(); // role changes run one after the other, so Discord's rate limits are never hit in bursts
+  function queueSync(gid, uid) {
+    const run = chain.then(() => syncMember(gid, uid));
+    chain = run.catch(() => {});
+    background(run);
+  }
+  async function syncMember(gid, uid) {
+    const cfg = await cfgOf(gid), S = cfg.setup, guild = guildOf(gid);
+    if (!S || !guild) return;
+    const u = await userOf(gid, uid), band = bandOf(u.lv);
+    if (u.rs && u.rs.g === S.gen && u.rs.t === u.team && u.rs.b === band) return;
+    const member = await guild.members.fetch(uid).catch(() => null);
+    if (!member) return;
+    const mine = new Set(allRoleIds(S));
+    const want = new Set([S.teamRoles[u.team], S.titleRoles[band]].filter(Boolean));
+    const has = (id) => member.roles.cache.has(id);
+    const drop = [...mine].filter((id) => has(id) && !want.has(id)), add = [...want].filter((id) => !has(id));
+    try {
+      if (drop.length) await member.roles.remove(drop, REASON);
+      if (add.length) await member.roles.add(add, REASON);
+      u.rs = { g: S.gen, t: u.team, b: band }; saveU(gid, uid);
+    } catch (e) { console.error('[fest] roles', e?.message || e); }
+  }
+  async function syncAll(gid) {
+    const rows = (await listDocs(gid, 'u:')).filter(([, u]) => u.sp > 0).sort((a, b) => b[1].sp - a[1].sp).slice(0, 400);
+    for (const [uid] of rows) queueSync(gid, uid);
+  }
+
+  async function runSetup(guild, cfg, lang, by) {
+    const gid = guild.id, rep = [];
+    const S = cfg.setup || { gen: newId(), at: clock(), by, categoryId: null, channelId: null, prevChannelId: cfg.channelId || null, teamRoles: {}, titleRoles: {}, msgId: null };
+    if (!can(guild, P.ManageChannels)) rep.push(['warn', t(lang, 'rp_no_channels')]);
+    else {
+      try {
+        let cat = await chanOf(guild, S.categoryId);
+        if (!cat) { cat = await guild.channels.create({ name: CATEGORY_NAME, type: ChannelType.GuildCategory, reason: REASON }); S.categoryId = cat.id; }
+        let ch = await chanOf(guild, S.channelId);
+        if (!ch) {
+          const me = client.user?.id;
+          ch = await guild.channels.create({
+            name: CHANNEL_NAME, type: ChannelType.GuildText, parent: cat.id, topic: t(lang, 'sp_topic'), reason: REASON,
+            ...(me ? { permissionOverwrites: [{ id: me, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ReadMessageHistory, P.ManageMessages] }] } : {}),
+          });
+          S.channelId = ch.id;
+          try { const m = await ch.send(welcomeCard(lang)); S.msgId = m?.id ?? null; await m?.pin?.().catch(() => {}); } catch (e) { console.error('[fest] welcome', e?.message || e); }
+        }
+        cfg.channelId = S.channelId;
+        rep.push(['ok', t(lang, 'rp_channel', { ch: `<#${S.channelId}>` })]);
+      } catch (e) { console.error('[fest] setup channel', e?.message || e); rep.push(['warn', t(lang, 'rp_channel_err', { err: String(e?.message || e).slice(0, 120) })]); }
+    }
+    if (!can(guild, P.ManageRoles)) rep.push(['warn', t(lang, 'rp_no_roles')]);
+    else {
+      const ensure = async (store, key, def) => {
+        if (await roleOf(guild, store[key])) return;
+        try { store[key] = (await guild.roles.create({ ...def, hoist: false, mentionable: false, reason: REASON })).id; } catch (e) { console.error('[fest] role', e?.message || e); }
+      };
+      for (const k of C.TEAM_KEYS) await ensure(S.teamRoles, k, { name: C.teamName(k, lang), color: C.TEAMS[k].color });
+      for (const x of TITLE_BANDS) await ensure(S.titleRoles, String(x[0]), { name: `${x[1]} ${lang === 'tr' ? x[3] : x[2]}`, color: TITLE_COLORS[x[0]] });
+      let have = 0;
+      for (const id of allRoleIds(S)) if (await roleOf(guild, id)) have++;
+      const total = C.TEAM_KEYS.length + TITLE_BANDS.length;
+      rep.push(have === total ? ['ok', t(lang, 'rp_roles', { n: have })] : ['warn', t(lang, 'rp_roles_part', { n: have, total })]);
+    }
+    cfg.setup = S; cfg.ended = false; saveC(gid);
+    rep.push(['ok', t(lang, 'rp_mode')]);
+    background(syncAll(gid));
+    return rep;
+  }
+
+  /** Remove what the setup created. `full` also deletes the festival channel and category (manual restore); the automatic end keeps them. */
+  async function runRestore(gid, guild, cfg, { full }) {
+    const S = cfg.setup;
+    if (!S) return { roles: 0, chans: 0 };
+    let roles = 0, chans = 0;
+    if (guild) {
+      for (const id of allRoleIds(S)) { const r = await roleOf(guild, id); if (r) { try { await r.delete(REASON); roles++; } catch (e) { console.error('[fest] restore role', e?.message || e); } } }
+      if (full) {
+        for (const id of [S.channelId, S.categoryId]) { const c = await chanOf(guild, id); if (c) { try { await c.delete(REASON); chans++; } catch (e) { console.error('[fest] restore channel', e?.message || e); } } }
+        if (cfg.channelId === S.channelId) cfg.channelId = S.prevChannelId || null;
+      }
+    }
+    cfg.setup = null; saveC(gid);
+    return { roles, chans };
+  }
+  const setupStatus = (guild, cfg) => {
+    const S = cfg.setup;
+    return {
+      on: !!S, channel: S?.channelId && guild?.channels?.cache?.has?.(S.channelId) ? S.channelId : null,
+      teams: S ? C.TEAM_KEYS.filter((k) => guild?.roles?.cache?.has?.(S.teamRoles[k])).length : 0,
+      titles: S ? TITLE_BANDS.filter((x) => guild?.roles?.cache?.has?.(S.titleRoles[String(x[0])])).length : 0,
+    };
+  };
+
+  /** The festival level in the shape the profile card wants, or null when the normal level should be shown. */
+  const rankCache = new Map();
+  async function profileInfo(gid, uid) {
+    const cfg = await cfgOf(gid), at = clock();
+    if (!festMode(cfg, at)) return null;
+    const u = await userOf(gid, uid), pr = C.progress(u.sp);
+    let rc = rankCache.get(gid);
+    if (!rc || at - rc.at > 30_000) { rc = { at, sps: (await listDocs(gid, 'u:')).map(([, x]) => x.sp).filter((n) => n > 0).sort((a, b) => b - a) }; rankCache.set(gid, rc); }
+    const rank = 1 + rc.sps.filter((n) => n > u.sp).length;
+    return { level: pr.level, into: pr.into, need: pr.need, frac: pr.frac, max: pr.max, sp: u.sp, rank, title: { en: C.titleOf(pr.level, 'en').name, tr: C.titleOf(pr.level, 'tr').name }, team: u.team };
+  }
+
+  /** The season is over: thank everybody, show the winners, bring the normal levels back. */
+  async function endFestival(gid, cfg) {
+    cfg.ended = true; saveC(gid);
+    const lang = await getLang(gid), guild = guildOf(gid);
+    const hadSetup = !!cfg.setup, chId = cfg.setup?.channelId || cfg.channelId || lastChannel.get(gid);
+    if (hadSetup) await runRestore(gid, guild, cfg, { full: false });
+    if (!cfg.enabled || !(cfg.snow > 0)) return;
+    const ch = chId && (await channelOf(chId));
+    if (!ch) return;
+    const st = standings(cfg), top = (await listDocs(gid, 'u:')).filter(([, u]) => u.sp > 0).sort((a, b) => b[1].sp - a[1].sp).slice(0, 3);
+    const text = [
+      t(lang, 'end_text'), '',
+      st[0].sp > 0 && t(lang, 'end_team', { name: C.teamName(st[0].key, lang), sp: C.num(st[0].sp) }),
+      ...top.map(([uid, u], k) => t(lang, 'end_top', { n: k + 1, who: mention(uid), lv: u.lv, sp: C.num(u.sp) })),
+      '', hadSetup && t(lang, 'end_roles'),
+    ].filter((x) => x !== false && x !== undefined);
+    try { await ch.send(card({ title: t(lang, 'end_title'), text: text.join('\n'), footer: hadSetup ? t(lang, 'end_kept') : undefined })); } catch (e) { console.error('[fest] end', e?.message || e); }
+  }
+
   /* ================================================================== views */
   const button = (id, label, { emoji, style = ButtonStyle.Secondary, disabled = false } = {}) => {
     const b = new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
@@ -258,7 +400,7 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     const u = await userOf(gid, uid);
     const day = C.dayKey(at, cfg.tz);
     rollDay(u, day);
-    return { gid, uid, at, cfg, u, day, lang: await getLang(gid), admin: isAdmin(i), user: i.user, ...extra };
+    return { gid, uid, at, cfg, u, day, lang: await getLang(gid), admin: isAdmin(i), user: i.user, guild: i.guild || guildOf(gid), ...extra };
   }
   const closed = (ctx) => (!ctx.cfg.enabled ? t(ctx.lang, 'disabled') : !C.inSeason(ctx.at, ctx.cfg.tz) ? (ctx.day < C.SEASON_START ? t(ctx.lang, 'not_started', { when: ts(Date.parse(`${C.SEASON_START}T00:00:00Z`) - ctx.cfg.tz * 3600_000) }) : t(ctx.lang, 'off')) : '');
 
@@ -278,13 +420,14 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
       u.team ? t(lang, 'hub_team', { team: C.teamName(u.team, lang) }) : t(lang, 'hub_noteam'),
       '',
       at < ny ? t(lang, 'hub_countdown', { when: ts(ny) }) : t(lang, 'hub_newyear', { year }),
+      festMode(cfg, at) && t(lang, 'hub_mode'),
       t(lang, 'hub_door', { door: door || '—', state: !door ? t(lang, 'door_none') : u.adv.opened.includes(door) ? t(lang, 'door_opened') : t(lang, 'door_ready') }),
       t(lang, 'hub_quests', { done: qs.filter((k) => u.qc.includes(k)).length, total: qs.length, ready: claimable ? t(lang, 'hub_ready', { n: claimable }) : '' }),
       '',
       next
         ? t(lang, 'hub_snowman', { part: stageName(lang, next), bar: C.bar((snow - prev) / (next.snow - prev), 12), snow: C.num(snow), need: C.num(next.snow) })
         : t(lang, 'hub_snowman_done'),
-    ].filter((x, k, a) => x !== '' || (a[k - 1] !== '' && k)).join('\n');
+    ].filter((x, k, a) => x !== false && (x !== '' || (a[k - 1] !== '' && k))).join('\n');
     return card({
       title: t(lang, 'hub_title', { year }),
       text: withNote(ctx, text),
@@ -300,7 +443,7 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
         ),
         rowOf(
           button(pid(ctx, 'home'), t(lang, 'b_refresh'), { emoji: '🔄' }),
-          ...(ctx.admin ? [button(pid(ctx, 'set'), t(lang, 'b_set'), { emoji: '⚙️' })] : []),
+          ...(ctx.admin ? [button(pid(ctx, 'set'), t(lang, 'b_set'), { emoji: '⚙️' }), button(pid(ctx, 'setup'), t(lang, 'b_setup'), { emoji: '🛠️', style: ctx.cfg.setup ? ButtonStyle.Secondary : ButtonStyle.Primary })] : []),
         ),
       ],
     });
@@ -398,6 +541,35 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     const ws = (await listDocs(ctx.gid, 'w:')).map(([uid, w]) => ({ uid, ...w })).sort((a, b) => b.likes.length - a.likes.length || b.at - a.at).slice(0, 6);
     const body = ws.length ? ws.map((w) => t(lang, 'wish_line', { likes: w.likes.length, who: mention(w.uid), text: w.text })).join('\n') : t(lang, 'wish_none');
     return card({ title: t(lang, 'wish_title', { year }), text: withNote(ctx, `${t(lang, 'wish_text')}\n\n${body}`), rows: [rowOf(backBtn(ctx))] });
+  }
+
+  function setupView(ctx) {
+    const { lang, cfg, guild } = ctx, st = setupStatus(guild, cfg);
+    const tick = (ok) => (ok ? '✅' : '❌');
+    const text = [
+      t(lang, 'setup_text'), '',
+      t(lang, st.on ? 'setup_on' : 'setup_off'),
+      st.on && t(lang, 'setup_status', { ch: st.channel ? `<#${st.channel}>` : '—', teams: st.teams, titles: st.titles }),
+      t(lang, 'setup_perms', { ch: tick(can(guild, P.ManageChannels)), ro: tick(can(guild, P.ManageRoles)) }),
+    ].filter((x) => x !== false).join('\n');
+    return card({
+      title: t(lang, 'setup_title'), text: withNote(ctx, text),
+      rows: [rowOf(
+        button(pid(ctx, 'sp_run'), t(lang, st.on ? 'setup_repair' : 'setup_run'), { emoji: st.on ? '🔧' : '🛠️', style: ButtonStyle.Success }),
+        button(pid(ctx, 'sp_ask'), t(lang, 'setup_restore'), { emoji: '↩️', style: ButtonStyle.Danger, disabled: !st.on }),
+        backBtn(ctx),
+      )],
+    });
+  }
+  function restoreConfirmView(ctx) {
+    const { lang } = ctx;
+    return card({
+      title: t(lang, 'setup_confirm_title'), text: t(lang, 'setup_confirm_text'),
+      rows: [rowOf(
+        button(pid(ctx, 'sp_yes'), t(lang, 'setup_yes'), { emoji: '↩️', style: ButtonStyle.Danger }),
+        button(pid(ctx, 'setup'), t(lang, 'setup_no'), { emoji: '✖️' }),
+      )],
+    });
   }
 
   function settingsView(ctx) {
@@ -538,6 +710,9 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     for (const gid of [...loaded.keys()]) {
       try {
         const cfg = await cfgOf(gid);
+        // the season is over: thank everybody, restore the normal levels
+        if (cfg.ended && C.inSeason(at, cfg.tz)) { cfg.ended = false; saveC(gid); }
+        if (!cfg.ended && !C.inSeason(at, cfg.tz) && C.dayKey(at, cfg.tz) > C.SEASON_END) { await endFestival(gid, cfg); continue; }
         // gift drops
         if (active(cfg, at) && cfg.drops) {
           if (!cfg.nextDrop) { cfg.nextDrop = C.nextDropAt(at, C.DROP.everyMin, rng); saveC(gid); }
@@ -575,7 +750,7 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
       if (!m.guildId || !m.author || m.author.bot || m.webhookId || m.system || !m.content) return;
       const gid = m.guildId, uid = m.author.id, at = clock();
       const cfg = await cfgOf(gid);
-      if (!active(cfg, at)) return;
+      if (!active(cfg, at)) { if (!cfg.ended && C.dayKey(at, cfg.tz) > C.SEASON_END) loaded.set(gid, at); return; } // after the season: one last tick says goodbye
       track(gid, m.channelId, uid, at);
       const u = await userOf(gid, uid);
       rollDay(u, C.dayKey(at, cfg.tz));
@@ -765,11 +940,26 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
         cfg.tn[arg] = (cfg.tn[arg] || 0) + 1;
         u.team = arg; u.teamAt = had ? ctx.at : 0;
         saveU(ctx.gid, ctx.uid); saveC(ctx.gid);
+        if (cfg.setup) queueSync(ctx.gid, ctx.uid);
         return teamView({ ...ctx, note: t(lang, 'team_joined', { name: C.teamName(arg, lang) }) });
       }
       case 'top': return topView(ctx, ['sp', 'team', 'snow', 'gift'].includes(arg) ? arg : 'sp');
       case 'wish': return wishView(ctx);
       case 'set': guard(ctx.admin); return settingsView(ctx);
+      case 'setup': guard(ctx.admin); return setupView(ctx);
+      case 'sp_run': {
+        guard(ctx.admin);
+        if (!ctx.guild) return setupView(ctx);
+        const rep = await runSetup(ctx.guild, ctx.cfg, lang, ctx.uid);
+        return setupView({ ...ctx, note: rep.map(([k, line]) => (k === 'warn' && !line.startsWith('⚠️') ? `⚠️ ${line}` : line)).join('\n') });
+      }
+      case 'sp_ask': guard(ctx.admin); return ctx.cfg.setup ? restoreConfirmView(ctx) : setupView({ ...ctx, note: t(lang, 'rs_none') });
+      case 'sp_yes': {
+        guard(ctx.admin);
+        if (!ctx.cfg.setup) return setupView({ ...ctx, note: t(lang, 'rs_none') });
+        const r = await runRestore(ctx.gid, ctx.guild, ctx.cfg, { full: true });
+        return setupView({ ...ctx, note: t(lang, 'rs_done', { roles: r.roles, chans: r.chans ? t(lang, 'rs_chans', { n: r.chans }) : '' }) });
+      }
       case 'st': {
         guard(ctx.admin);
         if (arg === 'enabled') ctx.cfg.enabled = !ctx.cfg.enabled;
@@ -840,9 +1030,9 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
     for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { flush().catch(() => {}); });
   };
   const stop = async () => { clearInterval(tickTimer); clearInterval(flushTimer); await flush(); };
-  if (autoStart) start();
+  if (autoStart) { start(); globalThis.__festProfile = (gid, uid) => profileInfo(gid, uid); }
   return {
-    store, award, cfgOf, userOf, flush, tick, sendDrop, drops, stop, start, listDocs, cache,
+    store, award, cfgOf, userOf, flush, tick, sendDrop, drops, stop, start, listDocs, cache, profileInfo, runSetup, runRestore, syncMember,
     idle: async () => { while (bg.size) await Promise.all([...bg]); },
   };
 }

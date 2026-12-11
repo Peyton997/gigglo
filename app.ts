@@ -16,7 +16,12 @@ if (Bun.env.EXTRA_OWNER_IDS) {
 }
 
 const dir = import.meta.dir;
-(globalThis as any).__profileReply = async (d: any) => (await import(dir + '/profile-card.mjs')).profileReply(d);
+(globalThis as any).__profileReply = async (d: any) => {
+  let data = d;
+  // Festival Mode (Winter Fest setup): while it is on, the festival level is shown instead of the normal one
+  try { const fest = await (globalThis as any).__festProfile?.(d.gid, d.uid); if (fest) data = { ...d, fest }; } catch (e: any) { console.error('[profile] festival level failed:', e?.message || e); }
+  return (await import(dir + '/profile-card.mjs')).profileReply(data);
+};
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
 // Commands switched off for this server setup (code stays in bot.tsx; delete a name here to bring it back).
 (globalThis as any).__disabledCmds = [
