@@ -34,6 +34,11 @@ const CATEGORIES = [
       'kiss', 'highfive', 'iq', 'rizz', 'luck', 'power', 'vibe', 'fact', 'joke', 'dadjoke', 'wyr', 'horoscope', 'advice', 'story'],
   },
   {
+    id: 'fest', emoji: '🎄', name: L('Winter Fest', 'Kış Festivali', 'Qış Festivalı'),
+    desc: L('New Year festival: levels, advent calendar, teams, snowballs, quests and fireworks.', 'Yılbaşı festivali: seviye, advent takvimi, takımlar, kartopu, görevler ve havai fişek.', 'Yeni il festivalı: səviyyə, advent təqvimi, komandalar, qartopu, tapşırıqlar və atəşfəşanlıq.'),
+    cmds: ['fest', 'snowball', 'wish', 'gift'],
+  },
+  {
     id: 'profile', emoji: '👤', name: L('Profile', 'Profil', 'Profil'),
     desc: L('Your card, level and progress.', 'Kartın, seviyen ve ilerlemen.', 'Kartın, səviyyən və irəliləyişin.'),
     cmds: ['profile'],
