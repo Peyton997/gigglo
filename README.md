@@ -128,3 +128,18 @@ Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 �
 ## Profile card
 
 `/profile` (aliases `/profil`, `/level`) draws `profile-card.mjs`: Noir look in Gigglo green (avatar with a level-progress ring, XP bar, balance / daily streak / total XP / rank; top 3 ranks get gold, silver, bronze). From Dec 1 to Jan 10 it automatically gets the New Year look (Santa hat on the avatar, soft snow, gold line). `CARD_SEASON=winter` forces that look, `CARD_SEASON=off` keeps it plain all year. If the new card ever fails to draw, the command falls back to the old one.
+
+## Winter Fest (New Year festival)
+
+On by default in every server from **Dec 1 to Jan 10**, no setup needed (`fest-core.mjs` rules, `fest.mjs` engine and Components V2 cards, `fest-text.mjs` EN/TR texts). It is separate from the normal profile level.
+
+- **Festival level (0–40)** from Snow Points (SP) with titles from *Snowflake* to *New Year Legend*; every level pays coins.
+- **SP sources:** chatting (cooldown + daily cap), the advent calendar, falling gifts, `/snowball`, daily quests, midnight fireworks, liked wishes.
+- **Advent calendar:** one door per day (Dec 1 – Jan 1 = 32 doors), big rewards on 24, 25, 31 and the New Year door, streak bonus from 3 days.
+- **Teams:** 🎅 Santa, 🧝 Elf, ⛄ Frost. New players join the weakest team automatically, one free change, then once per 24 h. SP counts for the team you were in when you earned it.
+- **Gift drops:** in busy channels about every 40 minutes (common / rare / legendary), the first click wins, it melts after 3 minutes.
+- **Giant Snowman:** every 10 SP is 1 snow for the whole server; each finished part pays everyone who helped.
+- **Daily quests** (3 per day, same for everyone, mega bonus), **wishes** (`/wish`, likes give the author SP), **coin gifts** (`/gift`, 5% winter tax), **leaderboards** (SP, teams, snowballs, generosity).
+- **New Year fireworks:** at local midnight a public card with a launch button for 20 minutes; the top 3 launchers get bonus coins. Only if the bot is online within 6 hours after midnight.
+- **Commands:** `/fest` (hub with all panels), `/snowball`, `/wish`, `/gift`. Admins (Manage Server) get a settings page in `/fest`: festival on/off, drops on/off, drop/announcement channel, time zone (default UTC+3), and a "drop a gift now" test button.
+- **Storage:** one small table `fest_kv(guild_id, key, data)` created automatically, written behind a cache every 10 s. `FEST_START` / `FEST_END` (YYYY-MM-DD) change the season, `FEST_FORCE=on|off` forces it on or off for testing.
