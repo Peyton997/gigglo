@@ -60,6 +60,7 @@ const TEXT = {
   en: {
     no_perm: '❌ You need the **Manage Messages** permission to use this.',
     bot_perm: '❌ I need **View Channel**, **Read Message History** and **Manage Messages** in {channel}.',
+    user_perm: '❌ You need **View Channel**, **Read Message History** and **Manage Messages** in {channel}.',
     bad_channel: '❌ I can only clean text channels, announcement channels and threads.',
     nothing: 'Nothing to delete: no matching messages from the last 14 days{pinned}.',
     done: '🧹 Deleted **{n}** message(s) in {channel}.',
@@ -74,6 +75,7 @@ const TEXT = {
   tr: {
     no_perm: '❌ Bunu kullanmak için **Mesajları Yönet** yetkisine ihtiyacın var.',
     bot_perm: '❌ {channel} kanalında **Kanalı Gör**, **Mesaj Geçmişini Oku** ve **Mesajları Yönet** yetkilerine ihtiyacım var.',
+    user_perm: '❌ {channel} kanalında **Kanalı Gör**, **Mesaj Geçmişini Oku** ve **Mesajları Yönet** yetkilerine ihtiyacın var.',
     bad_channel: '❌ Sadece yazı kanallarını, duyuru kanallarını ve alt başlıkları temizleyebilirim.',
     nothing: 'Silinecek bir şey yok: son 14 günde eşleşen mesaj bulunamadı{pinned}.',
     done: '🧹 {channel} kanalında **{n}** mesaj silindi.',
@@ -152,6 +154,12 @@ export async function install(G, { confirmMs = CONFIRM_MS, pause = 400 } = {}) {
       if (!canUse(i)) return edit(t(lang, 'no_perm'));
       const channel = i.options.getChannel('channel') || i.channel;
       if (!channel || !TYPES.has(channel.type) || !channel.messages) return edit(t(lang, 'bad_channel'));
+      // canUse() only looks at the invoker's permissions in the channel the command was typed in, but the target can be any
+      // channel. Without this check a moderator could clean (or probe with "contains") channels they cannot even see.
+      if (!owners().includes(i.user.id)) {
+        const mine = i.member && channel.permissionsFor?.(i.member);
+        if (!mine?.has([P.ViewChannel, P.ReadMessageHistory, P.ManageMessages])) return edit(t(lang, 'user_perm', { channel: `<#${channel.id}>` }));
+      }
       const me = i.guild?.members?.me;
       const perms = me && channel.permissionsFor?.(me);
       if (!perms?.has([P.ViewChannel, P.ReadMessageHistory, P.ManageMessages])) return edit(t(lang, 'bot_perm', { channel: `<#${channel.id}>` }));

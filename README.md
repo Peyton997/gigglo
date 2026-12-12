@@ -58,7 +58,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, so every feature is free for everyone. When you switch it ON, premium-marked features (more reward roles, higher streak bonus, extra quests and custom targets, custom drops, scheduled happy hour, up to 4 war teams, room decorations, Wrapped themes, more party games per day) need a premium server. Give one with `/premium grant server_id [days] [note]` (owner only), remove with `/premium revoke`, list with `/premium list`. Everyone can see their plan with `/premium status`. New premium features are added once in `FEATURES` inside `premium.mjs` and read with `G.premium.value(guildId, 'feature')`.
 
 ### Purge (chat cleaning)
-`/purge amount:<1-500> [filter] [user] [contains] [channel]` deletes recent messages with smart filters (needs **Manage Messages** for you and the bot).
+`/purge amount:<1-500> [filter] [user] [contains] [channel]` deletes recent messages with smart filters (needs **Manage Messages** for you and the bot; for a `channel:` other than the current one you also need **View Channel**, **Read Message History** and **Manage Messages** in that channel).
 - Filters: all, humans only, bots only, with links, with invites, with attachments, with embeds, with mentions. Combine them with a specific user and/or a text snippet.
 - Looks through the latest 1000 messages for matches, skips pinned messages, and never touches messages older than 14 days (Discord cannot bulk delete them).
 - More than 100 matches ask for confirmation first (Delete / Cancel, only the person who ran it can press them). The result is shown only to you.

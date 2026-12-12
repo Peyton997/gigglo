@@ -106,3 +106,35 @@ test('dosya izni: izinli gönderenin yeni üye arşiv kuralı da uygulanmaz', ()
   assert.equal(files.inspect(mkMsg(['kaynak.zip']), cfg, { memberAgeHours: 1 }).length, 1);
   assert.equal(files.inspect(mkMsg(['kaynak.zip']), cfg, { memberAgeHours: 1, allowAll: true }).length, 0);
 });
+
+/* ---------------------------------------------------- dosya adı hileleri ve ek engelli uzantılar */
+test('dosya adı: sondaki nokta/boşluk ve görünmez karakterler uzantıyı gizleyemez', () => {
+  assert.equal(files.extOf('setup.exe.'), 'exe');
+  assert.equal(files.extOf('setup.exe . '), 'exe');
+  assert.equal(files.extOf('a.ex​e'), 'exe');
+  assert.equal(files.extOf('a.e­xe'), 'exe');
+  assert.equal(files.extOf('x.APK '), 'apk');
+  assert.equal(files.extOf('noext'), '');
+  assert.equal(files.cleanName('a​.⁠exe.'), 'a.exe');
+  const cfg = mkCfg();
+  assert.equal(files.inspect(mkMsg(['setup.exe.']), cfg).length, 1);
+  assert.equal(files.inspect(mkMsg(['setup.ex​e']), cfg).length, 1);
+  assert.equal(files.inspect(mkMsg(['fatura.exe.pdf.']), cfg).length, 1, 'çift uzantı hilesi sondaki noktayla da yakalanır');
+  assert.equal(files.inspect(mkMsg(['rapor.pdf.', 'not defteri.txt']), cfg).length, 0, 'zararsız dosyalar etkilenmez');
+});
+
+test('ek engelli uzantılar: eski sunucu listesinde olmasa da apk/msp/vhdx engellenir; sunucu serbest bırakabilir', () => {
+  const cfg = mkCfg({ blockedExt: ['exe'] }); // eski sunucu: kısa liste kaydedilmiş
+  assert.equal(files.inspect(mkMsg(['oyun.apk', 'a.msp', 'b.ps1xml', 'c.vhdx']), cfg).length, 4);
+  assert.equal(files.inspect(mkMsg(['oyun.apk']), mkCfg({ blockedExt: ['exe'], allowExt: ['apk'] })).length, 0, 'serbest uzantı');
+  assert.equal(files.inspect(mkMsg(['oyun.apk'], 'dev1'), mkCfg({ blockedExt: ['exe'], allowChannels: ['dev1'] })).length, 0, 'izinli kanal');
+  assert.equal(files.inspect(mkMsg(['oyun.apk']), cfg, { allowAll: true }).length, 0, 'izinli rol / güvenilir kişi');
+  assert.ok(files.EXTRA_BLOCKED_EXT.every((e) => /^[a-z0-9]+$/.test(e)), 'liste küçük harf, noktasız');
+});
+
+test('inspect: attachments parametresi verilirse yönlendirilen mesajın ekleri de taranır', () => {
+  const m = mkMsg(['temiz.png']);
+  const extra = [{ name: 'kotu.exe', size: 1, url: 'https://cdn.discordapp.com/x/kotu.exe', contentType: null }];
+  assert.equal(files.inspect(m, mkCfg()).length, 0);
+  assert.equal(files.inspect(m, mkCfg(), { attachments: [...m.attachments.values(), ...extra] }).length, 1);
+});

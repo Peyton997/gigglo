@@ -43,6 +43,31 @@ function push(map, key, entry, windowMs, now) {
 
 const stepRank = (s) => (s && s.startsWith('timeout:') ? parseDuration(s.slice(8)) || 0 : 0);
 
+// Forwarded messages keep their text and files in messageSnapshots, polls keep theirs in the poll object:
+// message.content alone is empty for them, so every filter must also look here (otherwise forwarding bypasses all rules).
+const valuesOf = (c) => (!c ? [] : typeof c.values === 'function' ? [...c.values()] : Array.isArray(c) ? c : []);
+function pollText(message) {
+  const p = message.poll;
+  if (!p) return '';
+  const out = [];
+  if (p.question && p.question.text) out.push(p.question.text);
+  for (const a of valuesOf(p.answers)) if (a && a.text) out.push(a.text);
+  return out.join('\n');
+}
+/** Everything a member put into the channel with this message: own text + forwarded text + poll text, all attachments. */
+function messageParts(message) {
+  const snaps = valuesOf(message.messageSnapshots);
+  const texts = [String(message.content || '')];
+  for (const sn of snaps) if (sn && sn.content) texts.push(String(sn.content));
+  const poll = pollText(message);
+  if (poll) texts.push(poll);
+  const attachments = valuesOf(message.attachments);
+  for (const sn of snaps) attachments.push(...valuesOf(sn && sn.attachments));
+  return { text: texts.join('\n').slice(0, 8000), attachments, forwarded: snaps.length > 0 };
+}
+
+const MAX_RESOLVE = 3; // short links resolved per message (each one is an outbound request)
+
 /**
  * Mesajı değerlendirir, yan etki yapmaz (yalnızca sayaçları günceller).
  * Dönüş: { findings, urls, hasLink, soc }
@@ -51,7 +76,8 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
   const guild = message.guild;
   const cfg = ctx.gcfg(guild.id);
   const am = cfg.automod;
-  const content = String(message.content || '').slice(0, 4000);
+  const parts = messageParts(message);
+  const content = parts.text;
   const exempt = ctx.isExempt(guild, member);
   const ageHours = member.joinedTimestamp ? (Date.now() - member.joinedTimestamp) / 3600e3 : Infinity;
   const findings = [];
@@ -61,8 +87,8 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
   // 1) Dosyalar (herkes için)
   const roleFree = (cfg.files.allowRoles || []).some((r) => member.roles && member.roles.cache && member.roles.cache.has(r));
   const fileFree = (cfg.files.trustedFree !== false && ctx.isTrusted(guild, member.id)) || roleFree;
-  if (cfg.modules.files && message.attachments && message.attachments.size) {
-    for (const f of files.inspect(message, cfg, { memberAgeHours: ageHours, allowAll: fileFree })) add(f);
+  if (cfg.modules.files && parts.attachments.length) {
+    for (const f of files.inspect(message, cfg, { memberAgeHours: ageHours, allowAll: fileFree, attachments: parts.attachments })) add(f);
   }
 
   // 2) Gizli anahtar sızıntısı (herkes için; mağdur cezalandırılmaz)
@@ -83,12 +109,15 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       // Güvenilir kişi muafiyeti linklere uygulanmaz: ele geçirilmiş güvenilir hesap link ile zararlı dosya yaymasın.
       blockedExt: (roleFree || (cfg.files.allowChannels || []).includes(message.channelId))
         ? new Set()
-        : new Set(cfg.files.blockedExt.filter((e) => !(cfg.files.allowExt || []).includes(e))),
+        : new Set([...cfg.files.blockedExt, ...files.EXTRA_BLOCKED_EXT].filter((e) => !(cfg.files.allowExt || []).includes(e))),
     };
     const resolver = ctx.linkResolver || L.resolveShortener;
+    let resolved = 0;
     for (const info of urls) {
       let c = L.classify(info, linkOpts);
-      if (c.action === 'resolve') {
+      if (c.action === 'resolve' && ++resolved > MAX_RESOLVE) {
+        c = { action: 'block', type: 'shortener', detail: tx('Too many short links in one message') };
+      } else if (c.action === 'resolve') {
         const final = await resolver(info.url);
         const fi = final ? L.parse(final) : null;
         if (!fi) c = { action: 'block', type: 'shortener', detail: tx('Short link could not be resolved') };
@@ -100,7 +129,7 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       const shown = defang(`${info.hostBare}${info.path}`).slice(0, 80);
       if (c.action === 'allow') {
         if (c.type === 'allowed-domain' && !exempt && am.links.newMemberHours > 0 && ageHours < am.links.newMemberHours) {
-          add({ rule: 'link', detail: tx('New members cannot post links: {shown}', { shown }) });
+          add({ rule: 'link', soft: true, detail: tx('New members cannot post links: {shown}', { shown }) });
         }
         continue;
       }
@@ -112,7 +141,7 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
           detail: `${c.detail}: ${shown}`, minStep: isExec ? 'warn' : 'timeout:1h',
         });
       } else if (!exempt && am.links.enabled) {
-        add({ rule: c.type === 'invite' ? 'invite' : 'link', detail: `${c.detail}: ${shown}` });
+        add({ rule: c.type === 'invite' ? 'invite' : 'link', soft: c.type !== 'invite', detail: `${c.detail}: ${shown}` });
       }
     }
     // Gizlenmiş davet kodları (örn. "discord . gg / abc")
@@ -171,15 +200,15 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       const letters = content.match(/\p{L}/gu) || [];
       if (letters.length >= sp.capsMinLetters) {
         const up = letters.filter((ch) => ch !== ch.toLowerCase()).length;
-        if (up / letters.length >= sp.capsRatio) add({ rule: 'caps', detail: tx('Excessive capital letters') });
+        if (up / letters.length >= sp.capsRatio) add({ rule: 'caps', soft: true, detail: tx('Excessive capital letters') });
       }
       const emojiCount = (content.match(/<a?:\w+:\d+>/g) || []).length + (content.match(/\p{Extended_Pictographic}/gu) || []).length;
-      if (emojiCount >= sp.emojiMax) add({ rule: 'emoji', detail: tx('{n} emojis', { n: emojiCount }) });
-      if (content.split('\n').length > sp.linesMax) add({ rule: 'lines', detail: tx('Too many lines') });
+      if (emojiCount >= sp.emojiMax) add({ rule: 'emoji', soft: true, detail: tx('{n} emojis', { n: emojiCount }) });
+      if (content.split('\n').length > sp.linesMax) add({ rule: 'lines', soft: true, detail: tx('Too many lines') });
     }
   }
 
-  return { findings, urls, hasLink: urls.length > 0, soc: socScore(content) };
+  return { findings, urls, hasLink: urls.length > 0, hasFile: parts.attachments.length > 0, soc: socScore(content) };
 }
 
 async function enforce(ctx, message, member, findings) {
@@ -217,6 +246,12 @@ async function enforce(ctx, message, member, findings) {
     const steps = am.punish.steps && am.punish.steps.length ? am.punish.steps : ['warn'];
     let step = steps[Math.min(arr.length - 1, steps.length - 1)];
     for (const f of findings) if (f.minStep && stepRank(f.minStep) > stepRank(step)) step = f.minStep;
+    // Findings flagged soft:true (generic link filter, caps, emojis, lines) only express server taste, not abuse:
+    // when nothing but those was broken, never punish harder than automod.punish.softMax (default: warn).
+    if (findings.every((f) => f.soft)) {
+      const softMax = typeof am.punish.softMax === 'string' && /^(warn|timeout:\d+[smhd])$/.test(am.punish.softMax) ? am.punish.softMax : 'warn';
+      if (stepRank(step) > stepRank(softMax)) step = softMax;
+    }
 
     action = tx('Warning');
     let timedOut = false;
@@ -258,11 +293,38 @@ async function enforce(ctx, message, member, findings) {
   return { action };
 }
 
+/**
+ * Webhook messages have no member to judge, and servers use legitimate webhooks (GitHub, RSS, announcements) that post links,
+ * so only the clear-cut threat is checked: known scam / lookalike domains. A leaked webhook URL is a classic way to spam them.
+ */
+async function handleWebhook(ctx, message) {
+  const guild = message.guild;
+  const cfg = ctx.gcfg(guild.id);
+  if (!cfg.modules.automod) return;
+  const am = cfg.automod;
+  const { text } = messageParts(message);
+  const hits = [];
+  for (const info of L.extract(text)) {
+    const c = L.classify(info, { allowDomains: am.links.allowDomains, scamHosts: am.links.scamHosts, scamSet: ctx.scamSet || null, blockInvites: false });
+    if (c.action === 'block' && c.type === 'scam') hits.push(defang(`${info.hostBare}${info.path}`).slice(0, 80));
+  }
+  if (!hits.length) return;
+  await message.delete().catch(() => {});
+  ctx.stat(guild.id, 'blocked:webhookScam');
+  const name = (message.author && message.author.username) || 'webhook';
+  await ctx.alert({
+    guild, level: 'high', title: tx('Scam link posted through a webhook'),
+    description: tx('A webhook (**{name}**, ID {webhookId}) posted a fake / scam link in <#{channelId}>; the message was deleted.\nLinks: {hits}\nIf you do not know this webhook, delete it or regenerate its URL (Channel settings → Integrations → Webhooks): its URL may have leaked.', { name, webhookId: message.webhookId, channelId: message.channelId, hits: hits.join(', ') }),
+    key: `webhookscam:${message.webhookId}`,
+  });
+}
+
 async function handle(ctx, message, { edited = false } = {}) {
-  if (!message.guild || message.webhookId || message.system) return;
+  if (!message.guild || message.system) return;
   if (message.partial) {
     try { message = await message.fetch(); } catch { return; }
   }
+  if (message.webhookId) return handleWebhook(ctx, message);
   if (!message.author || message.author.bot) return;
   const guild = message.guild;
   const cfg = ctx.gcfg(guild.id);
@@ -280,11 +342,11 @@ async function handle(ctx, message, { edited = false } = {}) {
   const prior = ctx.members.get(guild.id, member.id);
   const established = !!prior && prior.msgs >= 50 && prior.links === 0;
   const res = await evaluate(ctx, message, member, { edited });
-  if (!edited) ctx.members.activity(guild.id, member.id, { link: res.hasLink, file: !!(message.attachments && message.attachments.size) });
+  if (!edited) ctx.members.activity(guild.id, member.id, { link: res.hasLink, file: res.hasFile });
 
   if (res.soc >= 3 && ctx.risk) {
     await ctx.risk.signal(guild, member.id, 12, tx('Message resembling a file/cheat/remote-access bait pattern'));
-    if (res.hasLink || (message.attachments && message.attachments.size)) {
+    if (res.hasLink || res.hasFile) {
       await ctx.risk.signal(guild, member.id, 10, tx('Bait pattern + link/file together'));
     }
   }
@@ -318,4 +380,4 @@ function init(ctx) {
   }, 'automod-gc');
 }
 
-module.exports = { name: 'automod', init, evaluate, enforce, handle, state, RULE_TEXT };
+module.exports = { name: 'automod', init, evaluate, enforce, handle, handleWebhook, messageParts, state, RULE_TEXT };

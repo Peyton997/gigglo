@@ -42,16 +42,46 @@ function init(ctx) {
     timers.set(it.id, t);
   }
 
+  const RETRY_MS = 2 * 60e3; // a role that could not be taken away is retried every 2 minutes ...
+  const MAX_TRIES = 30; // ... for an hour, then an administrator has to step in
+
+  /** true = the member no longer holds the role (removed now, already gone, or no longer in the server). */
+  async function takeRole(it, why) {
+    const guild = client.guilds.cache.get(it.gid);
+    if (!guild) return true;
+    let m;
+    try { m = await guild.members.fetch(it.uid); } catch (e) { return !!e && e.code === 10007; }
+    if (!m || !m.roles.cache.has(it.rid)) return true;
+    try { await m.roles.remove(it.rid, `Kalkan JIT: ${why}`); return true; } catch { return false; }
+  }
+
+  // The temporary admin role must really disappear. A failed removal (role order changed, API error, rate limit) used to be
+  // swallowed while the request was marked "ended", so the admin role could stay on the account forever without anyone knowing.
   async function revoke(it, why) {
     clear(it.id);
-    it.status = 'ended';
     it.endedAt = Date.now();
-    store.save();
     const guild = client.guilds.cache.get(it.gid);
-    if (!guild) return;
-    const m = await guild.members.fetch(it.uid).catch(() => null);
-    if (m && m.roles.cache.has(it.rid)) await m.roles.remove(it.rid, `Kalkan JIT: ${why}`).catch(() => {});
-    await ctx.alert({ guild, level: 'info', title: tx('Temporary access ended'), description: `<@${it.uid}> — ${why}` });
+    if (await takeRole(it, why)) {
+      it.status = 'ended';
+      delete it.tries;
+      store.save();
+      if (guild) await ctx.alert({ guild, level: 'info', title: tx('Temporary access ended'), description: `<@${it.uid}> — ${why}` });
+      return;
+    }
+    it.status = 'removing';
+    it.tries = (it.tries || 0) + 1;
+    store.save();
+    if (it.tries === 1 && guild) {
+      await ctx.alert({
+        guild, level: 'critical', title: tx('Temporary admin access could NOT be removed'),
+        description: tx('<@{uid}> still has <@&{rid}> although the time is over ({why}). I keep trying every 2 minutes; if it keeps failing, remove the role by hand and check that my role is above it.', { uid: it.uid, rid: it.rid, why }),
+      });
+    }
+    if (it.tries < MAX_TRIES) {
+      const t = setTimeout(() => Promise.resolve(ctx.runIn(it.gid, () => revoke(it, why))).catch((e) => log.error('JIT retry error:', e)), RETRY_MS);
+      if (t.unref) t.unref();
+      timers.set(it.id, t);
+    }
   }
 
   async function expire(id) {
@@ -65,6 +95,7 @@ function init(ctx) {
     list: (gid) => Object.values(items()).filter((x) => x.gid === gid),
     restore() {
       for (const it of Object.values(items())) {
+        if (it.status === 'removing') { revoke(it, tx('time expired (the bot restarted)')).catch(() => {}); continue; }
         if (it.status !== 'active') continue;
         if (it.until <= Date.now()) revoke(it, tx('time expired (the bot restarted)')).catch(() => {});
         else arm(it);
@@ -98,10 +129,10 @@ function init(ctx) {
 
       if (sub === 'list') {
         if (!ctx.isTrusted(guild, uid) && !cfg.jit.approvers.includes(uid)) return respond(i, tx('🔒 This list is for trusted users only.'));
-        const act = ctx.jit.list(guild.id).filter((x) => x.status === 'active' || x.status === 'pending');
+        const act = ctx.jit.list(guild.id).filter((x) => x.status === 'active' || x.status === 'pending' || x.status === 'removing');
         const locks = ctx.timelock ? ctx.timelock.list(guild.id) : [];
         const lines = [
-          ...act.map((x) => `${x.status === 'active' ? '🟢' : '🟡'} \`${x.id}\` <@${x.uid}> — ${x.status === 'active' ? tx('ends {unixRel}', { unixRel: unixRel(x.until) }) : tx('awaiting approval')} — ${truncate(x.reason, 60)}`),
+          ...act.map((x) => `${x.status === 'active' ? '🟢' : x.status === 'removing' ? '🔴' : '🟡'} \`${x.id}\` <@${x.uid}> — ${x.status === 'active' ? tx('ends {unixRel}', { unixRel: unixRel(x.until) }) : x.status === 'removing' ? tx('role could not be removed, retrying') : tx('awaiting approval')} — ${truncate(x.reason, 60)}`),
           ...locks.map((t) => `🔒 \`${t.id}\` <@${t.uid}> → <@&${t.rid}> ${unixRel(t.at)}`),
         ];
         return respond(i, lines.length ? lines.join('\n') : tx('ℹ️ No active or pending entries.'));

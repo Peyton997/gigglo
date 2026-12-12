@@ -8,6 +8,16 @@ function init(ctx) {
   const { client, store } = ctx;
   const lastAlert = new Map();
   const lastContain = new Map();
+  const auditSeen = new Map();
+  // A moderator who bans a whole raid at 3 a.m. performs many critical actions in a row; each one must not add risk again
+  // (that locked legitimate staff out exactly when the server needed them). One signal per kind per half hour.
+  const firstInWindow = (key, ms = 30 * 60e3) => {
+    const now = Date.now();
+    if (now - (auditSeen.get(key) || 0) < ms) return false;
+    auditSeen.set(key, now);
+    if (auditSeen.size > 1000) for (const [k, t] of auditSeen) if (now - t > ms) auditSeen.delete(k);
+    return true;
+  };
 
   const decay = (r) => (r ? Math.max(0, r.score * Math.pow(0.5, (Date.now() - r.at) / (6 * 3600e3))) : 0);
 
@@ -138,12 +148,12 @@ function init(ctx) {
       const m = ctx.members.get(guild.id, userId);
       if (m && m.n >= 30) {
         const total = m.hours.reduce((a, b) => a + b, 0) || 1;
-        if (m.hours[new Date().getUTCHours()] / total < 0.02) {
+        if (m.hours[new Date().getUTCHours()] / total < 0.02 && firstInWindow(`${guild.id}:${userId}:hour`)) {
           await api.signal(guild, userId, 20, tx('Admin action at an unusual hour ({typeName})', { typeName }));
         }
       }
-      if (m && m.createdAt && Date.now() - m.createdAt < 7 * 864e5) await api.signal(guild, userId, 20, tx('Newly created account performed a critical action'));
-      if (m && m.joinedAt && Date.now() - m.joinedAt < 48 * 3600e3) await api.signal(guild, userId, 20, tx('Newly joined member performed a critical action'));
+      if (m && m.createdAt && Date.now() - m.createdAt < 7 * 864e5 && firstInWindow(`${guild.id}:${userId}:newacct`)) await api.signal(guild, userId, 20, tx('Newly created account performed a critical action'));
+      if (m && m.joinedAt && Date.now() - m.joinedAt < 48 * 3600e3 && firstInWindow(`${guild.id}:${userId}:newjoin`)) await api.signal(guild, userId, 20, tx('Newly joined member performed a critical action'));
     },
   };
 

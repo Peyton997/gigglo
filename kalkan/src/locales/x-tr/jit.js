@@ -50,4 +50,7 @@ module.exports = {
   "Deny": "Reddet",
   "Approve (apply now)": "Onayla (hemen uygula)",
   "❌ Denied (<@{userId}>).": "❌ Reddedildi (<@{userId}>).",
+  "Temporary admin access could NOT be removed": "Süreli yönetici yetkisi geri ALINAMADI",
+  "<@{uid}> still has <@&{rid}> although the time is over ({why}). I keep trying every 2 minutes; if it keeps failing, remove the role by hand and check that my role is above it.": "<@{uid}> süre dolmasına rağmen hâlâ <@&{rid}> rolüne sahip ({why}). 2 dakikada bir tekrar deniyorum; sürekli başarısız olursa rolü elle al ve benim rolümün bunun üstünde olduğunu kontrol et.",
+  "role could not be removed, retrying": "rol alınamadı, tekrar deneniyor",
 };

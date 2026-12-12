@@ -66,19 +66,21 @@ describe('collect', () => {
 });
 
 describe('command', () => {
-  async function setup(list, { perm = true, botPerm = true, lang = 'en' } = {}) {
+  async function setup(list, { perm = true, botPerm = true, userChanPerm = true, lang = 'en' } = {}) {
     const handlers = {}; let cmd;
     const G = { client: { on: (e, f) => { handlers[e] = f; } }, def: (c) => { cmd = c; }, get: async () => lang };
     await install(G, { confirmMs: 60000, pause: 0 });
     const ch = channel(list);
-    if (!botPerm) ch.permissionsFor = () => ({ has: () => false });
+    const botMe = { id: 'bot' }; const modMember = { id: 'mod' };
+    // who is asked matters: the bot and the invoker can have different permissions in the target channel
+    ch.permissionsFor = (who) => ({ has: () => (who === botMe ? botPerm : who === modMember ? userChanPerm : false) });
     const out = [];
     const i = (opts = {}, uid = 'mod') => ({
-      guildId: 'g1', channel: ch, user: { id: uid }, guild: { members: { me: {} } },
+      guildId: 'g1', channel: ch, user: { id: uid }, member: modMember, guild: { members: { me: botMe } },
       memberPermissions: { has: (p) => perm && p === P.ManageMessages },
       options: {
         getInteger: () => opts.amount, getString: (n) => opts[n] ?? null, getUser: () => (opts.user ? { id: opts.user } : null),
-        getChannel: () => null,
+        getChannel: () => opts.channel ?? null,
       },
       deferReply: async () => {}, editReply: async (p) => { out.push(p); return p; },
     });
@@ -99,6 +101,33 @@ describe('command', () => {
     expect(a.out[0].content).toContain('Manage Messages'); expect(a.ch.deleted.length).toBe(0);
     const b = await setup([msg(1)], { botPerm: false }); await b.cmd.execute(b.i({ amount: 1 }));
     expect(b.out[0].content).toContain('I need'); expect(b.ch.deleted.length).toBe(0);
+  });
+  test('the invoker needs View Channel / Read History / Manage Messages in the TARGET channel too (no probing of hidden channels)', async () => {
+    const list = Array.from({ length: 5 }, (_, k) => msg(k + 1, { content: 'secret password' }));
+    const s = await setup(list, { userChanPerm: false });
+    await s.cmd.execute(s.i({ amount: 5, contains: 'password', channel: s.ch }));
+    expect(s.out[0].content).toContain('You need **View Channel**');
+    expect(s.ch.deleted.length).toBe(0);
+    // the reply must not reveal whether anything matched
+    expect(s.out[0].content).not.toContain('match');
+    expect(s.out[0].content).not.toContain('Deleted');
+    // Turkish text
+    const tr = await setup(list, { userChanPerm: false, lang: 'tr' });
+    await tr.cmd.execute(tr.i({ amount: 5 }));
+    expect(tr.out[0].content).toContain('ihtiyacın var');
+    // a moderator who has the permissions in the target channel is fine
+    const ok = await setup(list, { userChanPerm: true });
+    await ok.cmd.execute(ok.i({ amount: 5, channel: ok.ch }));
+    expect(ok.ch.deleted.length).toBe(5);
+  });
+  test('bot owners keep working everywhere (existing bypass)', async () => {
+    const prev = Bun.env.OWNER_IDS;
+    Bun.env.OWNER_IDS = 'boss';
+    try {
+      const s = await setup([msg(1), msg(2)], { perm: false, userChanPerm: false });
+      await s.cmd.execute(s.i({ amount: 2 }, 'boss'));
+      expect(s.ch.deleted.length).toBe(2);
+    } finally { if (prev === undefined) delete Bun.env.OWNER_IDS; else Bun.env.OWNER_IDS = prev; }
   });
   test('big cleanups ask first; only the author can confirm; cancel deletes nothing', async () => {
     const list = Array.from({ length: 300 }, (_, k) => msg(k + 1));

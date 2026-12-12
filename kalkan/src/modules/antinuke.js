@@ -17,11 +17,13 @@ const COUNT_MAP = {
   [A.WebhookCreate]: 'webhookCreate',
   [A.MemberPrune]: 'prune',
   [A.EmojiDelete]: 'emojiDelete',
+  [A.StickerDelete]: 'stickerDelete',
 };
-const DESTRUCTIVE = new Set(['channelDelete', 'roleDelete', 'ban', 'kick', 'webhookCreate', 'prune', 'emojiDelete']);
+const DESTRUCTIVE = new Set(['channelDelete', 'roleDelete', 'ban', 'kick', 'webhookCreate', 'prune', 'emojiDelete', 'stickerDelete']);
 const LABEL = {
   channelDelete: 'channel deletion', roleDelete: 'role deletion', channelCreate: 'channel creation', roleCreate: 'role creation',
   ban: 'mass ban', kick: 'mass kick', webhookCreate: 'webhook creation', prune: 'member prune', emojiDelete: 'emoji deletion',
+  stickerDelete: 'sticker deletion',
 };
 // Plain English labels (used in reasons/logs); labelTx() localizes them for the viewer.
 const labelTx = (kind) => tx(LABEL[kind]);
@@ -152,7 +154,7 @@ function init(ctx) {
       guild, level: 'critical', title: tx('ANTI-NUKE: mass destructive action detected'),
       description: tx('<@{exec}> ({code}) performed **{v} ×{count}** in a short time.', { exec, code: code(exec), v: labelTx(kind), count }),
       fields: [{ name: tx('Actions taken'), value: actions.map((a) => `• ${a}`).join('\n') }],
-      key: `nuke:${exec}`,
+      key: `nuke:${exec}:${kind}`,
     });
     if (ctx.incident) ctx.incident.postBrief(guild, 1).catch(() => {});
   }
@@ -175,14 +177,21 @@ function init(ctx) {
     counters.set(ck, arr);
 
     const isOwnerTier = guild.ownerId === exec || ctx.isBotOwner(exec);
+    // A bot the owner explicitly allowed (ticket and moderation bots close channels / ban spammers in bursts) gets 3x the room.
+    // A leaked bot token still trips this within seconds of a real nuke.
+    const allowedBot = !isOwnerTier && (cfg.allowedBots || []).includes(exec);
     let threshold = cfg.antinuke.thresholds[kind] ?? 5;
     if (ctx.isNight(guild.id)) threshold = Math.max(1, Math.floor(threshold / 2));
     if (isOwnerTier) threshold *= 2;
+    else if (allowedBot) threshold *= 3;
 
-    const already = (flagged.get(key) || 0) > now;
+    // Every kind of action is flagged on its own. With one flag per executor, an attacker who had tripped "channel deletion"
+    // was invisible for the next ten minutes, so a following mass ban or webhook spree raised no alarm at all.
+    const fk = `${key}:${kind}`;
+    const already = (flagged.get(fk) || 0) > now;
     if (!already) {
       if (arr.length < threshold) return;
-      flagged.set(key, now + 10 * 60e3);
+      flagged.set(fk, now + 10 * 60e3);
       await onTrigger(guild, cfg, exec, kind, arr.length, key, isOwnerTier);
     } else if (cfg.antinuke.autoRestore && !isOwnerTier && (kind === 'channelDelete' || kind === 'roleDelete')) {
       clearTimeout(restoreTimers.get(key));

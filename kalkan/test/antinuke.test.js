@@ -247,3 +247,51 @@ test('"Yetkiyi geri yükle" düğmesi alınan rolleri iade eder ve riski sıfır
     assert.deepEqual(m.stripped, ['adm']);
   } finally { h.cleanup(); }
 });
+
+test('Çıkartma (sticker) toplu silme sayılır ve eşikte kritik alarm üretir', async () => {
+  const h = setup();
+  try {
+    const admin = h.guild.addMember(fakeMember('710000000000000011', { guild: h.guild, roles: [fakeRole('adm', { permissions: ADMIN })] }));
+    const th = h.cfg.antinuke.thresholds.stickerDelete;
+    assert.ok(th >= 2, 'varsayılan eşik tanımlı olmalı');
+    const del = (i) => ({ action: A.StickerDelete, executorId: admin.id, targetId: `s${i}`, changes: [] });
+    for (let i = 0; i < th - 1; i++) await h.emit(del(i));
+    assert.equal(h.alerts.filter((a) => a.level === 'critical').length, 0);
+    await h.emit(del(99));
+    assert.equal(h.alerts.filter((a) => a.level === 'critical').length, 1);
+    assert.ok(!admin.roles.cache.has('adm'));
+  } finally { h.cleanup(); }
+});
+
+test('Her işlem türü kendi başına işaretlenir: kanal silme tetiklendikten sonra toplu ban da alarm üretir', async () => {
+  const h = setup();
+  try {
+    const admin = h.guild.addMember(fakeMember('710000000000000012', { guild: h.guild, roles: [fakeRole('adm', { permissions: ADMIN })] }));
+    const t = h.cfg.antinuke.thresholds;
+    const nukes = () => h.alerts.filter((a) => a.key && a.key.startsWith('nuke:')); // risk modülünün kendi uyarıları hariç
+    for (let i = 0; i < t.channelDelete; i++) await h.emit(h.del(admin.id, i));
+    assert.equal(nukes().length, 1);
+    for (let i = 0; i < t.ban; i++) await h.emit({ action: A.MemberBanAdd, executorId: admin.id, targetId: `v${i}`, changes: [] });
+    const crit = nukes();
+    assert.equal(crit.length, 2, 'ikinci tür için de alarm: ' + h.alertTitles().join(' | '));
+    assert.notEqual(crit[0].key, crit[1].key, 'uyarı anahtarı türe göre ayrışmalı (10 sn tekrar bastırması ikinciyi yutmasın)');
+  } finally { h.cleanup(); }
+});
+
+test('İzinli bot (ticket/moderasyon botu) 3 kat eşik alır; çok daha fazlası yine sunucudan atılır', async () => {
+  const h = setup();
+  try {
+    const bot = h.guild.addMember(fakeMember('710000000000000013', { guild: h.guild, bot: true }));
+    h.cfg.allowedBots = [bot.id];
+    const th = h.cfg.antinuke.thresholds.channelDelete;
+    for (let i = 0; i < th * 2; i++) await h.emit(h.del(bot.id, i));
+    assert.equal(bot.kicked, false, 'normal eşiğin 2 katında bile atılmamalı (kanal kapatan ticket botu)');
+    assert.equal(h.alerts.filter((a) => a.level === 'critical').length, 0);
+    for (let i = th * 2; i < th * 3; i++) await h.emit(h.del(bot.id, i));
+    assert.equal(bot.kicked, true, '3 kat eşikte atılmalı (sızmış bot token\'ı)');
+    // izinli olmayan bot normal eşikte atılır (mevcut davranış korunur)
+    const other = h.guild.addMember(fakeMember('710000000000000014', { guild: h.guild, bot: true }));
+    for (let i = 0; i < th; i++) await h.emit(h.del(other.id, 100 + i));
+    assert.equal(other.kicked, true);
+  } finally { h.cleanup(); }
+});

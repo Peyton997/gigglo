@@ -33,3 +33,29 @@ Sınır: Gerçek Discord'a bağlanan entegrasyon testi **yoktur**; tüm testler 
 
 - `npm test`: 122 otomatik test, hepsi **yerel/sahte** (Discord ve internet gerekmez). `node tools/check.js`: söz dizimi + sahte başlatma + komut şeması (28 komut, sınır 100).
 - Gerçek Discord'da **doğrulanmayanlar:** hız sınırı davranışı, izin/rol sırası hataları (50013), gerçek DM kapalı durumları, OAuth uçtan uca, gerçek sunucu silinmesi. Bunlar küçük bir deneme sunucusunda elle denenmeli.
+
+---
+
+# 2. denetim — moderasyon ve koruma sertleştirmesi (Aralık 2026)
+
+Yöntem: Otomatik moderasyon, dosya/link filtresi, anti-nuke, risk, süreli yetki (JIT) ve Gigglo tarafındaki `/purge` kod okunarak incelendi; her bulgu için önce **düzeltmeden önce başarısız olan** test yazıldı (eski kodla çalıştırılarak doğrulandı). Testler yine sahte nesnelerle çalışır; gerçek Discord'da doğrulanmamıştır.
+
+| # | Önem | Bulgu | Düzeltme | Test |
+|---|------|-------|----------|------|
+| 12 | Yüksek | **Yönlendirilen (forward) mesajlar ve anketler hiçbir kurala takılmıyordu**: metin ve dosyalar `message.content` yerine `messageSnapshots` / `poll` içinde olduğundan davet, sahte link, zararlı dosya yönlendirmeyle filtreyi aşıyordu | `messageParts()`: kendi metin + yönlendirilen metin + anket soru/şıkları ve tüm ekler taranır | automod › forward, anket, messageParts |
+| 13 | Yüksek | **Webhook mesajları tamamen atlanıyordu**: sızan bir webhook adresiyle sahte nitro linki serbestçe basılabiliyordu | Yalnızca bilinen sahte/taklit alan adları silinir + yöneticiye "yüksek" uyarı; meşru RSS/GitHub/duyuru webhook'larına dokunulmaz | automod › webhook |
+| 14 | Orta | **Yanlış pozitifler kademeli cezaya yükseliyordu**: bilinmeyen bir link (ör. yeni bir GIF servisi) birkaç mesajda 5 dk → 1 sa → 6 sa susturmaya çıkıyordu | Zevk kuralları (genel link, büyük harf, emoji, satır) `soft` işaretlendi; yalnızca bunlar ihlal edildiyse ceza `automod.punish.softMax` (varsayılan **uyarı**) ile sınırlı. Davet, sahte link, flood, dosya vb. değişmedi | automod › yumuşak kurallar, softMax |
+| 15 | Orta | Dosya adına eklenen sondaki nokta/boşluk veya görünmez karakter (`setup.exe.`, `a.ex<ZWSP>e`) uzantı denetimini atlatıyordu; engelli liste eski sunucularda kısaydı (`.apk .msp .vhdx` vb. yoktu) | `cleanName()`; `EXTRA_BLOCKED_EXT` her sunucuda birleştirilir (sunucu `allowExt` / izinli rol / kanal ile yine serbest bırakabilir); link filtresi de aynı listeyi kullanır | files › dosya adı, ek uzantılar |
+| 16 | Orta | Tek mesajda çok sayıda kısaltılmış link, her biri için dışarıya istek attırıyordu | Mesaj başına en fazla 3 çözümleme; fazlası engellenir | automod › kısaltıcı sınırı |
+| 17 | Yüksek | **Anti-nuke tek işaretle susuyordu**: bir işlem türü tetiklenince aynı kişinin diğer türleri (ör. kanal silme sonrası toplu ban) 10 dk boyunca sayılmıyordu; uyarı anahtarı da tek olduğundan 10 sn içindeki ikinci alarm yutulabiliyordu | İşaret ve uyarı anahtarı **tür başına** | antinuke › tür başına işaret |
+| 18 | Orta | Sticker silme sayılmıyordu; `/bot-allow` ile izin verilen ticket/moderasyon botları normal eşikle (kanal kapatırken) atılıyordu | `stickerDelete` sayacı (varsayılan 5, ayarlanabilir); izinli botlara 3 kat eşik (sızmış bot token'ı yine saniyeler içinde yakalanır) | antinuke › sticker, izinli bot |
+| 19 | Orta | Risk: bir moderatör gece baskını art arda banlayınca her ban "olağandışı saat / yeni hesap / yeni üye" puanını yeniden ekliyor, **meşru yetkili kendi kendini kilitliyordu** | Aynı sinyal türü kişi başına 30 dakikada bir kez | risk › denetim sinyalleri |
+| 20 | Yüksek | **JIT: süre bitince rol alınamazsa hata yutuluyor, kayıt "bitti" sayılıyordu** → geçici yönetici rolü hesapta süresiz kalabiliyordu | Başarısızlıkta durum `removing`, anında **kritik uyarı**, 2 dakikada bir (en çok 30 kez) yeniden deneme, yeniden başlatmada devam; üye ayrılmış / rol zaten yoksa kayıt kapanır; `/elevate list` 🔴 gösterir | jit.test |
+| 21 | Orta | Gigglo `/purge`: yalnızca komutun yazıldığı kanaldaki yetki denetleniyordu; `channel:` seçeneğiyle **görmediği bir kanalı** temizleyebilir veya `contains` ile içeriğini yoklayabilirdi | Hedef kanalda çağıranın Kanalı Gör + Mesaj Geçmişi + Mesajları Yönet yetkisi şart (bot sahipleri muaf) | purge.test |
+
+## Bilinçli olarak değiştirilmeyenler / açık notlar
+
+- Yeni sunucularda genel link filtresi **açık** kalır (adaptör testiyle sabitlenmiş bir tercih); artık yalnızca uyarı verir. Sunucu `automod.punish.softMax` ile sertleştirebilir.
+- `/purge`, `/floodguard`, `/botprofile` içindeki bot sahibi muafiyeti bilinçlidir.
+- Eklenmedi (yanlış alarm riski / karmaşıklık): kanal izin yazma (ChannelOverwrite) yükseltme koruması, toplu susturma sayacı. `aiguard` yönlendirilen içeriği taramaz. `panic`, `backup`, `recovery`, `oauth`, `watchlist`, `privacy`, `modcheck` bu turda derinlemesine denetlenmedi.
+- Bal küpü (honeypot) kanalına yazan **herkesi** (yetkili dahil) susturur; tasarım gereği.
