@@ -13,6 +13,15 @@ test('GIF bağlantıları link sayılmaz (Tenor/Giphy ve alt alan adları)', () 
   ]) assert.equal(first(u).action, 'allow', u);
 });
 
+test('Klipy GIF bağlantıları (Discord GIF seçicisi) link sayılmaz, benzer sahte alan adı sayılır', () => {
+  for (const u of [
+    'https://klipy.com/gifs/emilia-re-zero-im-so-bored-kid', 'https://www.klipy.com/gifs/emilia-im-so-bored-2',
+    'https://static.klipy.com/ii/abc/cat.gif', 'bak https://klipy.com/gifs/a-1 :D', 'klipy.com/gifs/emilia-im-so-bored-2',
+  ]) assert.equal(first(u).action, 'allow', u);
+  for (const u of ['https://klipy.com.evil.example/gifs/x', 'https://notklipy.com/gifs/x', 'https://klipy.com.ru/x']) assert.equal(first(u).action, 'block', u);
+  assert.equal(first('https://klipy.com/gifs/x.exe').action, 'block', 'GIF alan adında bile çalıştırılabilir dosya engellenir');
+});
+
 test('Discord CDN medyası ve mesaj bağlantıları serbest', () => {
   assert.equal(first('https://cdn.discordapp.com/attachments/1/2/a.png').action, 'allow');
   assert.equal(first('https://media.discordapp.net/attachments/1/2/a.png').action, 'allow');
