@@ -36,7 +36,8 @@ const SHORTENERS = new Set([
   'soo.gd', 'clck.ru', 'vk.cc', 'bit.do', 'qr.ae', 'urlz.fr', 'x.co',
 ]);
 
-const GIF_HOSTS = ['tenor.com', 'tenor.co', 'giphy.com', 'gph.is'];
+// Discord'un GIF seçicisi Tenor'dan Klipy'ye geçti (Tenor API'si 30 Haz 2026'da kapandı): klipy.com ve alt alan adları (static.klipy.com …) GIF sayılır.
+const GIF_HOSTS = ['tenor.com', 'tenor.co', 'giphy.com', 'gph.is', 'klipy.com'];
 const DISCORD_CDN = ['cdn.discordapp.com', 'media.discordapp.net', 'images-ext-1.discordapp.net', 'images-ext-2.discordapp.net', 'cdn.discord.com'];
 const DISCORD_HOSTS = ['discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'];
 const REAL_HOSTS = [
