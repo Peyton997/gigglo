@@ -13,21 +13,33 @@ const DOUBLE_EXT_RE = /\.(exe|scr|bat|cmd|com|pif|msi|jar|vbs|js|ps1)\.[a-z0-9]{
 const RTL_RE = /[‪-‮⁦-⁩]/;
 const CDN_HOSTS = ['cdn.discordapp.com', 'media.discordapp.net'];
 
+// Windows ignores trailing dots/spaces and invisible characters in file names ("setup.exe." still runs as setup.exe).
+const INVISIBLE = /[\u00ad\u200b-\u200f\u2060\ufeff]/g;
+const cleanName = (name) => String(name || '').replace(INVISIBLE, '').replace(/[\s.]+$/, '');
+
 function extOf(name) {
-  const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || ''));
+  const m = /\.([a-z0-9]{1,8})$/i.exec(cleanName(name));
   return m ? m[1].toLowerCase() : '';
 }
+
+// Always blocked on top of the server's own list (older servers saved their list before these existed). Servers can still
+// allow them with allowExt / allowRoles / allowChannels. These run directly on Windows, Android, macOS or Linux when opened.
+const EXTRA_BLOCKED_EXT = [
+  'apk', 'msp', 'mst', 'sct', 'shs', 'ws', 'wsc', 'vb', 'ps1xml', 'psc1', 'xll', 'iqy',
+  'vhd', 'vhdx', 'command', 'pkg', 'appimage', 'ocx', 'sys', 'drv',
+];
 
 // Mesajdaki eklerden bulgu listesi üretir.
 // allowAll: gönderen bu dosya türlerini serbestçe atabilir (güvenilir kişi / izinli rol). İzinli kanal ve izinli
 // uzantılar da burada işlenir. Sağdan-sola karakter hilesi hiçbir durumda serbest bırakılmaz.
-function inspect(message, cfg, { memberAgeHours = Infinity, allowAll = false } = {}) {
+function inspect(message, cfg, { memberAgeHours = Infinity, allowAll = false, attachments = null } = {}) {
   const out = [];
   const allowExt = new Set(cfg.files.allowExt || []);
   const open = allowAll || (cfg.files.allowChannels || []).includes(message.channelId);
-  const blocked = new Set(cfg.files.blockedExt);
+  const blocked = new Set([...cfg.files.blockedExt, ...EXTRA_BLOCKED_EXT]);
   const warn = new Set(cfg.files.warnExt);
-  for (const a of message.attachments.values()) {
+  // attachments: the caller may pass attachments from forwarded messages as well (they are not in message.attachments)
+  for (const a of attachments || message.attachments.values()) {
     const name = a.name || '';
     const ext = extOf(name);
     const ct = String(a.contentType || '').toLowerCase().split(';')[0];
@@ -36,7 +48,7 @@ function inspect(message, cfg, { memberAgeHours = Infinity, allowAll = false } =
     if (RTL_RE.test(name)) reason = tx('RTL-override character trick in the file name');
     else if (free) reason = null;
     else if (blocked.has(ext)) reason = tx('Blocked file type (.{ext})', { ext });
-    else if (DOUBLE_EXT_RE.test(name)) reason = tx('Double-extension trick');
+    else if (DOUBLE_EXT_RE.test(cleanName(name))) reason = tx('Double-extension trick');
     else if (BAD_CONTENT_TYPES.includes(ct)) reason = tx('Dangerous content type ({ct})', { ct });
     if (reason) {
       out.push({
@@ -98,4 +110,4 @@ async function quarantine(ctx, message, findings) {
   await ctx.logEmbed(guild, embed, 'quarantine');
 }
 
-module.exports = { inspect, quarantine, vtLookup, extOf, CDN_HOSTS };
+module.exports = { inspect, quarantine, vtLookup, extOf, cleanName, CDN_HOSTS, EXTRA_BLOCKED_EXT };

@@ -32,7 +32,8 @@ const DEFAULTS = {
       emojiMax: 15, linesMax: 20,
       crossChannelCount: 3, crossChannelSeconds: 60,
     },
-    punish: { steps: ['warn', 'timeout:5m', 'timeout:1h', 'timeout:6h'], decayMinutes: 10 },
+    // softMax: strictest step for taste-only rules (generic link filter, caps, emojis, lines); abuse rules ignore it.
+    punish: { steps: ['warn', 'timeout:5m', 'timeout:1h', 'timeout:6h'], decayMinutes: 10, softMax: 'warn' },
     noticeSeconds: 6,
   },
   files: {
@@ -55,7 +56,7 @@ const DEFAULTS = {
     autoRestore: true,
     thresholds: {
       channelDelete: 3, roleDelete: 3, channelCreate: 6, roleCreate: 6,
-      ban: 3, kick: 4, webhookCreate: 2, prune: 1, emojiDelete: 5,
+      ban: 3, kick: 4, webhookCreate: 2, prune: 1, emojiDelete: 5, stickerDelete: 5,
     },
   },
   panic: { active: false, at: 0, by: null, reason: null, saved: null },

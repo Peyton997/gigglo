@@ -21,6 +21,7 @@ const SCHEMA = {
   'antinuke.thresholds.webhookCreate': S('Threshold: webhook creations', 'int', { min: 1, max: 20 }),
   'antinuke.thresholds.prune': S('Threshold: member prunes', 'int', { min: 1, max: 5 }),
   'antinuke.thresholds.emojiDelete': S('Threshold: emoji deletions', 'int', { min: 2, max: 50 }),
+  'antinuke.thresholds.stickerDelete': S('Threshold: sticker deletions', 'int', { min: 2, max: 50 }),
   'roleGuard.mode': S('Role guard', 'enum', { values: ['revert', 'off'] }),
   'roleGuard.timeLockHours': S('Critical role timelock (hours, 0=off)', 'int', { min: 0, max: 72 }),
   'raid.minAccountAgeDays': S('Very new account limit (days)', 'int', { min: 0, max: 30 }),
@@ -62,6 +63,7 @@ const SCHEMA = {
   'automod.spam.crossChannelCount': S('Same message in many channels: channel count', 'int', { min: 2, max: 10 }),
   'automod.spam.crossChannelSeconds': S('Same message in many channels: window (s)', 'int', { min: 15, max: 300 }),
   'automod.punish.decayMinutes': S('Punishment step decay time (min)', 'int', { min: 1, max: 120 }),
+  'automod.punish.softMax': S('Strictest punishment for minor rules (generic links, caps, emojis, lines)', 'enum', { values: ['warn', 'timeout:5m', 'timeout:1h'] }),
   'automod.noticeSeconds': S('How many seconds the warning message stays', 'int', { min: 0, max: 30 }),
   'oauth.enabled': S('Account linking (recovery DM) enabled', 'bool'),
 };

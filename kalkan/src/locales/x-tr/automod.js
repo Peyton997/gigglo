@@ -45,4 +45,7 @@ module.exports = {
   "Rules": "Kurallar",
   "{n} mentions": "{n} etiket",
   "{n} emojis": "{n} emoji",
+  "Too many short links in one message": "Tek mesajda çok fazla kısaltılmış bağlantı",
+  "Scam link posted through a webhook": "Webhook üzerinden dolandırıcılık bağlantısı atıldı",
+  "A webhook (**{name}**, ID {webhookId}) posted a fake / scam link in <#{channelId}>; the message was deleted.\nLinks: {hits}\nIf you do not know this webhook, delete it or regenerate its URL (Channel settings → Integrations → Webhooks): its URL may have leaked.": "Bir webhook (**{name}**, ID {webhookId}) <#{channelId}> kanalına sahte / dolandırıcılık bağlantısı gönderdi; mesaj silindi.\nBağlantılar: {hits}\nBu webhook'u tanımıyorsan sil ya da adresini yenile (Kanal ayarları → Entegrasyonlar → Webhook'lar): adresi sızmış olabilir.",
 };

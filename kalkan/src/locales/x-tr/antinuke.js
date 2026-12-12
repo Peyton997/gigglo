@@ -72,4 +72,5 @@ module.exports = {
   "Added an unauthorized bot": "Yetkisiz bot ekledi",
   "Unauthorized bot addition": "Yetkisiz bot ekleme",
   "<@{exec}> → <@{botId}>\nCritical permissions: {perms}{note}": "<@{exec}> → <@{botId}>\nKritik yetkiler: {perms}{note}",
+  "sticker deletion": "çıkartma silme",
 };

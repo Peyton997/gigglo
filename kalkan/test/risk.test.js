@@ -111,3 +111,25 @@ test('Kara liste: katılan kişi kara listedeyse işlem uygulanır (yerel liste 
     assert.ok(h.alerts.some((a) => /kara liste/i.test(a.title)), h.alerts.map((a) => a.title).join('|'));
   } finally { h.cleanup(); }
 });
+
+test('Risk: denetim sinyalleri (olağandışı saat / yeni hesap / yeni üye) 30 dakikada bir kez eklenir', async () => {
+  const h = setup();
+  const realNow = Date.now;
+  try {
+    h.cfg.risk.alertAt = 999; h.cfg.risk.containAt = 999; // yalnızca puan birikimini ölç
+    const m = h.g.addMember(fakeMember('760000000000000010', { guild: h.g }));
+    const reg = h.ctx.members.ensure(h.g.id, m.id);
+    reg.createdAt = Date.now() - 2 * 864e5;
+    reg.joinedAt = Date.now() - 3600e3;
+    reg.n = 100; // yeterince geçmiş var; şimdiki saat dilimi hiç kullanılmamış
+    reg.hours = new Array(24).fill(0);
+    reg.hours[(new Date().getUTCHours() + 12) % 24] = 100;
+    const audit = () => h.ctx.runIn(h.g.id, () => h.ctx.risk.noteAudit(h.g, m.id, 'MemberBanAdd'));
+    for (let i = 0; i < 5; i++) await audit(); // moderatör bir baskını art arda banlıyor
+    assert.equal(h.ctx.risk.current(h.g.id, m.id), 60, '3 sinyal × 20 puan, yalnızca ilk işlemde');
+    // yarım saat sonra yeniden sayılabilir
+    Date.now = () => realNow() + 31 * 60e3;
+    await audit();
+    assert.ok(h.ctx.risk.current(h.g.id, m.id) > 60);
+  } finally { Date.now = realNow; h.cleanup(); }
+});

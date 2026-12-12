@@ -24,9 +24,10 @@ Amaç üç katmanlı: **önle** (zararlı dosya/link/hesap), **sınırla** (biri
 ## 1. Neler yapar?
 
 **Önleme**
-- **Link koruması (akıllı):** Her kanalda, istisnasız. **GIF'ler (Tenor/Giphy) link sayılmaz.** Discord CDN medyası serbest. Davet linkleri, bilinmeyen siteler, IP adresleri, taklit (punycode / bozuk biçimli) alan adları, kısaltılmış linkler (bit.ly gibi → hedefine bakılır), çalıştırılabilir dosya linkleri engellenir. Gizlenmiş yazımlar (`discord . gg / x`, `hxxp`, `[.]`) yakalanır.
+- **Link koruması (akıllı):** Her kanalda, istisnasız. **GIF'ler (Tenor/Giphy/Klipy) link sayılmaz.** Discord CDN medyası serbest. Davet linkleri, bilinmeyen siteler, IP adresleri, taklit (punycode / bozuk biçimli) alan adları, kısaltılmış linkler (bit.ly gibi → hedefine bakılır), çalıştırılabilir dosya linkleri engellenir. Gizlenmiş yazımlar (`discord . gg / x`, `hxxp`, `[.]`) yakalanır.
 - **Dosya koruması:** `.exe .jar .bat .ps1 …` gibi çalıştırılabilirler engellenir; yeni üyeler arşiv atamaz; engellenen dosya **çalıştırılmadan** indirilip hash'lenir, VirusTotal'e sorulur (dosya yüklenmez), karantina kanalına yazılır. VirusTotal'de ≥3 motor zararlı derse hash kara listeye girer.
-- **Küfür / hakaret, reklam, spam, flood, tekrar, çok kanala aynı mesaj, toplu etiket, BÜYÜK HARF, emoji/satır seli** — Türkçeye özel (`sıktı`, `şikayet`, `amca`, `sikke` gibi masum kelimeler yanlış alarm vermez; `s1kt1r`, `a m k` gibi gizlemeler yakalanır). Kademeli ceza: uyarı → susturma.
+- **Küfür / hakaret, reklam, spam, flood, tekrar, çok kanala aynı mesaj, toplu etiket, BÜYÜK HARF, emoji/satır seli** — Türkçeye özel (`sıktı`, `şikayet`, `amca`, `sikke` gibi masum kelimeler yanlış alarm vermez; `s1kt1r`, `a m k` gibi gizlemeler yakalanır). Kademeli ceza: uyarı → susturma. Yalnızca zevk kuralları (genel link filtresi, BÜYÜK HARF, emoji, satır) ihlal edildiyse ceza **en fazla uyarıdır** (`automod.punish.softMax`; sunucu isterse `timeout:5m` / `timeout:1h` yapabilir). Reklam/davet, sahte link, flood, zararlı dosya gibi gerçek kötüye kullanım kademeli cezaya devam eder.
+- **Gizli yollar da taranır:** yönlendirilen (forward) mesajların metni ve dosyaları, anket soru/şıkları aynı kurallardan geçer; webhook ile atılan **bilinen sahte/taklit linkler** silinip yöneticiye bildirilir (meşru RSS/GitHub webhook'larına dokunulmaz). Tek mesajda en fazla 3 kısaltılmış link çözülür. Dosya adındaki sondaki nokta/görünmez karakter hilesi (`setup.exe.`) ve `.apk .msp .vhdx` gibi ek çalıştırılabilirler engellenir.
 - **Token / gizli anahtar sızıntısı:** mesaj silinir, mağdur cezalandırılmaz, özelden uyarılır.
 - **Mod/plugin kontrolü:** `/modkontrol` bir `.jar` dosyasını çalıştırmadan tarar (webhook adresi, PowerShell/cmd çağrısı, gömülü `.exe`, Modrinth'te bilinen proje mi…). `tools/plugin-watch.js` ile Minecraft sunucundaki `plugins/` klasörünü de izleyebilirsin.
 - **Doğrulama kapısı, yeni hesap kapısı, baskın (raid) tespiti, davet çiftliği tespiti, yetkili ismi taklidi** (Kiril/Yunan benzer harfler dahil).
@@ -34,11 +35,11 @@ Amaç üç katmanlı: **önle** (zararlı dosya/link/hesap), **sınırla** (biri
 - **Güvenlik sınavı (`/sinav`):** 6 rastgele soru, geçen role kavuşur. Çoğu saldırı insan hatasıyla başlar.
 
 **Sınırlama (biri hesabını kaptırırsa)**
-- **Anti-nuke:** kısa sürede toplu kanal/rol silme, ban/kick, webhook, budama, emoji silme → kritik roller alınır, 1 saat susturulur, silinenler geri yüklenir, kritik uyarı gelir. Gece modunda eşikler yarıya iner. Sunucu sahibi/güvenilir hesap için eşik iki katıdır ve hesaba dokunulmaz (ama panik modu açılabilir).
+- **Anti-nuke:** kısa sürede toplu kanal/rol silme, ban/kick, webhook, budama, emoji/sticker silme → kritik roller alınır, 1 saat susturulur, silinenler geri yüklenir, kritik uyarı gelir. Gece modunda eşikler yarıya iner. Her işlem türü ayrı işaretlenir (kanal silme alarmı sonraki toplu banı gizlemez); `/bot-allow` ile izin verilen botlar 3 kat eşik alır; sunucu sahibi/güvenilir hesap için eşik iki katıdır ve hesaba dokunulmaz (ama panik modu açılabilir).
 - **Rol koruması + zaman kilidi:** güvenilmeyen biri yönetici rolü verirse geri alınır; güvenilir kişi verse bile istersen 24 saat beklemeye alınır (`/yetki iptal` ile durdurulur).
 - **Yetkisiz bot ekleme** anında atılır.
 - **Risk skoru:** şüpheli sinyaller birikir (yarı ömür 6 saat); eşik aşılırsa **geri alınabilir** otomatik önlem (susturma + kritik rolleri alma + izleme). `/uye geri-al` ile tek komutla iade.
-- **Süreli yetki (JIT, `/yetki`):** kimse kalıcı yönetici olmaz; yetki ikinci kişinin onayıyla, süreli verilir.
+- **Süreli yetki (JIT, `/yetki`):** kimse kalıcı yönetici olmaz; yetki ikinci kişinin onayıyla, süreli verilir. Süre bitince rol **gerçekten alınamazsa** kayıt kapanmaz: kritik uyarı gelir, 2 dakikada bir (en çok 1 saat) yeniden denenir.
 - **Panik modu (`/panic ac`):** tüm kanalları kilitler, davetleri kapatır, doğrulama seviyesini yükseltir; kapatınca eski hale döner.
 
 **Kurtarma**
