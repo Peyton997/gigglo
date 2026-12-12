@@ -330,3 +330,14 @@ test('Zararlı uzantı linkte de engellenir: ek uzantı listesi (apk vb.) kısa 
     assert.ok(!(await s.rules('https://github.com/x/y/releases/download/v1/oyun.apk')).includes('executable'), 'sunucu serbest bırakabilir');
   } finally { s.cleanup(); }
 });
+
+test('GitHub gibi bilinen siteler varsayılanda serbest; sunucu kapatabilir; .exe linki yine engelli', async () => {
+  const s = setup();
+  try {
+    const gh = 'https://github.com/hyprwm/Hyprland/blob/main/example/hyprland.lua';
+    assert.deepEqual(await s.rules(gh), []);
+    assert.ok((await s.rules('https://github.com/x/y/releases/download/v1/setup.exe')).includes('executable'));
+    s.ctx.gcfg(s.guild.id).automod.links.builtinAllow = false;
+    assert.ok((await s.rules(gh)).includes('link'), 'kapatılınca eski davranış');
+  } finally { s.cleanup(); }
+});

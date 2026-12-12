@@ -21,7 +21,7 @@ const DEFAULTS = {
   },
   automod: {
     profanity: { enabled: true, level: 'medium', custom: [], allow: [] },
-    links: { enabled: true, allowDomains: [], blockInvites: true, allowInviteCodes: [], scamHosts: [], newMemberHours: 0 },
+    links: { enabled: true, allowDomains: [], builtinAllow: true, blockInvites: true, allowInviteCodes: [], scamHosts: [], newMemberHours: 0 },
     ads: { enabled: true, selfDomains: [] },
     spam: {
       enabled: true,
