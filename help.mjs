@@ -65,8 +65,8 @@ const CATEGORIES = [
   },
   {
     id: 'mod', emoji: '🧹', name: L('Moderation', 'Moderasyon', 'Moderasiya'),
-    desc: L('Clean up chat with smart filters.', 'Sohbeti akıllı filtrelerle temizle.', 'Söhbəti ağıllı filtrlərlə təmizlə.'),
-    cmds: ['purge'],
+    desc: L('Clean up chat and stop floods with smart rules.', 'Sohbeti temizle, flood\'u akıllı kurallarla durdur.', 'Söhbəti təmizlə, flood-u ağıllı qaydalarla dayandır.'),
+    cmds: ['purge', 'floodguard'],
   },
   {
     id: 'settings', emoji: '⚙️', name: L('Settings', 'Ayarlar', 'Ayarlar'),
