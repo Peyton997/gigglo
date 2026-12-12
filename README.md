@@ -152,3 +152,15 @@ Lets one server give the bot its **own name, avatar, banner and bio** that show 
 - **Unlock (bot owner):** `/owner` → **Customization** (🎨) → **Unlocked servers** → ✏️ and type the server IDs (separated by space or comma; "none" = nobody). Server ID: Discord → right click the server → Copy Server ID.
 - **Use (server admin, Manage Server) in an unlocked server:** `/botprofile set` with any of `name`, `bio`, `avatar`, `banner` (upload a PNG/JPG/GIF/WebP), `/botprofile reset` (everything or one part) and `/botprofile view`. A server that is not unlocked is told its server ID to send to the owner. The bot owner can use it in any server for testing.
 - Pictures must be uploaded to Discord (only `cdn.discordapp.com` / `media.discordapp.net` links are downloaded), at most 8 MB, checked by their real file bytes. At most one change per 10 seconds per server. The name needs the bot to have **Change Nickname**. The bio is write-only (Discord does not let the bot read it back).
+
+## Flood guard (`/floodguard`)
+
+A moderator command for **every server**: pick channels (wallpapers, fan art, memes …) and a rule like "4 messages within 10 seconds → mute for 10 minutes". Built for media channels where people should post pictures, not chat (`floodguard.mjs`).
+
+- **Commands (need Timeout Members, Manage Server or Administrator):** `/floodguard add [channel] [messages] [seconds] [mute] [count] [delete]` (also changes an existing rule, options left out keep their value), `/floodguard remove [channel]`, `/floodguard list`, `/floodguard log [channel]` (logs every action there; leave empty to turn it off). Defaults: **4 messages / 10 seconds / 10 minutes**, `count: text`, `delete: yes`. Limits: 2–20 messages, 3–120 seconds, 1–40320 minutes (28 days, Discord's maximum), 25 channels per server.
+- **What counts:** by default only **text-only** messages. Posts with images or files, stickers, forwards and messages that are only links never count, so people can post as many pictures as they want. `count: every message` makes it a plain rate limit (media included).
+- **What happens:** the member gets a Discord timeout (audit log reason included), the flood messages are deleted (not their image posts), a short notice appears in the channel and removes itself after 10 seconds, and the log channel gets a line. A burst is punished once; the same member is counted again after 30 seconds.
+- **Never touched:** bots, webhooks and anyone with Manage Messages, Timeout Members, Manage Server or Administrator. Members the bot cannot mute (their role is above the bot's) still lose the flood messages, and the log says why.
+- **Threads and forum posts** inside a protected forum, text or announcement channel are covered by the parent's rule (counted per thread).
+- **Bot needs:** **Timeout Members** (server) and **Manage Messages** (channel, only for deleting). `add` and `list` warn when one is missing. A deleted channel loses its rule automatically.
+- **Storage:** one small table `floodguard_cfg(guild_id, data)` created automatically and loaded once at start; counting happens in memory only.
