@@ -45,6 +45,7 @@ const SCHEMA = {
   'files.newMemberArchiveHours': S('New members cannot post archives (hours)', 'int', { min: 0, max: 720 }),
   'automod.profanity.enabled': S('Profanity filter', 'bool'),
   'automod.links.enabled': S('Link filter', 'bool'),
+  'automod.links.builtinAllow': S('Allow well-known sites (GitHub, YouTube, Wikipedia, ...)', 'bool'),
   'automod.links.blockInvites': S('Block other servers\' invites', 'bool'),
   'automod.links.newMemberHours': S('New member link ban (hours, 0=off)', 'int', { min: 0, max: 168 }),
   'automod.ads.enabled': S('Advertising filter', 'bool'),

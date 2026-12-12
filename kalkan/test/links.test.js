@@ -95,3 +95,15 @@ test('Şüpheli çok sayıda bağlantı üst sınırla işlenir', () => {
   const many = Array.from({ length: 100 }, (_, i) => `https://a${i}.com`).join(' ');
   assert.ok(L.extract(many).length <= 15);
 });
+
+test('builtinAllow: GitHub/YouTube gibi bilinen siteler serbest; zararlı dosya ve sahte alan hâlâ engelli', () => {
+  const L = require('../src/modules/links');
+  const c = (u, o = {}) => L.classify(L.parse(u), o);
+  assert.equal(c('https://github.com/hyprwm/Hyprland/blob/main/example/hyprland.lua').action, 'block', 'varsayılan davranış korunur (opt-in)');
+  assert.equal(c('https://github.com/hyprwm/Hyprland/blob/main/example/hyprland.lua', { builtinAllow: true }).action, 'allow');
+  assert.equal(c('https://gist.github.com/x/1', { builtinAllow: true }).action, 'allow');
+  assert.equal(c('https://youtu.be/abc', { builtinAllow: true }).action, 'allow');
+  assert.equal(c('https://github.com/x/y/releases/download/v1/setup.exe', { builtinAllow: true }).type, 'executable');
+  assert.equal(c('https://github.com.evil.com/x', { builtinAllow: true }).action, 'block');
+  assert.equal(c('https://github.com/x', { builtinAllow: true, scamHosts: ['github.com'] }).type, 'scam');
+});

@@ -38,6 +38,12 @@ const SHORTENERS = new Set([
 
 // Discord'un GIF seçicisi Tenor'dan Klipy'ye geçti (Tenor API'si 30 Haz 2026'da kapandı): klipy.com ve alt alan adları (static.klipy.com …) GIF sayılır.
 const GIF_HOSTS = ['tenor.com', 'tenor.co', 'giphy.com', 'gph.is', 'klipy.com'];
+// Well-known sites people share all the time. Only used when the caller opts in (opts.builtinAllow): executable links and scam
+// domains are decided BEFORE this list, so e.g. a github.com/.../setup.exe link is still blocked.
+const COMMON_HOSTS = [
+  'github.com', 'gitlab.com', 'stackoverflow.com', 'wikipedia.org', 'youtube.com', 'youtu.be', 'twitch.tv',
+  'spotify.com', 'reddit.com', 'x.com', 'twitter.com', 'modrinth.com', 'curseforge.com',
+];
 const DISCORD_CDN = ['cdn.discordapp.com', 'media.discordapp.net', 'images-ext-1.discordapp.net', 'images-ext-2.discordapp.net', 'cdn.discord.com'];
 const DISCORD_HOSTS = ['discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'];
 const REAL_HOSTS = [
@@ -163,7 +169,7 @@ function classify(info, opts = {}) {
   }
   if (hostMatches(hostBare, DISCORD_HOSTS) && /^\/channels\//i.test(path)) return allow('discord-message');
   if (SHORTENERS.has(hostBare)) return { action: 'resolve', type: 'shortener' };
-  if (hostMatches(hostBare, opts.allowDomains)) return allow('allowed-domain');
+  if (hostMatches(hostBare, opts.allowDomains) || (opts.builtinAllow && hostMatches(hostBare, COMMON_HOSTS))) return allow('allowed-domain');
 
   if (ext && IMAGE_EXT.has(ext)) return block('unknown-media', tx('Media link on an unrecognized site (could be an image grabber)'));
   return block('unknown', tx('Link not allowed'));
@@ -195,5 +201,5 @@ async function resolveShortener(urlStr, hops = 3) {
 
 module.exports = {
   tldOk, extract, parse, classify, inviteCodes, isScamHost, resolveShortener, hostMatches, normalizeText,
-  SHORTENERS, GIF_HOSTS, DISCORD_CDN, DEFAULT_BLOCKED_EXT,
+  SHORTENERS, GIF_HOSTS, COMMON_HOSTS, DISCORD_CDN, DEFAULT_BLOCKED_EXT,
 };

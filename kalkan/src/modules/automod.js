@@ -101,6 +101,7 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
     // 3) Bağlantılar
     const linkOpts = {
       allowDomains: am.links.allowDomains,
+      builtinAllow: am.links.builtinAllow !== false,
       blockInvites: am.links.blockInvites,
       allowInviteCodes: am.links.allowInviteCodes,
       scamHosts: am.links.scamHosts,

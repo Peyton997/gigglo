@@ -37,6 +37,7 @@ module.exports = {
   "Profanity filter": "Küfür filtresi",
   "Link filter": "Link filtresi",
   "Block other servers' invites": "Başka sunucu davetlerini engelle",
+  "Allow well-known sites (GitHub, YouTube, Wikipedia, ...)": "Bilinen siteleri serbest bırak (GitHub, YouTube, Vikipedi, ...)",
   "New member link ban (hours, 0=off)": "Yeni üye link yasağı (saat, 0=kapalı)",
   "Advertising filter": "Reklam filtresi",
   "Spam/flood filter": "Spam/flood filtresi",
