@@ -181,4 +181,5 @@ module.exports = {
   "no": "hayır",
   "Threshold: sticker deletions": "Eşik: çıkartma silme",
   "Strictest punishment for minor rules (generic links, caps, emojis, lines)": "Küçük kurallar için en sert ceza (genel bağlantı, büyük harf, emoji, satır)",
+  "Automatically delete channels/roles an attacker mass-created": "Saldırganın toplu açtığı kanal/rolleri otomatik sil",
 };

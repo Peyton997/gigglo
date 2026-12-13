@@ -114,3 +114,51 @@ test('Panik: kanalları kilitler, davetleri kapatır; kapatınca eski izinlere d
     assert.equal(sohbet.calls.edit.at(-1).SendMessages, false, 'önceden yasak olan izin yasak kalmalı');
   } finally { h.cleanup(); }
 });
+
+test('Anti-nuke geri yükleme: aynı adlı 3+ kanal spam yığınıdır, yedekte yoksa geri açılmaz; gerçek kanal açılır', async () => {
+  const h = setup();
+  try {
+    const ids = [];
+    for (let i = 0; i < 5; i++) {
+      const c = fakeChannel(`spam${i}`, 'unrivaled-familia', { position: 10 + i });
+      ids.push(c.id);
+      h.client.emit(Events.ChannelDelete, Object.assign(c, { guild: h.g }));
+    }
+    const real = h.g.channels.cache.get('c-sohbet');
+    h.client.emit(Events.ChannelDelete, Object.assign(real, { guild: h.g }));
+    h.g.channels.cache.delete('c-sohbet');
+    const res = await h.ctx.backup.restoreDeleted(h.g, { channels: [...ids, 'c-sohbet'] });
+    assert.equal(res.channels, 1);
+    assert.equal(res.skipped, 5);
+    assert.deepEqual(h.g.created.channels.map((c) => c.name), ['sohbet']);
+    assert.equal(res.channelIds.length, 1, 'oluşturulan kanalın kimliği döner (döngü koruması için)');
+  } finally { h.cleanup(); }
+});
+
+test('Anti-nuke geri yükleme: yedekte var olan ad 3+ kez silinse bile bir kopya açılır; üst sınır uygulanır', async () => {
+  const h = setup();
+  try {
+    await h.ctx.backup.snapshot(h.g, { by: 'x' }); // "sohbet" yedekte
+    const ids = [];
+    for (let i = 0; i < 4; i++) {
+      const c = fakeChannel(`dup${i}`, 'sohbet', { parentId: 'cat1', position: 20 + i });
+      ids.push(c.id);
+      h.client.emit(Events.ChannelDelete, Object.assign(c, { guild: h.g }));
+    }
+    const res = await h.ctx.backup.restoreDeleted(h.g, { channels: ids });
+    assert.equal(res.channels, 1, 'yedekte olan ad için tek kopya');
+    h.g.created.channels.length = 0;
+    const ids2 = [];
+    for (let i = 0; i < 6; i++) {
+      const c = fakeChannel(`t${i}`, `ozel-${i}`, { position: 30 + i });
+      ids2.push(c.id);
+      h.client.emit(Events.ChannelDelete, Object.assign(c, { guild: h.g }));
+    }
+    const capped = await h.ctx.backup.restoreDeleted(h.g, { channels: ids2, maxChannels: 2 });
+    assert.equal(capped.channels, 2);
+    assert.equal(capped.skipped, 4);
+    const none = await h.ctx.backup.restoreDeleted(h.g, { channels: ids2, maxChannels: 0 });
+    assert.equal(none.channels, 0);
+    assert.equal(none.skipped, 6);
+  } finally { h.cleanup(); }
+});

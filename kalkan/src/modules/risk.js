@@ -2,7 +2,7 @@
 const { tx } = require('../i18n');
 // Risk skoru: şüpheli sinyaller birikir (yarı ömür 6 saat). Eşik aşılınca uyarı, yüksek eşikte geri alınabilir önlem.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const { criticalList } = require('../util');
+const { criticalList, rankProblem } = require('../util');
 
 function init(ctx) {
   const { client, store } = ctx;
@@ -17,6 +17,12 @@ function init(ctx) {
     auditSeen.set(key, now);
     if (auditSeen.size > 1000) for (const [k, t] of auditSeen) if (now - t > ms) auditSeen.delete(k);
     return true;
+  };
+
+  // Why nothing could be done to the account: a role-order problem is far more common than missing permissions, and it has a fix.
+  const failureText = (guild, member) => {
+    const why = member ? rankProblem(guild, member) : '';
+    return why ? tx('Failed: {why}', { why }) : tx('Failed (the bot may lack permissions)');
   };
 
   const decay = (r) => (r ? Math.max(0, r.score * Math.pow(0.5, (Date.now() - r.at) / (6 * 3600e3))) : 0);
@@ -105,7 +111,7 @@ function init(ctx) {
       await ctx.alert({
         guild, level: 'critical', title: tx('Account may be compromised — automatic measures taken'),
         description: tx('All measures taken can be reverted. Staff decide: if needed, roles are returned with `/member rollback`.'),
-        fields: [...fields, { name: tx('Actions taken'), value: actions.join(', ') || tx('Failed (the bot may lack permissions)') }],
+        fields: [...fields, { name: tx('Actions taken'), value: actions.join(', ') || failureText(guild, member) }],
         key: `risk-contain:${userId}`,
         components: [new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId(`kb:restore:${guild.id}:${userId}`).setLabel(tx('Restore the user\'s permissions')).setEmoji('🔓').setStyle(ButtonStyle.Primary),

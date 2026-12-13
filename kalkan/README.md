@@ -46,7 +46,7 @@ Amaç üç katmanlı: **önle** (zararlı dosya/link/hesap), **sınırla** (biri
 - **Üye kaydı:** sunucudaki herkes (eskiler ve yeniler) güvenlik amacıyla kaydedilir (yalnızca kimlik/rol/sayaç; mesaj içeriği değil).
 - **Sunucu silinirse:** bot, doğrulanmış üyelerin sunucu listesine bakarak silindiğini **doğrular** (bot sadece atıldıysa duyuru göndermez), sonra **yalnızca gönüllü olarak kayıt olan (`/izin-ver` ya da hesap bağlayan) üyelere** açıklama + yedek sunucu linkini yavaş ve güvenli bir kuyrukla DM'ler. Kayıt olmayan kimseye toplu DM gitmez; izni `/izni-iptal` ile her zaman geri çekilir. Belirsizse sahiplere "göndereyim mi?" diye sorar.
 - **İki anahtarlı koruma:** yedek sunucu/duyuru ayarı iki ayrı kişide durur; değişiklik 12 saat beklemeli ve diğer kişi iptal edebilir → birinin hesabı çalınsa bile kurtarma düzeni bozulmaz.
-- **Şifreli yedek:** roller, kanallar, izinler, üye-rol eşleşmesi. Geri yükleme **yalnızca ekler**, hiçbir şeyi silmez. Silinen kanal/rol anti-nuke tarafından otomatik geri getirilir.
+- **Şifreli yedek:** roller, kanallar, izinler, üye-rol eşleşmesi. Geri yükleme **yalnızca ekler**, hiçbir şeyi silmez. Silinen kanal/rol anti-nuke tarafından otomatik geri getirilir (saldırganın kendi açtığı kanallar hariç); toplu kanal/rol açan saldırganın açtıkları otomatik silinir (`antinuke.autoClean`).
 
 **Analiz ve izleme**
 - **Olay analizi (`/olay rapor`):** denetim günlüğünden zaman çizelgesi + "kim yapmış olabilir" sıralaması (olasılık diliyle, kesin hüküm değil) + kanıt dosyası. Saldırı olunca uyarı kanalına otomatik ön özet düşer. İstersen Anthropic API ile doğal dilde özet.

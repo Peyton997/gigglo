@@ -175,13 +175,35 @@ function init(ctx) {
     },
 
     // Anti-nuke: silinen kanal/rolleri geri getirir. Önce silinme anındaki canlı kopyayı, yoksa son yedeği kullanır.
-    async restoreDeleted(guild, { channels = [], roles = [] } = {}) {
+    // Aynı ad/tür 3 ve daha fazla kez geliyorsa bu bir spam yığınıdır (saldırganın açtığı kanallar): yedekte öyle bir ad yoksa geri getirilmez.
+    // maxChannels / maxRoles: tek bir saldırıda en fazla kaç öğe geri getirilebilir.
+    async restoreDeleted(guild, { channels = [], roles = [], maxChannels = Infinity, maxRoles = Infinity } = {}) {
       const snap = latestSnapshot(guild.id);
       const t = (kind, id) => (tomb[kind].get(`${guild.id}:${id}`) || {}).data;
-      const roleDefs = roles.map((id) => t('roles', id) || (snap && snap.roles.find((r) => r.id === id))).filter(Boolean);
-      const chDefs = channels.map((id) => t('channels', id) || (snap && snap.channels.find((c) => c.id === id))).filter(Boolean);
+      let roleDefs = roles.map((id) => t('roles', id) || (snap && snap.roles.find((r) => r.id === id))).filter(Boolean);
+      let chDefs = channels.map((id) => t('channels', id) || (snap && snap.channels.find((c) => c.id === id))).filter(Boolean);
       if (!roleDefs.length && !chDefs.length) return null;
-      return recreate(guild, snap, roleDefs, chDefs, { reason: 'Kalkan: anti-nuke restore' });
+      let skipped = 0;
+      const dropSpam = (defs, inSnap, keyOf) => {
+        const groups = new Map();
+        for (const d of defs) { const k = keyOf(d); groups.set(k, (groups.get(k) || 0) + 1); }
+        const seen = new Set();
+        return defs.filter((d) => {
+          const k = keyOf(d);
+          if ((groups.get(k) || 0) < 3) return true;
+          if (!inSnap(d) || seen.has(k)) { skipped++; return false; }
+          seen.add(k);
+          return true;
+        });
+      };
+      chDefs = dropSpam(chDefs, (d) => !!(snap && snap.channels.some((c) => c.name === d.name && c.type === d.type)), (d) => `${d.type}|${d.name}|${d.parentId || ''}`);
+      roleDefs = dropSpam(roleDefs, (d) => !!(snap && snap.roles.some((r) => r.name === d.name)), (d) => d.name);
+      if (chDefs.length > maxChannels) { skipped += chDefs.length - maxChannels; chDefs = chDefs.slice(0, Math.max(0, maxChannels)); }
+      if (roleDefs.length > maxRoles) { skipped += roleDefs.length - maxRoles; roleDefs = roleDefs.slice(0, Math.max(0, maxRoles)); }
+      if (!roleDefs.length && !chDefs.length) return skipped ? { roles: 0, channels: 0, partial: 0, failedRoles: [], failedChannels: [], assigned: 0, queued: 0, roleIds: [], channelIds: [], skipped } : null;
+      const res = await recreate(guild, snap, roleDefs, chDefs, { reason: 'Kalkan: anti-nuke restore' });
+      res.skipped = skipped;
+      return res;
     },
   };
   ctx.backup = api;
@@ -237,7 +259,7 @@ function init(ctx) {
 
   // roleDefs / chDefs: yeniden oluşturulacak tanımlar. snap: üye-rol eşleşmesi ve kategori çocukları için (boş olabilir).
   async function recreate(guild, snap, roleDefs, chDefs, { reason }) {
-    const res = { roles: 0, channels: 0, partial: 0, failedRoles: [], failedChannels: [], assigned: 0, queued: 0 };
+    const res = { roles: 0, channels: 0, partial: 0, failedRoles: [], failedChannels: [], assigned: 0, queued: 0, roleIds: [], channelIds: [] };
     const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
     if (!me) return res;
     const mine = toBig(me.permissions);
@@ -260,6 +282,7 @@ function init(ctx) {
         roleMap.set(def.id, role.id);
         createdRoles.push({ def, role });
         res.roles++;
+        res.roleIds.push(role.id);
       } catch { res.failedRoles.push(def.name); }
     }
     if (createdRoles.length) {
@@ -292,7 +315,7 @@ function init(ctx) {
           res.partial++;
         } catch { res.failedChannels.push(def.name); }
       }
-      if (ch) { chMap.set(def.id, ch.id); createdCh.push({ def, ch }); res.channels++; }
+      if (ch) { chMap.set(def.id, ch.id); createdCh.push({ def, ch }); res.channels++; res.channelIds.push(ch.id); }
     }
     if (createdCh.length) {
       try {
