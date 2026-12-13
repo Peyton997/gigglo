@@ -12,6 +12,7 @@ const SCHEMA = {
   'antinuke.windowSec': S('Anti-nuke measurement window (s)', 'int', { min: 5, max: 120 }),
   'antinuke.ownerPanic': S('Lock the server if the owner account looks suspicious', 'bool'),
   'antinuke.autoRestore': S('Automatically restore deleted items', 'bool'),
+  'antinuke.autoClean': S('Automatically delete channels/roles an attacker mass-created', 'bool'),
   'antinuke.thresholds.channelDelete': S('Threshold: channel deletions', 'int', { min: 1, max: 20 }),
   'antinuke.thresholds.roleDelete': S('Threshold: role deletions', 'int', { min: 1, max: 20 }),
   'antinuke.thresholds.channelCreate': S('Threshold: channel creations', 'int', { min: 2, max: 40 }),

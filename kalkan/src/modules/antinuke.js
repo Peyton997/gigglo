@@ -5,7 +5,7 @@ const {
   Events, AuditLogEvent: A, SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags,
   ActionRowBuilder, ButtonBuilder, ButtonStyle,
 } = require('discord.js');
-const { criticalList, toBig, CRIT_MASK, code, respond } = require('../util');
+const { criticalList, toBig, CRIT_MASK, code, respond, rankProblem, outrankingBots } = require('../util');
 
 const COUNT_MAP = {
   [A.ChannelDelete]: 'channelDelete',
@@ -33,6 +33,15 @@ const counters = new Map();
 const bursts = new Map();
 const flagged = new Map();
 const restoreTimers = new Map();
+const made = new Map(); // gid:id → { exec, at, kind } channels/roles someone else created (never "restore" what the attacker built; clean it up instead)
+const restoredIds = new Map(); // gid:id → at: things our own restore created (if the attacker deletes them again we must not recreate them in a loop)
+const restoreBudget = new Map(); // gid → { at, ch, ro } how much one attack may restore
+const cleanTimers = new Map();
+const hierSeen = new Map(); // gid → last time the "a bot I cannot stop" warning was sent
+const MADE_TTL = 6 * 3600e3;
+const BUDGET_MS = 15 * 60e3;
+const BUDGET_CH = 80;
+const BUDGET_RO = 40;
 const botAddSeen = new Map(); // gid:yapan:bot → son ekleme zamanı (aynı botu tekrar eklemek risk puanını katlamasın)
 
 function describe(entry, typeName) {
@@ -100,15 +109,98 @@ function init(ctx) {
   ctx.timelock = timelock;
 
   /* ---------------------------------------------------------- yardımcılar */
+  const gcMade = () => {
+    const now = Date.now();
+    for (const [k, v] of made) if (now - v.at > MADE_TTL) made.delete(k);
+    for (const [k, at] of restoredIds) if (now - at > MADE_TTL) restoredIds.delete(k);
+    while (made.size > 4000) made.delete(made.keys().next().value);
+    while (restoredIds.size > 4000) restoredIds.delete(restoredIds.keys().next().value);
+  };
+
+  // A deleted channel/role is only worth bringing back if it existed before the attack. Whatever the attacker created itself
+  // (the flood of "spam" channels it deleted again, or that an earlier run left behind) and whatever our own restore created
+  // (the attacker deleting the restored copy again must not start a create/delete loop) stays dead.
+  const isJunk = (guildId, id, exec) => {
+    const m = made.get(`${guildId}:${id}`);
+    return !!((m && m.exec === exec) || restoredIds.has(`${guildId}:${id}`));
+  };
+
   async function restoreBurst(guild, key) {
     const b = bursts.get(key);
     if (!b || !ctx.backup) return null;
-    const channels = [...b.channels];
-    const roles = [...b.roles];
+    const exec = key.slice(guild.id.length + 1);
+    const wantC = [...b.channels];
+    const wantR = [...b.roles];
     b.channels.clear();
     b.roles.clear();
-    if (!channels.length && !roles.length) return null;
-    return ctx.backup.restoreDeleted(guild, { channels, roles }).catch((e) => { log.error('automatic restore:', e); return null; });
+    if (!wantC.length && !wantR.length) return null;
+    const channels = wantC.filter((id) => !isJunk(guild.id, id, exec));
+    const roles = wantR.filter((id) => !isJunk(guild.id, id, exec));
+    let skipped = (wantC.length - channels.length) + (wantR.length - roles.length);
+    const now = Date.now();
+    let bud = restoreBudget.get(guild.id);
+    if (!bud || now - bud.at > BUDGET_MS) { bud = { at: now, ch: 0, ro: 0 }; restoreBudget.set(guild.id, bud); }
+    const maxChannels = Math.max(0, BUDGET_CH - bud.ch);
+    const maxRoles = Math.max(0, BUDGET_RO - bud.ro);
+    if (!channels.length && !roles.length) return skipped ? { channels: 0, roles: 0, skipped } : null;
+    const r = await ctx.backup.restoreDeleted(guild, { channels, roles, maxChannels, maxRoles }).catch((e) => { log.error('automatic restore:', e); return null; });
+    if (!r) return skipped ? { channels: 0, roles: 0, skipped } : null;
+    bud.ch += r.channels || 0;
+    bud.ro += r.roles || 0;
+    for (const id of r.channelIds || []) restoredIds.set(`${guild.id}:${id}`, now);
+    for (const id of r.roleIds || []) restoredIds.set(`${guild.id}:${id}`, now);
+    skipped += r.skipped || 0;
+    return { ...r, skipped };
+  }
+
+  // Delete what a flagged (non-owner) executor built during its create flood: spam channels and roles. Only things it created
+  // in the last half hour and that still exist; never for the owner, trusted staff or an allowed bot.
+  function cleanTargets(guild, cfg, exec) {
+    if (cfg.antinuke.autoClean === false) return { channels: [], roles: [] };
+    if (guild.ownerId === exec || ctx.isBotOwner(exec) || ctx.isTrusted(guild, exec) || (cfg.allowedBots || []).includes(exec)) return { channels: [], roles: [] };
+    const now = Date.now();
+    const channels = [];
+    const roles = [];
+    for (const [k, v] of made) {
+      if (v.exec !== exec || now - v.at > 30 * 60e3 || !k.startsWith(`${guild.id}:`)) continue;
+      const id = k.slice(guild.id.length + 1);
+      if (v.kind === 'channelCreate' && guild.channels.cache.has(id)) channels.push(id);
+      if (v.kind === 'roleCreate') {
+        const role = guild.roles.cache.get(id);
+        if (role && !role.managed && role.id !== guild.id) roles.push(id);
+      }
+    }
+    return { channels: channels.slice(0, 300), roles: roles.slice(0, 100) };
+  }
+
+  async function runCleanup(guild, targets) {
+    let ch = 0;
+    let ro = 0;
+    for (const id of targets.channels) {
+      const ok = await guild.channels.delete(id, 'Kalkan: anti-nuke cleanup (created during the attack)').then(() => true).catch(() => false);
+      if (ok) ch++;
+    }
+    for (const id of targets.roles) {
+      const role = guild.roles.cache.get(id);
+      if (!role) continue;
+      const ok = await role.delete('Kalkan: anti-nuke cleanup (created during the attack)').then(() => true).catch(() => false);
+      if (ok) ro++;
+    }
+    return { ch, ro };
+  }
+
+  // Dangerous permissions of a bot that cannot be kicked: take away what can still be taken (roles below mine, its own integration role).
+  async function neutralizeBot(guild, member) {
+    const out = [];
+    const strip = member.roles.cache.filter((r) => !r.managed && r.id !== guild.id && r.editable && criticalList(r.permissions).length);
+    if (strip.size) {
+      try { await member.roles.remove([...strip.keys()], 'Kalkan anti-nuke'); out.push(tx('{size} critical roles were removed', { size: strip.size })); } catch { /* yetki yetersiz */ }
+    }
+    for (const r of member.roles.cache.values()) {
+      if (!r.managed || !r.editable || !criticalList(r.permissions).length || typeof r.setPermissions !== 'function') continue;
+      try { await r.setPermissions(0n, 'Kalkan anti-nuke'); out.push(tx('Permissions of the bot role "{name}" were removed', { name: r.name })); } catch { /* yetki yetersiz */ }
+    }
+    return out;
   }
 
   async function onTrigger(guild, cfg, exec, kind, count, key, isOwnerTier) {
@@ -125,7 +217,11 @@ function init(ctx) {
       const member = await guild.members.fetch(exec).catch(() => null);
       if (member) {
         if (member.user.bot) {
-          try { await member.kick('Kalkan anti-nuke'); actions.push(tx('Bot was kicked from the server')); } catch { actions.push(tx('Could not kick the bot (check role order)')); }
+          try { await member.kick('Kalkan anti-nuke'); actions.push(tx('Bot was kicked from the server')); } catch {
+            const why = rankProblem(guild, member);
+            actions.push(why ? tx('Could not kick the bot: {why}', { why }) : tx('Could not kick the bot (check role order)'));
+            actions.push(...await neutralizeBot(guild, member));
+          }
         } else {
           const strip = member.roles.cache.filter((r) => !r.managed && r.id !== guild.id && r.editable && criticalList(r.permissions).length);
           if (strip.size) {
@@ -144,10 +240,19 @@ function init(ctx) {
       }
       if (ctx.risk) await ctx.risk.signal(guild, exec, 40, tx('Anti-nuke: {label} ×{count}', { label: labelTx(kind), count }));
       if (ctx.watch) ctx.watch.add(guild.id, exec, { reason: `Anti-nuke: ${LABEL[kind]} ×${count}`, by: client.user.id, days: 7 });
-      if (cfg.antinuke.autoRestore) {
+      if (kind === 'channelCreate' || kind === 'roleCreate') {
+        // A create flood has nothing to restore; the junk it left is what needs to go.
+        const t = cleanTargets(guild, cfg, exec);
+        if (t.channels.length || t.roles.length) {
+          actions.push(tx('Deleting what the attacker created: {v} channels, {v2} roles', { v: t.channels.length, v2: t.roles.length }));
+          Promise.resolve(runCleanup(guild, t)).catch((e) => log.error('anti-nuke cleanup:', e));
+        }
+      } else if (cfg.antinuke.autoRestore && (kind === 'channelDelete' || kind === 'roleDelete')) {
         const r = await restoreBurst(guild, key);
-        if (r) actions.push(tx('Restored: {v} channels, {v2} roles', { v: r.channels || 0, v2: r.roles || 0 }));
+        if (r && (r.channels || r.roles)) actions.push(tx('Restored: {v} channels, {v2} roles', { v: r.channels || 0, v2: r.roles || 0 }));
+        else if (r && r.skipped) actions.push(tx('Nothing to restore: the deleted items were created by the attacker or already restored ({n})', { n: r.skipped }));
         else actions.push(tx('Could not restore (no backup?)'));
+        if (r && (r.channels || r.roles) && r.skipped) actions.push(tx('Skipped {n} items the attacker had created itself', { n: r.skipped }));
       }
     }
     await ctx.alert({
@@ -171,6 +276,10 @@ function init(ctx) {
       (kind === 'channelDelete' ? b.channels : b.roles).add(entry.targetId);
       b.at = now;
     }
+    if ((kind === 'channelCreate' || kind === 'roleCreate') && entry.targetId) {
+      made.set(`${guild.id}:${entry.targetId}`, { exec, at: now, kind });
+      if (made.size > 4000) gcMade();
+    }
     const ck = `${key}:${kind}`;
     const arr = (counters.get(ck) || []).filter((t) => now - t < windowMs);
     arr.push(now);
@@ -193,11 +302,20 @@ function init(ctx) {
       if (arr.length < threshold) return;
       flagged.set(fk, now + 10 * 60e3);
       await onTrigger(guild, cfg, exec, kind, arr.length, key, isOwnerTier);
-    } else if (cfg.antinuke.autoRestore && !isOwnerTier && (kind === 'channelDelete' || kind === 'roleDelete')) {
+    } else if (!isOwnerTier && cfg.antinuke.autoRestore && (kind === 'channelDelete' || kind === 'roleDelete')) {
       clearTimeout(restoreTimers.get(key));
       const t = setTimeout(() => Promise.resolve(ctx.runIn(guild.id, () => restoreBurst(guild, key))).catch((e) => log.error('restore burst:', e)), 3000);
       if (t.unref) t.unref();
       restoreTimers.set(key, t);
+    } else if (!isOwnerTier && (kind === 'channelCreate' || kind === 'roleCreate')) {
+      // The flood goes on after the alarm (the executor could not be removed): keep sweeping up its leftovers.
+      clearTimeout(cleanTimers.get(key));
+      const t = setTimeout(() => Promise.resolve(ctx.runIn(guild.id, async () => {
+        const targets = cleanTargets(guild, cfg, exec);
+        if (targets.channels.length || targets.roles.length) await runCleanup(guild, targets);
+      })).catch((e) => log.error('cleanup sweep:', e)), 4000);
+      if (t.unref) t.unref();
+      cleanTimers.set(key, t);
     }
   }
 
@@ -290,7 +408,10 @@ function init(ctx) {
     if (!trusted && !allowedBot) {
       let action = tx('detected');
       if (member) {
-        try { await member.kick('Kalkan: unauthorized bot addition'); action = tx('bot was kicked from the server'); } catch { action = tx('could not kick the bot (check role order)'); }
+        try { await member.kick('Kalkan: unauthorized bot addition'); action = tx('bot was kicked from the server'); } catch {
+          const why = rankProblem(guild, member);
+          action = why ? tx('could not kick the bot: {why}', { why }) : tx('could not kick the bot (check role order)');
+        }
       }
       const seenKey = `${guild.id}:${exec}:${botId}`;
       const repeat = Date.now() - (botAddSeen.get(seenKey) || 0) < 30 * 60e3;
@@ -305,12 +426,42 @@ function init(ctx) {
         components: [botRow(guild.id, botId, exec)],
       });
     } else {
+      if (member && perms.length) hierarchyWarn(guild).catch(() => {});
       await ctx.alert({
         guild, level: perms.length ? 'warn' : 'info', title: allowedBot && !trusted ? tx('Allowed bot was added') : tx('New bot was added'),
         description: tx('<@{exec}> → <@{botId}>\nCritical permissions: {perms}{note}', { exec, botId, perms: perms.join(', ') || tx('none'), note: perms.length ? tx('\nCheck whether the bot really needs these permissions.') : '' }),
       });
     }
   }
+
+  // A bot with dangerous permissions that sits on the same top role as Gigglo (e.g. both were given one shared "Administrators"
+  // role) or above it cannot be kicked or stripped by Gigglo: Discord's role order beats the Administrator permission. Say so
+  // before an attack, not after. At most one warning per server per day.
+  async function hierarchyWarn(guild, { force = false } = {}) {
+    const cfg = ctx.gcfg(guild.id);
+    if (!cfg.modules.antinuke) return [];
+    if (!guild.members.me) return [];
+    const list = outrankingBots(guild, client.user && client.user.id).filter((x) => !(cfg.allowedBots || []).includes(x.member.id) || force);
+    if (!list.length) return [];
+    const now = Date.now();
+    if (!force && now - (hierSeen.get(guild.id) || 0) < 24 * 3600e3) return list;
+    hierSeen.set(guild.id, now);
+    const lines = list.slice(0, 6).map((x) => `• <@${x.member.id}> — ${x.why === 'tie' ? tx('same top role as mine: "{name}"', { name: x.role ? x.role.name : '?' }) : tx('its top role "{name}" is above mine', { name: x.role ? x.role.name : '?' })}`);
+    await ctx.alert({
+      guild, level: 'high', title: tx('Bots I cannot stop'),
+      description: tx('These bots have dangerous permissions, but their top role is the same as or higher than mine. If one of them is hacked or its token leaks, I cannot kick it or take its roles away; Discord does not allow it, even with Administrator.\n\n{lines}\n\nFix: Server Settings → Roles → drag my role above these bots\' roles, and do not give two bots the same role.', { lines: lines.join('\n') }),
+      key: `hier:${guild.id}`,
+    });
+    return list;
+  }
+  ctx.hierarchy = { check: hierarchyWarn };
+  const hierTimer = setTimeout(() => {
+    for (const g of client.guilds.cache.values()) Promise.resolve(ctx.runIn(g.id, () => hierarchyWarn(g))).catch((e) => log.error('hierarchy check:', e));
+  }, 2 * 60e3);
+  if (hierTimer.unref) hierTimer.unref();
+  ctx.every(6 * 3600e3, async () => {
+    for (const g of client.guilds.cache.values()) await ctx.runIn(g.id, () => hierarchyWarn(g)).catch((e) => log.error('hierarchy check:', e));
+  }, 'antinuke-hierarchy');
 
   // Düğmeler (sunucu kanalında ve bot sahibine giden DM'de çalışır; kimlik düğmenin içinde taşınır).
   ctx.router.button('kb:', async (i) => {
@@ -410,7 +561,8 @@ function init(ctx) {
     for (const [k, v] of flagged) if (v < now) flagged.delete(k);
     for (const [k, arr] of counters) { const kept = arr.filter((t) => now - t < 120e3); if (kept.length) counters.set(k, kept); else counters.delete(k); }
     for (const [k, b] of bursts) if (now - b.at > 300e3) bursts.delete(k);
+    gcMade();
   }, 'antinuke-gc');
 }
 
-module.exports = { name: 'antinuke', init, COUNT_MAP, describe, _internals: { counters, bursts, flagged } };
+module.exports = { name: 'antinuke', init, COUNT_MAP, describe, _internals: { counters, bursts, flagged, made, restoredIds } };

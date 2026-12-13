@@ -24,4 +24,5 @@ module.exports = {
   "Admin action at an unusual hour ({typeName})": "Olağandışı saatte yönetici işlemi ({typeName})",
   "Newly created account performed a critical action": "Yeni açılmış hesap kritik işlem yaptı",
   "Newly joined member performed a critical action": "Yeni katılan üye kritik işlem yaptı",
+  "Failed: {why}": "Başarısız: {why}",
 };

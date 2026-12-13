@@ -163,7 +163,46 @@ const downloadLimited = (url, maxBytes, opts = {}) => require('./net').download(
 // Dosyanın yalnızca ilk n baytı (tür imzası için).
 const peekBytes = (url, n, opts = {}) => require('./net').peek(url, n, opts);
 
+
+/* ------------------------------------------------------------------ rol sırası */
+// Discord'da bir üye, yalnızca EN YÜKSEK rolü kendi en yüksek rolünden kesinlikle aşağıda olan üyeyi atabilir/yönetebilir.
+// İki bot aynı rolü (ör. ikisine de verilmiş "Administrators") paylaşıyorsa sıralama EŞİTTİR ve Yönetici yetkisi de bunu aşamaz.
+// Döner: { ok: true|false|null (bilinmiyor), why: 'tie'|'above'|'owner'|null, role: karşı tarafın en yüksek rolü }
+function rankOver(guild, member) {
+  const me = guild && guild.members && guild.members.me;
+  const mine = me && me.roles && me.roles.highest;
+  const theirs = member && member.roles && member.roles.highest;
+  if (!mine || !theirs || typeof mine.position !== 'number' || typeof theirs.position !== 'number') return { ok: null, why: null, role: theirs || null };
+  if (guild.ownerId && member.id === guild.ownerId) return { ok: false, why: 'owner', role: theirs };
+  if (theirs.id === mine.id || theirs.position === mine.position) return { ok: false, why: 'tie', role: theirs };
+  if (theirs.position > mine.position) return { ok: false, why: 'above', role: theirs };
+  return { ok: true, why: null, role: theirs };
+}
+
+// A short, actionable explanation of why `member` could not be removed/stripped (empty text when the hierarchy is fine or unknown).
+function rankProblem(guild, member) {
+  const r = rankOver(guild, member);
+  if (r.ok !== false) return '';
+  const name = r.role ? r.role.name : '?';
+  if (r.why === 'owner') return tx('this is the server owner');
+  if (r.why === 'tie') return tx('its top role "{name}" is the same as mine; drag my role above it', { name });
+  return tx('its top role "{name}" is above mine; drag my role above it', { name });
+}
+
+// Other bots that hold dangerous permissions and that the bot cannot act on (same top role, or a higher one).
+function outrankingBots(guild, selfId) {
+  const out = [];
+  for (const m of guild.members.cache.values()) {
+    if (!m.user || !m.user.bot || m.id === selfId) continue;
+    if (!hasCritical(m.permissions)) continue;
+    const r = rankOver(guild, m);
+    if (r.ok === false) out.push({ member: m, why: r.why, role: r.role });
+  }
+  return out;
+}
+
 module.exports = {
+  rankOver, rankProblem, outrankingBots,
   sleep, parseDuration, fmtDuration, minutesOfDay, hhmm, inNightWindow, weekKey,
   truncate, defang, chunk, unixRel, unixFull, code,
   RateQueue, CRIT_DEFS, CRIT_MASK, toBig, criticalList, hasCritical,

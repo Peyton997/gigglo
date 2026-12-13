@@ -295,3 +295,229 @@ test('İzinli bot (ticket/moderasyon botu) 3 kat eşik alır; çok daha fazlası
     assert.equal(other.kicked, true);
   } finally { h.cleanup(); }
 });
+
+/* ------------------------------------------------------------------ nuke testi dersleri: rol eşitliği + restore */
+// Saldırgan botun ve Kalkan'ın en yüksek rolü ortak "Administrators" rolü: Discord sıralaması eşit, Yönetici yetkisi bunu aşmaz.
+function tiedSetup() {
+  const h = setup();
+  const shared = { id: 'shared-admin', name: 'Administrators', position: 10 };
+  h.shared = shared;
+  h.guild.members.me = { id: h.client.user.id, roles: { highest: shared }, permissions: { bitfield: ADMIN, has: () => true } };
+  h.attacker = (id, { highest = shared, roles = [], perms = ADMIN } = {}) => {
+    const m = h.guild.addMember(fakeMember(id, { guild: h.guild, bot: true, roles }));
+    m.roles.highest = highest;
+    m.permissions = { bitfield: perms, has: () => perms !== 0n };
+    m.kick = async () => { throw new Error('Missing Permissions'); };
+    return m;
+  };
+  return h;
+}
+const field = (a, name) => (a.fields || []).find((f) => f.name === name);
+
+test('Kick başarısız olursa neden açıkça yazılır: rol benimkiyle AYNI (ortak Administrators rolü)', async () => {
+  const h = tiedSetup();
+  try {
+    const bot = h.attacker('720000000000000001');
+    for (let i = 0; i < h.cfg.antinuke.thresholds.channelDelete; i++) await h.emit(h.del(bot.id, i));
+    const a = h.alerts.find((x) => x.key && x.key.startsWith('nuke:'));
+    const txt = field(a, 'Alınan önlemler').value;
+    assert.match(txt, /Bot atılamadı: en yüksek rolü "Administrators" benimkiyle aynı/);
+    assert.doesNotMatch(txt, /rol sırasını kontrol et/, 'genel mesaj yerine somut neden yazılmalı');
+  } finally { h.cleanup(); }
+});
+
+test('Kick başarısız olursa: rol benimkinden YUKARIDA ise bunu söyler', async () => {
+  const h = tiedSetup();
+  try {
+    const bot = h.attacker('720000000000000002', { highest: { id: 'boss', name: 'Boss', position: 20 } });
+    for (let i = 0; i < h.cfg.antinuke.thresholds.channelDelete; i++) await h.emit(h.del(bot.id, i));
+    const a = h.alerts.find((x) => x.key && x.key.startsWith('nuke:'));
+    assert.match(field(a, 'Alınan önlemler').value, /"Boss" benimkinden yukarıda/);
+  } finally { h.cleanup(); }
+});
+
+test('Atılamayan botun elimizdeki yetkileri alınır: düzenlenebilir kritik rol ve kendi bot rolünün yetkisi', async () => {
+  const h = tiedSetup();
+  try {
+    const editable = fakeRole('low-admin', { permissions: ADMIN, name: 'Eski Yönetici', position: 3 });
+    const own = fakeRole('own-managed', { permissions: ADMIN, name: 'Epistein', position: 2, managed: true });
+    let set = null;
+    own.setPermissions = async (p) => { set = p; };
+    const bot = h.attacker('720000000000000003', { roles: [editable, own] });
+    for (let i = 0; i < h.cfg.antinuke.thresholds.channelDelete; i++) await h.emit(h.del(bot.id, i));
+    assert.ok(!bot.roles.cache.has('low-admin'), 'düzenlenebilir kritik rol alınmalı');
+    assert.equal(set, 0n, 'botun kendi (managed) rolünün yetkileri sıfırlanmalı');
+    const a = h.alerts.find((x) => x.key && x.key.startsWith('nuke:'));
+    assert.match(field(a, 'Alınan önlemler').value, /"Epistein" bot rolünün yetkileri alındı/);
+  } finally { h.cleanup(); }
+});
+
+test('Restore: saldırganın kendi açtığı kanallar geri yüklenmez, gerçek kanal geri gelir', async () => {
+  const h = tiedSetup();
+  try {
+    h.cfg.antinuke.autoRestore = true;
+    const calls = [];
+    h.ctx.backup = { restoreDeleted: async (g, o) => { calls.push(o); return { channels: o.channels.length, roles: 0, channelIds: o.channels.map((c) => `new-${c}`), roleIds: [], skipped: 0 }; } };
+    const bot = h.attacker('720000000000000004');
+    // Saldırgan 4 çöp kanal açar (eşik altı), sonra 2 çöp + 1 gerçek kanalı siler
+    for (let i = 1; i <= 4; i++) await h.emit({ action: A.ChannelCreate, executorId: bot.id, targetId: `junk${i}`, changes: [{ key: 'name', new: 'unrivaled-familia' }] });
+    const del = (id) => ({ action: A.ChannelDelete, executorId: bot.id, targetId: id, changes: [{ key: 'name', old: id }] });
+    await h.emit(del('junk1'));
+    await h.emit(del('junk2'));
+    await h.emit(del('real-general'));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].channels, ['real-general'], 'yalnızca saldırıdan önce var olan kanal geri yüklenmeli');
+    const a = h.alerts.find((x) => x.key && x.key.startsWith('nuke:'));
+    const txt = field(a, 'Alınan önlemler').value;
+    assert.match(txt, /Geri yüklendi: 1 kanal/);
+    assert.match(txt, /Saldırganın kendi açtığı 2 öğe geri yüklenmedi/);
+  } finally { h.cleanup(); }
+});
+
+test('Restore döngüsü yok: Kalkan\'ın geri yüklediği kanalı saldırgan tekrar silerse yeniden yaratılmaz', async () => {
+  const h = tiedSetup();
+  try {
+    h.cfg.antinuke.autoRestore = true;
+    const calls = [];
+    h.ctx.backup = { restoreDeleted: async (g, o) => { calls.push(o); return { channels: o.channels.length, roles: 0, channelIds: o.channels.map((c) => `new-${c}`), roleIds: [], skipped: 0 }; } };
+    const bot = h.attacker('720000000000000005');
+    const del = (id) => ({ action: A.ChannelDelete, executorId: bot.id, targetId: id, changes: [{ key: 'name', old: id }] });
+    for (const id of ['a', 'b', 'c']) await h.emit(del(id));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].channels, ['a', 'b', 'c']);
+    // saldırgan geri yüklenen kopyaları siler → sayaç zaten tetiklenmiş; 3 sn sonra gecikmeli restore devreye girer
+    for (const id of ['new-a', 'new-b', 'new-c']) await h.emit(del(id));
+    await new Promise((r) => setTimeout(r, 3400));
+    assert.equal(calls.length, 1, 'geri yüklenen kopyalar tekrar geri yüklenmemeli (sonsuz döngü)');
+  } finally { h.cleanup(); }
+});
+
+test('Restore: tek saldırıda en fazla BUDGET kadar kanal geri yüklenir (taşma koruması)', async () => {
+  const h = tiedSetup();
+  try {
+    h.cfg.antinuke.autoRestore = true;
+    const calls = [];
+    h.ctx.backup = { restoreDeleted: async (g, o) => { calls.push(o); return { channels: Math.min(o.channels.length, o.maxChannels), roles: 0, channelIds: [], roleIds: [], skipped: 0 }; } };
+    const bot = h.attacker('720000000000000006');
+    const del = (id) => ({ action: A.ChannelDelete, executorId: bot.id, targetId: id, changes: [{ key: 'name', old: id }] });
+    for (let i = 0; i < 3; i++) await h.emit(del(`x${i}`));
+    assert.ok(Number.isFinite(calls[0].maxChannels) && calls[0].maxChannels > 0, 'bütçe geri yüklemeye iletilmeli');
+    assert.ok(Number.isFinite(calls[0].maxRoles));
+  } finally { h.cleanup(); }
+});
+
+test('Kanal/rol yağmurunda saldırganın açtıkları silinir; başkasının açtığı kanala dokunulmaz', async () => {
+  const h = tiedSetup();
+  try {
+    const deleted = [];
+    h.guild.channels.delete = async (id) => { deleted.push(id); h.guild.channels.cache.delete(id); };
+    const bot = h.attacker('720000000000000007');
+    h.guild.channels.cache.set('legit', { id: 'legit' });
+    const th = h.cfg.antinuke.thresholds.channelCreate;
+    for (let i = 0; i < th; i++) {
+      h.guild.channels.cache.set(`spam${i}`, { id: `spam${i}` });
+      await h.emit({ action: A.ChannelCreate, executorId: bot.id, targetId: `spam${i}`, changes: [{ key: 'name', new: 'unrivaled-familia' }] });
+    }
+    await tick();
+    assert.deepEqual(deleted.sort(), Array.from({ length: th }, (_, i) => `spam${i}`).sort());
+    assert.ok(h.guild.channels.cache.has('legit'));
+    const a = h.alerts.find((x) => x.key === `nuke:${bot.id}:channelCreate`);
+    const txt = field(a, 'Alınan önlemler').value;
+    assert.match(txt, /Saldırganın açtıkları siliniyor: 6 kanal, 0 rol/);
+    assert.doesNotMatch(txt, /yedek yok/, 'oluşturma yağmurunda yanıltıcı "geri yükleme yapılamadı" yazılmamalı');
+  } finally { h.cleanup(); }
+});
+
+test('Kanal yağmuru temizliği: sahip, güvenilir kişi, izinli bot ve autoClean=false için çalışmaz', async () => {
+  for (const mode of ['owner', 'trusted', 'allowed', 'off']) {
+    const h = tiedSetup();
+    try {
+      const deleted = [];
+      h.guild.channels.delete = async (id) => { deleted.push(id); };
+      let exec;
+      if (mode === 'owner') exec = h.guild.addMember(fakeMember(h.guild.ownerId, { guild: h.guild })).id;
+      else {
+        const m = h.guild.addMember(fakeMember('73000000000000000' + mode.length, { guild: h.guild, bot: mode === 'allowed' }));
+        exec = m.id;
+        if (mode === 'trusted') h.ctx.isTrusted = () => true;
+        if (mode === 'allowed') h.cfg.allowedBots = [m.id];
+        if (mode === 'off') h.cfg.antinuke.autoClean = false;
+      }
+      const th = h.cfg.antinuke.thresholds.channelCreate * 3; // sahip ×2, izinli bot ×3 eşik
+      for (let i = 0; i < th; i++) {
+        h.guild.channels.cache.set(`k${i}`, { id: `k${i}` });
+        await h.emit({ action: A.ChannelCreate, executorId: exec, targetId: `k${i}`, changes: [] });
+      }
+      await tick();
+      assert.equal(deleted.length, 0, `${mode}: hiçbir kanal silinmemeli`);
+    } finally { h.cleanup(); }
+  }
+});
+
+test('Ortak üst rol uyarısı: hiyerarşide durduramayacağı tehlikeli bot varsa saldırıdan ÖNCE uyarır (günde bir kez)', async () => {
+  const h = tiedSetup();
+  try {
+    h.attacker('740000000000000001');
+    const ok = h.guild.addMember(fakeMember('740000000000000002', { guild: h.guild, bot: true }));
+    ok.roles.highest = { id: 'lowrole', name: 'Düşük', position: 1 };
+    ok.permissions = { bitfield: ADMIN, has: () => true };
+    const list = await h.ctx.runIn(h.guild.id, () => h.ctx.hierarchy.check(h.guild));
+    assert.equal(list.length, 1, 'yalnızca eşit/yüksek roldeki bot sayılmalı');
+    const a = h.alerts.find((x) => x.key === `hier:${h.guild.id}`);
+    assert.ok(a, h.alertTitles().join(' | '));
+    assert.equal(a.title, 'Durduramayacağım botlar');
+    assert.match(a.description, /<@740000000000000001>/);
+    assert.match(a.description, /aynı/);
+    assert.doesNotMatch(a.description, /<@740000000000000002>/);
+    await h.ctx.runIn(h.guild.id, () => h.ctx.hierarchy.check(h.guild));
+    assert.equal(h.alerts.filter((x) => x.key === `hier:${h.guild.id}`).length, 1, 'aynı gün ikinci uyarı yok');
+  } finally { h.cleanup(); }
+});
+
+test('Ortak üst rol uyarısı: izinli (güvenilen) bot ve tehlikesiz bot sayılmaz', async () => {
+  const h = tiedSetup();
+  try {
+    const trusted = h.attacker('740000000000000003');
+    h.cfg.allowedBots = [trusted.id];
+    h.attacker('740000000000000004', { perms: 0n });
+    const list = await h.ctx.runIn(h.guild.id, () => h.ctx.hierarchy.check(h.guild));
+    assert.equal(list.length, 0);
+    assert.equal(h.alerts.filter((x) => x.key === `hier:${h.guild.id}`).length, 0);
+  } finally { h.cleanup(); }
+});
+
+test('/security: benimle aynı/üstü roldeki tehlikeli bot puanı düşürür ve adı yazılır', async () => {
+  const h = makeCtx({ modules: ['members', 'risk', 'antinuke', 'status'] });
+  try {
+    const guild = fakeGuild();
+    h.client.guilds.cache.set(guild.id, guild);
+    const shared = { id: 'shared-admin', name: 'Administrators', position: 10 };
+    guild.members.me = { id: h.client.user.id, roles: { highest: shared }, permissions: { bitfield: ADMIN, has: () => true } };
+    const find = async () => (await h.ctx.runIn(guild.id, () => h.ctx.status.posture(guild))).checks.find((c) => c.name === 'Benimle aynı seviyede ya da üstünde tehlikeli bot yok');
+    assert.equal((await find()).ok, true, 'bot yokken geçer');
+    const bot = guild.addMember(fakeMember('750000000000000001', { guild, bot: true }));
+    bot.roles.highest = shared;
+    bot.permissions = { bitfield: ADMIN, has: () => true };
+    const c = await find();
+    assert.equal(c.ok, false);
+    assert.match(c.tip, /1 botun/);
+    assert.match(c.tip, new RegExp(bot.user.username));
+  } finally { h.cleanup(); }
+});
+
+test('Risk müdahalesi hiçbir şey yapamazsa neden yazılır (rol eşitliği), sadece "yetki yok" denmez', async () => {
+  const h = makeCtx({ modules: ['members', 'risk'] });
+  try {
+    const guild = fakeGuild();
+    h.client.guilds.cache.set(guild.id, guild);
+    const shared = { id: 'shared-admin', name: 'Administrators', position: 10 };
+    guild.members.me = { id: h.client.user.id, roles: { highest: shared }, permissions: { bitfield: ADMIN, has: () => true } };
+    const bot = guild.addMember(fakeMember('750000000000000002', { guild, bot: true }));
+    bot.roles.highest = shared;
+    bot.moderatable = false;
+    await h.ctx.runIn(guild.id, () => h.ctx.risk.signal(guild, bot.id, 100, 'deneme'));
+    const a = h.alerts.find((x) => x.key === `risk-contain:${bot.id}`);
+    assert.ok(a, h.alerts.map((x) => x.title).join(' | '));
+    assert.match(field(a, 'Alınan önlemler').value, /Başarısız: en yüksek rolü "Administrators" benimkiyle aynı/);
+  } finally { h.cleanup(); }
+});

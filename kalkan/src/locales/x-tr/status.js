@@ -126,4 +126,6 @@ module.exports = {
   "ℹ️ There was nothing to undo.": "ℹ️ Geri alınacak bir şey yoktu.",
   "Watchlist additions": "İzlemeye alınan",
   "🛡️ {name} status": "🛡️ {name} durumu",
+  "No dangerous bot on par with or above me": "Benimle aynı seviyede ya da üstünde tehlikeli bot yok",
+  "{size} bots with dangerous permissions have the same top role as mine or a higher one ({join}). I cannot kick them or take their roles away; drag my role above them and do not give two bots one shared role.": "Tehlikeli yetkili {size} botun en yüksek rolü benimkiyle aynı ya da benimkinden yüksek ({join}). Onları atamam, rollerini alamam; rolümü bunların üstüne sürükle ve iki bota aynı rolü verme.",
 };

@@ -54,6 +54,7 @@ const DEFAULTS = {
     windowSec: 20,
     ownerPanic: true,
     autoRestore: true,
+    autoClean: true, // delete the channels/roles a flagged non-trusted executor created during a create flood
     thresholds: {
       channelDelete: 3, roleDelete: 3, channelCreate: 6, roleCreate: 6,
       ban: 3, kick: 4, webhookCreate: 2, prune: 1, emojiDelete: 5, stickerDelete: 5,

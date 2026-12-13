@@ -3,7 +3,7 @@ const { tx } = require('../i18n');
 // /durum, /guvenlik (güvenlik duruşu puanı), /audit, /uye + haftalık rapor.
 const os = require('os');
 const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, InteractionContextType, PermissionsBitField, MessageFlags } = require('discord.js');
-const { respond, truncate, code, fmtDuration, weekKey, toBig, CRIT_MASK } = require('../util');
+const { respond, truncate, code, fmtDuration, weekKey, toBig, CRIT_MASK, outrankingBots } = require('../util');
 
 // Built on every use so the labels follow the server language.
 const needed = () => [
@@ -50,6 +50,11 @@ function init(ctx) {
     const adminHumans = guild.members.cache.filter((m) => !m.user.bot && m.permissions.has(PermissionFlagsBits.Administrator) && m.id !== guild.ownerId);
     add(tx('Reasonable number of administrators'), 6, adminHumans.size <= 3, tx('{size} people have the Administrator permission. Limit it to those who really need it, and use time-limited access (/elevate) for the rest.', { size: adminHumans.size }));
     const adminBots = guild.members.cache.filter((m) => m.user.bot && m.id !== client.user.id && m.permissions.has(PermissionFlagsBits.Administrator));
+    const peers = me ? outrankingBots(guild, client.user.id) : [];
+    if (me) {
+      add(tx('No dangerous bot on par with or above me'), 8, peers.length === 0,
+        tx('{size} bots with dangerous permissions have the same top role as mine or a higher one ({join}). I cannot kick them or take their roles away; drag my role above them and do not give two bots one shared role.', { size: peers.length, join: peers.map((x) => x.member.user.username).slice(0, 3).join(', ') }));
+    }
     add(tx('No other bots have Administrator'), 6, adminBots.size === 0, tx('{size} bots have the Administrator permission ({join}). Replace it with only the permissions they need.', { size: adminBots.size, join: adminBots.map((m) => m.user.username).slice(0, 3).join(', ') }));
 
     // Sunucu ayarları
