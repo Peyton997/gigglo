@@ -2,7 +2,7 @@
 // Commands are grouped by name below; anything not listed falls into "Other" so new commands never disappear.
 // Installed by app.ts through globalThis.__loadHelp (see install()).
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, StringSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, PermissionFlagsBits, StringSelectMenuBuilder,
 } from 'discord.js';
 import { card } from './v2.mjs';
 
@@ -95,12 +95,24 @@ const TXT = {
   placeholder: L('Choose a category…', 'Bir kategori seç…', 'Kateqoriya seç…'),
   home: L('Home', 'Ana sayfa', 'Ana səhifə'),
   total: L('commands', 'komut', 'komanda'),
+  setup: L('Guard Setup', 'Guard Kurulumu', 'Guard Quraşdırma'),
+  setupDesc: L(
+    'Set up your server\'s protection step by step: protection level, alert channel, filters, backups and a health check.',
+    'Sunucunun korumasını adım adım kur: koruma seviyesi, uyarı kanalı, filtreler, yedekler ve sağlık kontrolü.',
+    'Serverin qorumasını addım-addım qur: qoruma səviyyəsi, xəbərdarlıq kanalı, filtrlər, ehtiyat nüsxələr və sağlamlıq yoxlaması.',
+  ),
   notYours: L('This menu belongs to someone else — type /help to open your own.', 'Bu menü başkasına ait — kendi menünü açmak için /help yaz.', 'Bu menyu başqasına aiddir — öz menyunu açmaq üçün /help yaz.'),
 };
 
 function lineOf(c) {
   const d = String(c.description || '').replace(/\s+/g, ' ').slice(0, 70);
   return `${c.locked ? '🔒 ' : ''}\`/${c.name}\` — ${d}`;
+}
+
+// The 🛡️ Guard Setup button (handled by Kalkan's router, customId gs:open:<uid>) only shows for people who can manage the server,
+// and only while the security module is loaded and switched on for this server.
+export function setupAllowed(gid, perms) {
+  try { return !!(gid && globalThis.__guardSetupOn?.(gid) && perms?.has?.(PermissionFlagsBits.ManageGuild)); } catch { return false; }
 }
 
 export async function install(G) {
@@ -132,7 +144,7 @@ export async function install(G) {
     return groups;
   }
 
-  async function homePayload(gid, uid) {
+  async function homePayload(gid, uid, canSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();
     const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
@@ -142,20 +154,21 @@ export async function install(G) {
       title: `✨ ${pick(TXT.title, lang)}`,
       text: pick(TXT.intro, lang),
       fields: [
+        ...(canSetup ? [{ name: `🛡️ ${pick(TXT.setup, lang)}`, value: pick(TXT.setupDesc, lang) }] : []),
         { name: `📂 ${pick(TXT.cats, lang)}`, value: shown.map((c) => `${c.emoji} **${pick(c.name, lang)}** — ${groups.get(c.id).length}`).join('\n') },
         { name: `🚀 ${pick(TXT.quick, lang)}`, value: QUICK.filter((q) => all.has(q)).map((q) => `\`/${q}\``).join('  ') || '—' },
       ],
       footer: `${total} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}`,
-      rows: [menuRow(shown, groups, lang, uid, null), buttonRow(lang, uid, true)],
+      rows: [menuRow(shown, groups, lang, uid, null), buttonRow(lang, uid, true, canSetup)],
     });
   }
 
-  async function categoryPayload(gid, uid, catId) {
+  async function categoryPayload(gid, uid, catId, canSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();
     const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
     const cat = shown.find((c) => c.id === catId);
-    if (!cat) return homePayload(gid, uid);
+    if (!cat) return homePayload(gid, uid, canSetup);
     const list = groups.get(cat.id);
     let body = '';
     for (const c of list) { const l = lineOf(c); if ((body + l).length > 3300) { body += '…'; break; } body += `${l}\n`; }
@@ -163,7 +176,7 @@ export async function install(G) {
       title: `${cat.emoji} ${pick(cat.name, lang)}`,
       text: `*${pick(cat.desc, lang)}*\n\n${body}`,
       footer: `${list.length} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}`,
-      rows: [menuRow(shown, groups, lang, uid, cat.id), buttonRow(lang, uid, false)],
+      rows: [menuRow(shown, groups, lang, uid, cat.id), buttonRow(lang, uid, false, canSetup && cat.id === 'protect')],
     });
   }
 
@@ -176,15 +189,17 @@ export async function install(G) {
         }))),
     );
   }
-  function buttonRow(lang, uid, onHome) {
-    return new ActionRowBuilder().addComponents(
+  function buttonRow(lang, uid, onHome, withSetup = false) {
+    const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`gh:h:${uid}`).setLabel(pick(TXT.home, lang)).setEmoji('🏠').setStyle(ButtonStyle.Secondary).setDisabled(onHome),
     );
+    if (withSetup) row.addComponents(new ButtonBuilder().setCustomId(`gs:open:${uid}`).setLabel(pick(TXT.setup, lang)).setEmoji('🛡️').setStyle(ButtonStyle.Success));
+    return row;
   }
 
   // Replaces the old flat /help list (bot.tsx calls this when present).
   globalThis.__helpUI = async (e) => {
-    const payload = await homePayload(e.guildId, e.user.id);
+    const payload = await homePayload(e.guildId, e.user.id, setupAllowed(e.guildId, e.memberPermissions));
     return e.reply({ ...payload, flags: payload.flags | MessageFlags.Ephemeral });
   };
 
@@ -198,10 +213,12 @@ export async function install(G) {
         const lang = await getLang(i.guildId);
         return void (await i.reply({ content: pick(TXT.notYours, lang), flags: MessageFlags.Ephemeral }));
       }
+      const canSetup = setupAllowed(i.guildId, i.memberPermissions);
       const payload = kind === 'c' && i.isStringSelectMenu()
-        ? await categoryPayload(i.guildId, uid, i.values[0])
-        : await homePayload(i.guildId, uid);
-      await i.update(payload);
+        ? await categoryPayload(i.guildId, uid, i.values[0], canSetup)
+        : await homePayload(i.guildId, uid, canSetup);
+      // attachments: [] also drops the Guard Setup banner when the member comes back from that panel
+      await i.update({ ...payload, attachments: [] });
     } catch (err) {
       console.error('[help] interaction failed:', err?.message || err);
     }

@@ -118,7 +118,7 @@ const DEFAULTS = {
     birthdays: { enabled: false, channel: null, roleId: null },
     reports: { daily: false, channel: null, lastDaily: 0 },
   },
-  setup: { step: 0, done: false },
+  setup: { step: 0, done: false, profile: null, at: 0 }, // profile: protection level chosen in the Guard Setup panel (gentle | balanced | strict)
 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
