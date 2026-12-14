@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MessageFlags } from 'discord.js';
+import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { install } from '../help.mjs';
 
 const V2 = MessageFlags.IsComponentsV2;
@@ -102,5 +102,74 @@ describe('🛡️ Guard Setup entry in /help', () => {
       expect(back.attachments).toEqual([]);
       expect(setupBtn(back)?.custom_id).toBe('gs:open:u1');
     } finally { delete globalThis.__guardSetupOn; delete globalThis.__extraCmds; }
+  });
+});
+
+describe('🎙️ Voice Arena page in /help', () => {
+  const manage = { has: (p) => p === 32n || p === 8n }; // ManageGuild / Administrator
+  const noPerm = { has: () => false };
+  const open = async (perms, lang = 'en') => {
+    G.get = async () => lang;
+    let u;
+    await onInteraction({ customId: 'gh:c:u1', guildId: 'g', user: { id: 'u1' }, values: ['voice'], memberPermissions: perms, isStringSelectMenu: () => true, isButton: () => false, update: async (p) => { u = p; } });
+    return u;
+  };
+  const voiceCmd = () => new SlashCommandBuilder().setName('voice').setDescription('Voice Arena: levels')
+    .addSubcommand((s) => s.setName('me').setDescription('x')).addSubcommand((s) => s.setName('top').setDescription('x'))
+    .addSubcommand((s) => s.setName('war').setDescription('x')).addSubcommand((s) => s.setName('settings').setDescription('x'))
+    .addSubcommand((s) => s.setName('newthing').setDescription('x'));
+  const withVoice = async (fn) => {
+    G.U.set('voice', { data: voiceCmd() }); G.U.set('premium', { data: { name: 'premium', description: 'Premium info' } });
+    try { return await fn(); } finally { G.U.delete('voice'); G.U.delete('premium'); G.get = async () => 'en'; delete globalThis.__voiceHelpCard; }
+  };
+
+  test('lists the real /voice subcommands in groups, skips ones that do not exist, keeps unknown new ones, shows /premium', async () => {
+    await withVoice(async () => {
+      const p = await open(noPerm);
+      const t = texts(p);
+      expect(p.flags & V2).toBe(V2);
+      for (const c of ['/voice me', '/voice top', '/voice war', '/voice settings', '/voice newthing', '/premium']) expect(t).toContain(c);
+      for (const c of ['/voice duel', '/voice game', '/voice wrapped', '/voice quests']) expect(t).not.toContain(c);
+      expect(t).toContain('Your stats');
+      expect(t).toContain('Compete & play');
+      expect(nodes(p).filter((x) => x.type === 17 || x.type === 1 || x.type === 10 || x.type === 14 || x.type === 12 || x.type === 3 || x.type === 2).length).toBeLessThanOrEqual(40);
+    });
+  });
+
+  test('Voice Setup button only for people who can manage the server', async () => {
+    await withVoice(async () => {
+      const btn = (p) => nodes(p).find((x) => x.type === 2 && String(x.custom_id).startsWith('vs:'));
+      expect(btn(await open(manage))).toMatchObject({ custom_id: 'vs:open:u1', style: 3 });
+      expect(texts(await open(manage))).toContain('Voice Setup');
+      expect(btn(await open(noPerm))).toBeUndefined();
+      expect(btn(await open(undefined))).toBeUndefined();
+      expect(nodes(await open(manage)).find((x) => x.custom_id === 'gh:h:u1').disabled).toBeFalsy();
+      expect(nodes(await open(manage)).find((x) => x.type === 3).custom_id).toBe('gh:c:u1');
+    });
+  });
+
+  test('banner is attached when the renderer works, skipped when it fails; Turkish text', async () => {
+    await withVoice(async () => {
+      let seen;
+      globalThis.__voiceHelpCard = async (d) => { seen = d; return Buffer.from([1, 2, 3]); };
+      let p = await open(noPerm, 'tr');
+      expect(p.files).toHaveLength(1);
+      expect(p.files[0].name).toBe('voice.png');
+      expect(JSON.stringify(p.components)).toContain('attachment://voice.png');
+      expect(seen.tiles).toHaveLength(4);
+      expect(seen.headline).toBe('Konuş. Seviye atla. Kazan.');
+      expect(texts(p)).toContain('İstatistiklerin');
+      globalThis.__voiceHelpCard = async () => { throw new Error('no canvas'); };
+      p = await open(noPerm, 'tr');
+      expect(p.files).toBeUndefined();
+      expect(texts(p)).toContain('Voice Arena');
+      expect(p.attachments).toEqual([]);
+    });
+  });
+
+  test('without a /voice command the category simply is not offered', async () => {
+    let sent;
+    await globalThis.__helpUI({ guildId: 'g', user: { id: 'u1' }, reply: async (p) => { sent = p; } });
+    expect(nodes(sent).find((x) => x.type === 3).options.map((o) => o.value)).not.toContain('voice');
   });
 });

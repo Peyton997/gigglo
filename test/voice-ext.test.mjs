@@ -480,6 +480,19 @@ describe('settings sections of the new modules', () => {
     const menu = (await w.api.renderPanel('g1', 'general', 'en')).components[0].toJSON().components[0];
     expect(menu.options.map((o) => o.value)).toEqual(expect.arrayContaining(['war', 'rooms', 'games', 'wrapped']));
   });
+  test('the /help "Voice Setup" button (vs:open) opens the settings panel for admins only', async () => {
+    const w = await world();
+    const ok = w.click('vs:open:adm', 'adm', { perms: [P.ManageGuild] });
+    await w.handlers.interactionCreate(ok);
+    expect(ok.deferred).toBe(true);
+    expect(ok.edits.length).toBe(1);
+    expect(ok.edits[0].embeds[0].toJSON().title).toContain('Voice Arena');
+    expect(ok.edits[0].components[0].toJSON().components[0].custom_id).toBe('vs:sec');
+    const no = w.click('vs:open:mem', 'mem', { perms: [] });
+    await w.handlers.interactionCreate(no);
+    expect(no.edits.length).toBe(0);
+    expect((no.replies[0] || {}).content).toBeTruthy();
+  });
   test('switches and modals work through the menu', async () => {
     const w = await world();
     const admin = (id, extra = {}) => w.click(id, 'adm', { perms: [P.ManageGuild], ...extra });

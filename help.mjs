@@ -2,9 +2,10 @@
 // Commands are grouped by name below; anything not listed falls into "Other" so new commands never disappear.
 // Installed by app.ts through globalThis.__loadHelp (see install()).
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, PermissionFlagsBits, StringSelectMenuBuilder,
+  ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder,
+  MessageFlags, PermissionFlagsBits, SeparatorBuilder, SeparatorSpacingSize, StringSelectMenuBuilder, TextDisplayBuilder,
 } from 'discord.js';
-import { card } from './v2.mjs';
+import { card, payload } from './v2.mjs';
 
 const L = (en, tr, az) => ({ en, tr, az });
 const pick = (o, lang) => o[lang] || o.en;
@@ -80,6 +81,35 @@ const CATEGORIES = [
   },
 ];
 
+// Voice Arena is one /voice command with many subcommands, so its /help page lists the subcommands one by one (grouped),
+// with a banner picture and a Voice Setup button for admins. Subcommands that do not exist on the live command are skipped.
+const VOICE_GROUPS = [
+  {
+    name: L('📊 Your stats', '📊 İstatistiklerin', '📊 Statistikan'),
+    subs: [
+      ['me', L('Your voice profile card (level, streak, time)', 'Ses profil kartın (seviye, seri, süre)', 'Səs profil kartın (səviyyə, seriya, vaxt)')],
+      ['top', L('Voice leaderboard: today, week, month or all time', 'Ses sıralaması: bugün, hafta, ay ya da tüm zamanlar', 'Səs reytinqi: bu gün, həftə, ay və ya bütün zaman')],
+      ['channels', L('The busiest voice channels this week', 'Bu haftanın en kalabalık ses kanalları', 'Bu həftənin ən sıx səs kanalları')],
+      ['quests', L('Your daily and weekly quests', 'Günlük ve haftalık görevlerin', 'Gündəlik və həftəlik tapşırıqların')],
+      ['wrapped', L('Your month in voice as a shareable picture', 'Ayını paylaşılabilir bir görsel olarak gör', 'Ayını paylaşıla bilən şəkil kimi gör')],
+    ],
+  },
+  {
+    name: L('⚔️ Compete & play', '⚔️ Yarış ve oyun', '⚔️ Yarış və oyun'),
+    subs: [
+      ['war', L('This week\'s clan war standings', 'Bu haftanın klan savaşı durumu', 'Bu həftənin klan müharibəsi vəziyyəti')],
+      ['duel', L('Bet coins on who stays longer in voice', 'Kim sesde daha uzun kalır diye coin yatır', 'Kim səsdə daha uzun qalır deyə coin qoy')],
+      ['game', L('Party games with the people in your voice channel: quiz, find the spy, two truths and a lie', 'Ses kanalındakilerle parti oyunları: bilgi yarışması, casusu bul, iki doğru bir yalan', 'Səs kanalındakılarla oyunlar: viktorina, casusu tap, iki doğru bir yalan')],
+    ],
+  },
+  {
+    name: L('🔒 Admin & privacy', '🔒 Yönetim ve gizlilik', '🔒 İdarə və məxfilik'),
+    subs: [
+      ['settings', L('Admins: open the Voice Arena settings (same as the Voice Setup button)', 'Yöneticiler: Voice Arena ayarlarını aç (Voice Kurulumu düğmesiyle aynı)', 'Adminlər: Voice Arena ayarlarını aç (Voice Quraşdırma düyməsi ilə eyni)')],
+      ['forget', L('Delete your own voice stats on this server', 'Bu sunucudaki kendi ses istatistiklerini sil', 'Bu serverdəki öz səs statistikanı sil')],
+    ],
+  },
+];
 const QUICK = ['profile', 'daily', 'work', 'play', 'slots', 'trivia', 'voice', 'ai', 'admin', 'config'];
 
 const TXT = {
@@ -101,6 +131,26 @@ const TXT = {
     'Sunucunun korumasını adım adım kur: koruma seviyesi, uyarı kanalı, filtreler, yedekler ve sağlık kontrolü.',
     'Serverin qorumasını addım-addım qur: qoruma səviyyəsi, xəbərdarlıq kanalı, filtrlər, ehtiyat nüsxələr və sağlamlıq yoxlaması.',
   ),
+  voiceSetup: L('Voice Setup', 'Voice Kurulumu', 'Voice Quraşdırma'),
+  voiceHow: L(
+    'Just join a voice channel: your time counts automatically. Pick a command below to see your stats or challenge friends.',
+    'Bir ses kanalına katıl yeter: süren otomatik sayılır. İstatistiklerini görmek ya da arkadaşlarına meydan okumak için aşağıdan bir komut seç.',
+    'Səs kanalına qoşulmaq kifayətdir: vaxtın avtomatik sayılır. Statistikanı görmək və ya dostlara meydan oxumaq üçün aşağıdan komanda seç.',
+  ),
+  voiceAdmin: L(
+    'Admins: **Voice Setup** (button below) sets XP, quests, drops, happy hours, the leaderboard channel and private join-to-create rooms.',
+    'Yöneticiler: aşağıdaki **Voice Kurulumu** düğmesiyle XP, görevler, ödül yağmurları, mutlu saatler, sıralama kanalı ve girince oda açan özel odalar ayarlanır.',
+    'Adminlər: aşağıdakı **Voice Quraşdırma** düyməsi ilə XP, tapşırıqlar, mükafat yağışı, xoşbəxt saatlar, reytinq kanalı və özəl otaqlar tənzimlənir.',
+  ),
+  voiceMore: L('More', 'Diğer', 'Digər'),
+  voiceTiles: [
+    [L('Levels', 'Seviyeler', 'Səviyyələr'), L('XP for every minute you talk', 'Konuştukça XP kazan', 'Danışdıqca XP qazan')],
+    [L('Streaks', 'Seriler', 'Seriyalar'), L('Come back daily for bonuses', 'Her gün gel, bonus al', 'Hər gün gəl, bonus al')],
+    [L('Quests', 'Görevler', 'Tapşırıqlar'), L('Daily and weekly rewards', 'Günlük ve haftalık ödüller', 'Gündəlik və həftəlik mükafatlar')],
+    [L('Clan wars', 'Klan savaşı', 'Klan müharibəsi'), L('Duels, games and rooms', 'Düello, oyun ve odalar', 'Duel, oyun və otaqlar')],
+  ],
+  voiceHeadline: L('Talk. Level up. Win.', 'Konuş. Seviye atla. Kazan.', 'Danış. Səviyyə qalx. Qazan.'),
+  voiceSub: L('Every minute in a voice channel counts.', 'Ses kanalında geçen her dakika sayılır.', 'Səs kanalında keçən hər dəqiqə sayılır.'),
   notYours: L('This menu belongs to someone else — type /help to open your own.', 'Bu menü başkasına ait — kendi menünü açmak için /help yaz.', 'Bu menyu başqasına aiddir — öz menyunu açmaq üçün /help yaz.'),
 };
 
@@ -115,6 +165,11 @@ export function setupAllowed(gid, perms) {
   try { return !!(gid && globalThis.__guardSetupOn?.(gid) && perms?.has?.(PermissionFlagsBits.ManageGuild)); } catch { return false; }
 }
 
+// The 🎙️ Voice Setup button (customId vs:open:<uid>, handled by voice-panel.mjs) is for people who can manage the server.
+export function voiceSetupAllowed(perms) {
+  try { return !!(perms?.has?.(PermissionFlagsBits.ManageGuild) || perms?.has?.(PermissionFlagsBits.Administrator)); } catch { return false; }
+}
+
 export async function install(G) {
   const { client } = G;
   const getLang = async (gid) => {
@@ -126,7 +181,9 @@ export async function install(G) {
     const byName = new Map();
     for (const c of G.U.values()) {
       if (c.ownerOnly || !c.data?.name) continue;
-      byName.set(c.data.name, { name: c.data.name, description: c.data.description, locked: c.data.default_member_permissions != null && c.data.default_member_permissions !== '' });
+      let subs = null;
+      try { const j = typeof c.data.toJSON === 'function' ? c.data.toJSON() : c.data; subs = (j.options || []).filter((o) => o.type === 1).map((o) => o.name); } catch { /* no subcommand info */ }
+      byName.set(c.data.name, { name: c.data.name, description: c.data.description, subs, locked: c.data.default_member_permissions != null && c.data.default_member_permissions !== '' });
     }
     const kalkan = new Map();
     for (const j of globalThis.__extraCmds || []) {
@@ -163,12 +220,63 @@ export async function install(G) {
     });
   }
 
-  async function categoryPayload(gid, uid, catId, canSetup = false) {
+  // The Voice Arena page: banner picture, grouped /voice subcommands and (for admins) the Voice Setup button.
+  async function voicePayload(gid, uid, lang, shown, groups, cat, canVoiceSetup) {
+    const list = groups.get(cat.id);
+    const voice = list.find((c) => c.name === 'voice');
+    if (!voice) return null;
+    let png = null;
+    try {
+      const f = globalThis.__voiceHelpCard;
+      if (typeof f === 'function') {
+        let timer;
+        try {
+          const buf = await Promise.race([f({
+            kicker: 'VOICE ARENA', headline: pick(TXT.voiceHeadline, lang), sub: pick(TXT.voiceSub, lang),
+            tiles: TXT.voiceTiles.map(([t, s]) => ({ title: pick(t, lang), sub: pick(s, lang) })),
+          }), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), 6000); timer.unref?.(); })]);
+          if (Buffer.isBuffer(buf)) png = buf;
+        } finally { clearTimeout(timer); }
+      }
+    } catch (e) { console.error('[help] voice banner failed:', e?.message || e); }
+
+    const td = (t) => new TextDisplayBuilder().setContent(t.length > 1900 ? `${t.slice(0, 1899)}…` : t);
+    const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
+    const c = new ContainerBuilder();
+    if (png) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://voice.png')));
+    c.addTextDisplayComponents(td(`${png ? '' : `## ${cat.emoji} ${pick(cat.name, lang)}\n`}*${pick(cat.desc, lang)}*\n${pick(TXT.voiceHow, lang)}`));
+    let shownSubs = 0;
+    for (const g of VOICE_GROUPS) {
+      const lines = g.subs.filter(([n]) => !voice.subs || voice.subs.includes(n))
+        .map(([n, d]) => `\`/voice ${n}\` — ${pick(d, lang)}`);
+      if (!lines.length) continue;
+      shownSubs += lines.length;
+      c.addSeparatorComponents(sep()).addTextDisplayComponents(td(`**${pick(g.name, lang)}**\n${lines.join('\n')}`));
+    }
+    // subcommands added later that the table above does not know yet, and other commands in this category (e.g. /premium)
+    const known = new Set(VOICE_GROUPS.flatMap((g) => g.subs.map(([n]) => n)));
+    const extra = [
+      ...(voice.subs || []).filter((n) => !known.has(n)).map((n) => `\`/voice ${n}\``),
+      ...list.filter((x) => x.name !== 'voice').map(lineOf),
+    ];
+    if (extra.length) c.addSeparatorComponents(sep()).addTextDisplayComponents(td(`**${pick(TXT.voiceMore, lang)}**\n${extra.join('\n')}`));
+    if (canVoiceSetup) c.addSeparatorComponents(sep()).addTextDisplayComponents(td(pick(TXT.voiceAdmin, lang)));
+    const buttons = buttonRow(lang, uid, false, false);
+    if (canVoiceSetup) buttons.addComponents(new ButtonBuilder().setCustomId(`vs:open:${uid}`).setLabel(pick(TXT.voiceSetup, lang)).setEmoji('🎙️').setStyle(ButtonStyle.Success));
+    c.addSeparatorComponents(sep()).addActionRowComponents(menuRow(shown, groups, lang, uid, cat.id), buttons);
+    c.addSeparatorComponents(sep()).addTextDisplayComponents(td(`-# ${shownSubs + extra.length} ${pick(TXT.total, lang)} • ${pick(TXT.legend, lang)}`));
+    const out = payload(c);
+    if (png) out.files = [new AttachmentBuilder(png, { name: 'voice.png' })];
+    return out;
+  }
+
+  async function categoryPayload(gid, uid, catId, canSetup = false, canVoiceSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();
     const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
     const cat = shown.find((c) => c.id === catId);
     if (!cat) return homePayload(gid, uid, canSetup);
+    if (cat.id === 'voice') { const v = await voicePayload(gid, uid, lang, shown, groups, cat, canVoiceSetup); if (v) return v; }
     const list = groups.get(cat.id);
     let body = '';
     for (const c of list) { const l = lineOf(c); if ((body + l).length > 3300) { body += '…'; break; } body += `${l}\n`; }
@@ -214,11 +322,11 @@ export async function install(G) {
         return void (await i.reply({ content: pick(TXT.notYours, lang), flags: MessageFlags.Ephemeral }));
       }
       const canSetup = setupAllowed(i.guildId, i.memberPermissions);
-      const payload = kind === 'c' && i.isStringSelectMenu()
-        ? await categoryPayload(i.guildId, uid, i.values[0], canSetup)
+      const out = kind === 'c' && i.isStringSelectMenu()
+        ? await categoryPayload(i.guildId, uid, i.values[0], canSetup, voiceSetupAllowed(i.memberPermissions))
         : await homePayload(i.guildId, uid, canSetup);
-      // attachments: [] also drops the Guard Setup banner when the member comes back from that panel
-      await i.update({ ...payload, attachments: [] });
+      // attachments: [] also drops a banner picture (Guard Setup / Voice Arena) when the member moves to another page
+      await i.update({ attachments: [], ...out });
     } catch (err) {
       console.error('[help] interaction failed:', err?.message || err);
     }

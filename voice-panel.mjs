@@ -224,6 +224,7 @@ export function installPanel(G, api, { t }) {
     const eph = (content) => i.reply({ content, flags: MessageFlags.Ephemeral });
     if (!canManage(i)) return eph(pt(lang, 'perm'));
     const [, kind, arg, extra] = id.split(':');
+    if (kind === 'open') return void await api.openPanel(i, lang); // 🎙️ Voice Setup button on the /help Voice Arena page
 
     // ---- sections registered by other modules (clan war, rooms, games, wrapped)
     const mkCtx = (extra = {}) => ({
