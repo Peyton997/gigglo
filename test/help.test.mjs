@@ -52,3 +52,55 @@ describe('/help as a V2 card', () => {
     expect(reply.flags).toBe(MessageFlags.Ephemeral);
   });
 });
+
+describe('🛡️ Guard Setup entry in /help', () => {
+  const manage = { has: () => true };
+  const noPerm = { has: () => false };
+  const setupBtn = (p) => nodes(p).find((x) => x.type === 2 && String(x.custom_id).startsWith('gs:'));
+  const run = async (perms) => { let sent; await globalThis.__helpUI({ guildId: 'g', user: { id: 'u1' }, memberPermissions: perms, reply: async (p) => { sent = p; } }); return sent; };
+
+  test('home shows a green Guard Setup button + highlight only for people who can manage the server, while security is on', async () => {
+    globalThis.__guardSetupOn = (gid) => gid === 'g';
+    try {
+      const p = await run(manage);
+      expect(setupBtn(p)).toMatchObject({ custom_id: 'gs:open:u1', style: 3 });
+      expect(texts(p)).toContain('Guard Setup');
+      expect(nodes(p).find((x) => x.custom_id === 'gh:h:u1').disabled).toBe(true);
+
+      expect(setupBtn(await run(noPerm))).toBeUndefined();
+      expect(setupBtn(await run(undefined))).toBeUndefined();
+      expect(texts(await run(noPerm))).not.toContain('Guard Setup');
+
+      globalThis.__guardSetupOn = () => false; // security off for this server / module missing
+      expect(setupBtn(await run(manage))).toBeUndefined();
+      globalThis.__guardSetupOn = undefined;
+      expect(setupBtn(await run(manage))).toBeUndefined();
+    } finally { delete globalThis.__guardSetupOn; }
+  });
+
+  test('the Protection category has the button too, other categories do not, and going back drops the banner attachment', async () => {
+    globalThis.__guardSetupOn = () => true;
+    globalThis.__extraCmds = [{ name: 'security', description: 'Security posture', type: 1 }];
+    try {
+      const upd = async (cat, perms) => {
+        let u;
+        await onInteraction({
+          customId: 'gh:c:u1', guildId: 'g', user: { id: 'u1' }, values: [cat], memberPermissions: perms,
+          isStringSelectMenu: () => true, isButton: () => false, update: async (p) => { u = p; },
+        });
+        return u;
+      };
+      expect(setupBtn(await upd('protect', manage))?.custom_id).toBe('gs:open:u1');
+      expect(setupBtn(await upd('protect', noPerm))).toBeUndefined();
+      expect(setupBtn(await upd('economy', manage))).toBeUndefined();
+
+      let back;
+      await onInteraction({
+        customId: 'gh:h:u1', guildId: 'g', user: { id: 'u1' }, memberPermissions: manage,
+        isStringSelectMenu: () => false, isButton: () => true, update: async (p) => { back = p; },
+      });
+      expect(back.attachments).toEqual([]);
+      expect(setupBtn(back)?.custom_id).toBe('gs:open:u1');
+    } finally { delete globalThis.__guardSetupOn; delete globalThis.__extraCmds; }
+  });
+});

@@ -22,6 +22,8 @@ const dir = import.meta.dir;
   try { const fest = await (globalThis as any).__festProfile?.(d.gid, d.uid); if (fest) data = { ...d, fest }; } catch (e: any) { console.error('[profile] festival level failed:', e?.message || e); }
   return (await import(dir + '/profile-card.mjs')).profileReply(data);
 };
+// Guard Setup panel banner (security-score ring + checklist), drawn only when the panel is opened.
+(globalThis as any).__guardCard = async (d: any) => (await import(dir + '/guard-card.mjs')).drawGuardCard(d);
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
 // Commands switched off for this server setup (code stays in bot.tsx; delete a name here to bring it back).
 (globalThis as any).__disabledCmds = [

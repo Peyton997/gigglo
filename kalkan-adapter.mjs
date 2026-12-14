@@ -233,6 +233,8 @@ export async function load() {
   // 3) commands: Gigglo's registration (fa) appends these to its global command list
   const cmds = ctx.router.json();
   globalThis.__extraCmds = cmds;
+  // /help shows its 🛡️ Guard Setup button only where the panel exists and security is on.
+  globalThis.__guardSetupOn = (gid) => !!ctx.guardSetup && !!gid && isOn(gid);
   globalThis.__extraHelp = (gid) => {
     if (!gid || !isOn(gid)) return [];
     const lines = ['', '**🛡️ Gigglo Security**'];

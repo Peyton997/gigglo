@@ -154,6 +154,11 @@ Hepsi Discord'da, yetkili bir hesaptan:
 
 Her ayar değişikliği uyarı kanalına yazılır, yani biri hesabını çalıp ayarları kurcalarsa görürsün.
 
+**Daha kolay yol — Guard Setup paneli:** `/help` → ana sayfadaki (ya da *Koruma* kategorisindeki) **🛡️ Guard Setup** düğmesi.
+Sunucu yönetme yetkisi olan herkes görür; **değiştirmek** için sunucu sahibi (ya da bot sahibi) olmak gerekir, diğer yetkililer paneli salt okunur görür.
+Panel altı adımdan oluşur ve her adım yukarıdaki komutların düğmeli karşılığıdır: koruma seviyesi (Hafif / Dengeli / Sıkı, uygulamadan önce neyin değişeceğini gösteren önizlemeyle), uyarı kanalı (var olan kanalı seç ya da herkese kapalı `#guard-logs` oluştur), temel korumalar, sohbet filtreleri, yedek ve sağlık kontrolü (`/guvenlik` puanı).
+Her değişiklik denetim kaydına ve uyarı kanalına yazılır; korumayı gevşeten değişiklikler yüksek öncelikle bildirilir. Kod: `src/modules/guardsetup.js`, metinler: `src/locales/x-tr/guardsetup.js`, test: `test/guardsetup.test.js`.
+
 ---
 
 ## 5. Komutlar

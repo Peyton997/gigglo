@@ -61,6 +61,11 @@ describe('adapter: load()', () => {
     expect(Array.isArray(globalThis.__extraCmds) && globalThis.__extraCmds.length > 10).toBe(true);
     expect(globalThis.__extraCmds.every((c) => /^[a-z0-9_-]+$/.test(c.name) || c.type === 2 || c.type === 3)).toBe(true);
     expect(globalThis.__extraHelp('100000000000000001').length).toBeGreaterThan(2);
+    // Guard Setup: loaded, switched on for active servers, and the fresh-server preset is exactly its "Gentle" level
+    expect(typeof k.ctx.guardSetup?.render).toBe('function');
+    expect(globalThis.__guardSetupOn('100000000000000001')).toBe(true);
+    expect(globalThis.__guardSetupOn(undefined)).toBe(false);
+    expect(k.ctx.guardSetup.detectProfile(cfg)).toBe('gentle');
     k.persist.stop();
     process.removeAllListeners('SIGTERM');
     process.removeAllListeners('SIGINT');
