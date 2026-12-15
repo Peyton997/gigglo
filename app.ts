@@ -37,7 +37,7 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
   // duplicate word/number games
   'anagram', 'guessnumber',
   // low-value fun commands
-  'rizz', 'power', 'vibe', 'highfive', 'kiss', 'dadjoke', 'advice', 'story', 'luck', 'iq',
+  'rizz', 'power', 'vibe', 'highfive', 'dadjoke', 'advice', 'story', 'luck', 'iq',
 ];
 (globalThis as any).__loadTicket = async () => { const m = await import(dir + '/ticket.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadPurge = async () => { const m = await import(dir + '/purge.mjs'); await m.install((globalThis as any).__G); };
