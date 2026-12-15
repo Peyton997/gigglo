@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 // bot.tsx is a bundle, so these are static checks on its source: they catch the mistakes that only show up
 // in Discord (a command whose on/off setting does not exist throws "Unknown setting: x_enabled").
@@ -33,6 +33,15 @@ test('every command that uses <name>_enabled has that setting', () => {
     loops.push(...[...m[1].matchAll(/"([\w-]+)"/g)].map((x) => x[1]));
   }
   const missing = [...literal, ...loops].filter((n) => !settingIds.has(n));
+  expect(missing).toEqual([]);
+});
+
+test('commands added by modules (root .mjs files) also have their <name>_enabled setting', () => {
+  const root = new URL('../', import.meta.url);
+  const missing = [];
+  for (const f of readdirSync(root).filter((x) => x.endsWith('.mjs'))) {
+    for (const m of readFileSync(new URL(f, root), 'utf8').matchAll(/enabledKey:\s*'(\w+)_enabled'/g)) if (!settingIds.has(m[1])) missing.push(`${f}:${m[1]}`);
+  }
   expect(missing).toEqual([]);
 });
 

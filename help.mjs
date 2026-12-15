@@ -31,7 +31,7 @@ const CATEGORIES = [
   {
     id: 'fun', emoji: '🎉', name: L('Fun & Social', 'Eğlence ve Sosyal', 'Əyləncə və Sosial'),
     desc: L('Roasts, ratings, reactions and random fun.', 'Taşlama, puanlama, tepkiler ve rastgele eğlence.', 'Zarafat, qiymətləndirmə, reaksiyalar və təsadüfi əyləncə.'),
-    cmds: ['8ball', 'choice', 'question', 'roast', 'compliment', 'ship', 'rate', 'hug', 'slap', 'pat', 'kiss', 'marry', 'divorce', 'fight',
+    cmds: ['8ball', 'choice', 'question', 'roast', 'compliment', 'ship', 'love', 'rate', 'hug', 'slap', 'pat', 'kiss', 'marry', 'divorce', 'fight',
       'highfive', 'iq', 'rizz', 'luck', 'power', 'vibe', 'fact', 'joke', 'dadjoke', 'wyr', 'horoscope', 'advice', 'story'],
   },
   {
