@@ -25,6 +25,9 @@ const dir = import.meta.dir;
 // Guard Setup panel banner (security-score ring + checklist), drawn only when the panel is opened.
 // Banner on the Voice Arena page of /help.
 (globalThis as any).__voiceHelpCard = async (d: any) => (await import(dir + '/voice-help-card.mjs')).drawVoiceHelpCard(d);
+// Anime GIFs for /slap (nekos.best); the first batch is fetched shortly after start so the first command is instant too.
+(globalThis as any).__animeGif = async (k: string) => (await import(dir + '/anime-gif.mjs')).animeGif(k);
+setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['slap', 'hug', 'pat', 'kiss'])).catch(() => {}); }, 8000).unref?.();
 (globalThis as any).__guardCard = async (d: any) => (await import(dir + '/guard-card.mjs')).drawGuardCard(d);
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
 // Commands switched off for this server setup (code stays in bot.tsx; delete a name here to bring it back).
