@@ -22,6 +22,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 | `premium.mjs` | Premium plumbing (`/premium`). Off by default, see Premium below. Tests: `bun test test/premium.test.mjs`. |
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
 | `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
+| `voice-help-card.mjs` | Banner image for the Voice Arena page of `/help` (sound-wave + four feature tiles, via `globalThis.__voiceHelpCard`; text-only if drawing fails). That page lists every `/voice` subcommand in groups and gives admins a 🎙️ **Voice Setup** button (`vs:open:<uid>`, opens the same panel as `/voice settings`). Test: `bun test test/voice-help-card.test.mjs`. |
 | `guard-card.mjs` | Banner image (security-score ring + setup checklist) for the Guard Setup panel. Drawn on demand through `globalThis.__guardCard`; if drawing fails the panel simply shows text. Test: `bun test test/guard-card.test.mjs`. |
 | `bot.tsx` | Games, economy, profile card, `/owner` and `/admin` panels, help. |
 | `music.mjs` + `audius.mjs` + `music-limit.mjs` | Music module. Sources are Audius and Jamendo: `/play` takes a song name or an audius.co link, `audius.mjs` / `jamendo.mjs` are the small API clients (search, cover art, audio stream). Optional daily limits in `music-limit.mjs`. See Music below. Tests: `bun test test/audius.test.mjs test/music.test.mjs test/music-limit.test.mjs`. |
