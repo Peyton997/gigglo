@@ -46,6 +46,7 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 (globalThis as any).__loadMines = async () => { const m = await import(dir + '/mines.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadAI = async () => { const m = await import(dir + '/ai.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadFloodGuard = async () => { const m = await import(dir + '/floodguard.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadLove = async () => { const m = await import(dir + '/love.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadBotProfile = async () => { const m = await import(dir + '/botprofile.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadFest = async () => { const m = await import(dir + '/fest.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadEmoji = async () => { const m = await import(dir + '/emoji.mjs'); await m.install((globalThis as any).__G); };
