@@ -55,6 +55,11 @@ const CATEGORIES = [
     cmds: ['ai'],
   },
   {
+    id: 'apps', emoji: '📲', name: L('My Apps', 'Uygulamalarım', 'Tətbiqlərim'),
+    desc: L('Add Gigglo to your own account and use it in DMs, group chats and any server.', 'Gigglo\'yu kendi hesabına ekle; DM\'de, grup sohbetinde ve her sunucuda kullan.', 'Gigglo-nu öz hesabına əlavə et; DM-də, qrup söhbətində və hər serverdə işlət.'),
+    cmds: ['apps'],
+  },
+  {
     id: 'music', emoji: '🎵', name: L('Music', 'Müzik', 'Musiqi'),
     desc: L('Play songs in your voice channel.', 'Ses kanalında şarkı çal.', 'Səs kanalında mahnı oxut.'),
     cmds: ['play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'loop', 'volume', 'disconnect'],
@@ -270,6 +275,24 @@ export async function install(G) {
     return out;
   }
 
+  // The My Apps page: banner, how to add Gigglo to your own account, what works there and the link buttons.
+  async function appsPagePayload(uid, lang, shown, groups, cat) {
+    const page = await globalThis.__appsPage?.(lang);
+    if (!page) return null;
+    const td = (t) => new TextDisplayBuilder().setContent(t.length > 1900 ? `${t.slice(0, 1899)}…` : t);
+    const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
+    const c = new ContainerBuilder();
+    if (page.png) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://apps.png')));
+    page.blocks.forEach((t, i) => { if (i) c.addSeparatorComponents(sep()); c.addTextDisplayComponents(td(t)); });
+    const buttons = buttonRow(lang, uid, false, false);
+    if (page.buttons.length) buttons.addComponents(...page.buttons);
+    c.addSeparatorComponents(sep()).addActionRowComponents(menuRow(shown, groups, lang, uid, cat.id), buttons);
+    c.addSeparatorComponents(sep()).addTextDisplayComponents(td(`-# ${page.footer}`));
+    const out = payload(c);
+    if (page.png) out.files = [new AttachmentBuilder(page.png, { name: 'apps.png' })];
+    return out;
+  }
+
   async function categoryPayload(gid, uid, catId, canSetup = false, canVoiceSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();
@@ -277,6 +300,7 @@ export async function install(G) {
     const cat = shown.find((c) => c.id === catId);
     if (!cat) return homePayload(gid, uid, canSetup);
     if (cat.id === 'voice') { const v = await voicePayload(gid, uid, lang, shown, groups, cat, canVoiceSetup); if (v) return v; }
+    if (cat.id === 'apps') { const a = await appsPagePayload(uid, lang, shown, groups, cat).catch((e) => { console.error('[help] apps page failed:', e?.message || e); return null; }); if (a) return a; }
     const list = groups.get(cat.id);
     let body = '';
     for (const c of list) { const l = lineOf(c); if ((body + l).length > 3300) { body += '…'; break; } body += `${l}\n`; }

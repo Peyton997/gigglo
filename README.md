@@ -117,6 +117,16 @@ Off by default. Turn it on per server with `/ai-guard mode` and pick *alert* (re
 - **Alerts** go to the Kalkan alert channel with three buttons: delete message, timeout 1 h, false alarm. Staff with the matching permission press them; the AI never acts alone, and if it is unavailable nothing happens.
 - **Privacy**: the suspicious message text or file content that is analysed is sent to Google's Gemini API. Nothing else is. Tell your members in your rules if that matters on your server.
 
+## Add to my apps (user install)
+
+People can add Gigglo to their own Discord account ("Add to my apps") and use a few commands in DMs, group chats and servers that do not have the bot. `/apps` (also **/help → My Apps**) shows a card that explains it, with the install button; `/help` outside a server shows the same card.
+
+- **One-time setup in the Discord Developer Portal**: your application → **Installation** → under *Installation Contexts* tick **User Install**, and make sure the default install settings list the `applications.commands` scope. Without this the button opens but Discord refuses the install. The bot registers its commands with user-install support on every start (if Discord rejects the new fields it registers them the old way and logs `[apps] registering with user-install fields failed`).
+- **What works there**: `/hug /slap /pat /kiss /8ball /roast /compliment /ship /rate /fight /fact /joke /wyr /horoscope /ai ask /ai reset /apps` (list: `PORTABLE` in `apps.mjs`). They only get the command itself (the people picked, the question, an attachment), never the chat. Every other command stays server-only (`contexts: [Guild]`) and is not even offered outside servers. Switch-offs set by the bot owner still apply.
+- **Language** outside a server: the person's Discord language (Turkish → Turkish, anything else → English). Inside a server that has the bot, the server setting is used as before.
+- `BOT_INVITE_URL` (optional): a Discord invite link; when set, the card also gets an **Add to a server** button.
+- To make another command portable: it must only use `e.options`, `e.user`, `e.reply/followUp` and `e.guildId` for settings (never `e.guild`, `e.member`, `e.channel`); add its name to `PORTABLE`. `test/apps.test.mjs` fails if a portable command touches those.
+
 ## Emojis
 
 Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 🎵 🏆 …) so it does not look like every other bot. At startup `emoji.mjs` uploads the PNGs in `emoji/` as the bot's *application emojis* (named `gg_<name>`, nothing to set up, they work in every server and in DMs) and from then on message text shows them instead of the plain unicode emojis.
