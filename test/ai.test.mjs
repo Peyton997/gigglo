@@ -379,10 +379,10 @@ async function boot({ lang = 'en', limits = {}, gem = fakeGemini(), env = { OWNE
   return { api, gem, store, handlers, command: () => command, G };
 }
 
-function slash({ sub, opts = {}, userId = USER, perms = [], guildId = GID }) {
+function slash({ sub, opts = {}, userId = USER, perms = [], guildId = GID, inServer = !!guildId }) {
   const out = { replies: [], edits: [], follow: [], deferred: false };
   const e = {
-    guildId, user: { id: userId, username: `n_${userId}` }, member: { displayName: `D_${userId}` }, memberPermissions: guildId ? { has: (p) => perms.includes(p) } : null,
+    guildId, guild: inServer ? { id: guildId, name: 'Axo Server' } : null, user: { id: userId, username: `n_${userId}` }, member: { displayName: `D_${userId}` }, memberPermissions: guildId ? { has: (p) => perms.includes(p) } : null,
     options: { getSubcommand: () => sub, getString: (k) => opts[k] ?? null, getBoolean: (k) => opts[k] ?? null, getAttachment: (k) => opts[k] ?? null },
     reply: async (p) => { out.replies.push(p); }, deferReply: async () => { out.deferred = true; }, editReply: async (p) => { out.edits.push(p); }, followUp: async (p) => { out.follow.push(p); },
   };
@@ -1186,5 +1186,42 @@ describe('answers that appear while they are written', () => {
     expect(s.out.edits.at(-1).content).toBe(final);
     await new Promise((r) => setTimeout(r, 0));
     expect(b.store.replies.has(`e${n}`)).toBe(true);
+  });
+});
+
+describe('used as a user-installed app (DM, group chat, server without the bot)', () => {
+  test('/ai ask works in a DM and in a server that does not have the bot; the limits and the memory belong to the person', async () => {
+    const b = await boot();
+    for (const o of [{ guildId: null }, { guildId: GID, inServer: false }]) {
+      const out = await run(b, { sub: 'ask', opts: { question: 'hello there' }, ...o });
+      expect(out.deferred).toBe(true);
+      expect(txt(out.edits.at(-1))).toBe('Sure!');
+    }
+    // the same person asking again keeps the chat memory, as in a DM
+    await run(b, { sub: 'ask', opts: { question: 'and now?' }, guildId: null });
+    expect(b.gem.chats.at(-1).messages.length).toBeGreaterThan(1);
+    expect(b.gem.chats.at(-1).messages.some((m) => m.role === 'user' && m.parts[0].text.startsWith('<history>'))).toBe(true);
+  });
+
+  test('the chat memory of a server that has the bot is not mixed into a user-installed chat in the same server', async () => {
+    const b = await boot();
+    await run(b, { sub: 'ask', opts: { question: 'in the server' } });
+    await run(b, { sub: 'ask', opts: { question: 'outside' }, guildId: GID, inServer: false });
+    expect(b.gem.chats.at(-1).messages.length).toBe(1);
+  });
+
+  test('toggle and status need a server that has the bot, even for bot owners', async () => {
+    const b = await boot();
+    for (const sub of ['toggle', 'status']) for (const o of [{ guildId: null }, { guildId: GID, inServer: false }]) {
+      const out = await run(b, { sub, opts: { enabled: false }, userId: OWNER, ...o });
+      expect(txt(out.replies[0])).toContain('server that has Gigglo');
+    }
+    expect(b.store.off.size).toBe(0);
+  });
+
+  test('/ai reset works anywhere', async () => {
+    const b = await boot();
+    const out = await run(b, { sub: 'reset', guildId: null });
+    expect(out.replies.length).toBe(1);
   });
 });

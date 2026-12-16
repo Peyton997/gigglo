@@ -282,7 +282,7 @@ export async function install(G, { store: injected, now: clock = () => Date.now(
     } catch { /* ignore */ }
   });
   /** Called by /hug, /pat and /kiss: globalThis.__lovePing(guildId, fromId, toId, 'warm'). */
-  globalThis.__lovePing = (gid, from, to, kind = 'warm') => { bump(gid, from, to, kind).catch(() => {}); };
+  globalThis.__lovePing = (gid, from, to, kind = 'warm') => { const known = G.client?.guilds?.cache; if (!gid || (known && !known.has(gid))) return; bump(gid, from, to, kind).catch(() => {}); };
 
   /* ---- the command ---- */
   const data = new SlashCommandBuilder().setName('love').setDescription('Measure your bond with someone, from real activity (not luck)')

@@ -441,6 +441,7 @@ const T = {
   empty: L('Ask me something! Use /ai ask, or mention me with a question (you can attach a screenshot or a code file).', 'Bir şey sor! /ai ask yaz ya da beni etiketleyip soru sor (ekran görüntüsü veya kod dosyası da ekleyebilirsin).', 'Nəsə soruş! /ai ask yaz və ya məni etiketləyib sual ver (ekran görüntüsü və ya kod faylı da əlavə edə bilərsən).'),
   skipped: L('(I could not read: {files})', '(Okuyamadığım dosya: {files})', '(Oxuya bilmədiyim fayl: {files})'),
   reset: L('🧹 Done, I forgot our recent chat.', '🧹 Tamam, son konuşmamızı unuttum.', '🧹 Oldu, son söhbətimizi unutdum.'),
+  server_only: L('Use this in a server that has Gigglo.', 'Bunu Gigglo\'nun olduğu bir sunucuda kullan.', 'Bunu Gigglo olan serverdə işlət.'),
   admin_only: L('🔒 Only server admins can change this.', '🔒 Bunu sadece sunucu yöneticileri değiştirebilir.', '🔒 Bunu yalnız server adminləri dəyişə bilər.'),
   set_on: L('✅ AI is on for this server.', '✅ Bu sunucuda yapay zekâ açıldı.', '✅ Bu serverdə süni intellekt açıldı.'),
   set_off: L('✅ AI is off for this server.', '✅ Bu sunucuda yapay zekâ kapatıldı.', '✅ Bu serverdə süni intellekt söndürüldü.'),
@@ -622,6 +623,7 @@ export async function install(G, opts = {}) {
       const sub = e.options.getSubcommand();
       if (sub === 'reset') { history.delete(histKey(e.guildId, e.user.id)); return e.reply(ephemeral(tt(lang, 'reset'))); }
       if (sub === 'toggle' || sub === 'status') {
+        if (!e.guild) return e.reply(ephemeral(tt(lang, 'server_only'))); // DM, group chat or a server without the bot (user-installed app)
         if (!isAdmin(e)) return e.reply(ephemeral(tt(lang, 'admin_only')));
         if (sub === 'toggle') {
           const on = e.options.getBoolean('enabled', true);
@@ -643,7 +645,8 @@ export async function install(G, opts = {}) {
       const att = e.options.getAttachment('file');
       const live = createStreamer({ now, send: (c) => e.editReply({ content: c, allowedMentions: { parse: [] } }), edit: (_, c) => e.editReply({ content: c, allowedMentions: { parse: [] } }) });
       const r = await answer({
-        userId: e.user.id, guildId: e.guildId, name: e.member?.displayName || e.user.username, text: e.options.getString('question', true), attachments: att ? [att] : [], lang,
+        // outside a server that has the bot the limits and the chat memory belong to the person, not to a stranger's server
+        userId: e.user.id, guildId: e.guild ? e.guildId : null, name: e.member?.displayName || e.user.username, text: e.options.getString('question', true), attachments: att ? [att] : [], lang,
         meta: { guild: e.guild?.name, channel: e.channel?.name }, onText: live.push,
       });
       await live.finish();
