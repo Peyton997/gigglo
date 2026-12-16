@@ -313,7 +313,7 @@ async function handleWebhook(ctx, message) {
   await message.delete().catch(() => {});
   ctx.stat(guild.id, 'blocked:webhookScam');
   const name = (message.author && message.author.username) || 'webhook';
-  await ctx.alert({
+  await ctx.alert({ topic: 'scams',
     guild, level: 'high', title: tx('Scam link posted through a webhook'),
     description: tx('A webhook (**{name}**, ID {webhookId}) posted a fake / scam link in <#{channelId}>; the message was deleted.\nLinks: {hits}\nIf you do not know this webhook, delete it or regenerate its URL (Channel settings → Integrations → Webhooks): its URL may have leaked.', { name, webhookId: message.webhookId, channelId: message.channelId, hits: hits.join(', ') }),
     key: `webhookscam:${message.webhookId}`,

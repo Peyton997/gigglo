@@ -1,6 +1,6 @@
 'use strict';
 const { EmbedBuilder } = require('discord.js');
-const { truncate } = require('./util');
+const { truncate, resolveMentions } = require('./util');
 
 const COLORS = { info: 0xff7ac6, ok: 0x2ecc71, warn: 0xf1c40f, high: 0xe67e22, critical: 0xe74c3c }; // info = Gigglo pembesi
 const ICONS = { info: 'ℹ️', ok: '✅', warn: '⚠️', high: '🚨', critical: '🛑' };
@@ -62,7 +62,7 @@ function createAlerts(ctx) {
     return jobs.length;
   }
 
-  async function alert({ guild = null, guildId = null, level = 'warn', title, description = '', fields = [], key = null, components = null }) {
+  async function alert({ guild = null, guildId = null, level = 'warn', title, description = '', fields = [], key = null, components = null, topic = null }) {
     try {
       const gid = (guild && guild.id) || guildId || 'global';
       if (key) {
@@ -89,9 +89,14 @@ function createAlerts(ctx) {
       if (level === 'high' || level === 'critical') {
         const ids = new Set(env.ownerIds);
         if (level === 'critical') for (const id of env.backupOwnerIds) ids.add(id);
-        for (const id of ids) ctx.dm(id, { embeds: [embed], ...(components ? { components } : {}) }).catch(() => {});
+        // The direct message names the server and shows names instead of raw <@id> mentions (they often appear as plain numbers in a DM).
+        const dmEmbed = EmbedBuilder.from(embed.toJSON()).setDescription(truncate(resolveMentions(description, g) || '​', 3800));
+        if (g && g.name) dmEmbed.setAuthor({ name: truncate(g.name, 200) });
+        for (const id of ids) ctx.dm(id, { embeds: [dmEmbed], ...(components ? { components } : {}) }).catch(() => {});
         externalAlert(level, title, `${description}\n${fields.map((f) => `${f.name}: ${f.value}`).join('\n')}`).catch(() => {});
       }
+      // The server owner (only if they opted in, see modules/ownernotice.js) gets the serious alerts of the topics they chose.
+      if (topic && g && ctx.notice) ctx.notice.deliver({ guild: g, level, title, description, fields, key, topic }).catch((e) => log.warn('owner alert failed:', e && e.message));
       if (ctx.events) ctx.events.append(gid, { type: 'ALERT', level, name: title });
     } catch (e) {
       log.error('could not send alert:', e);

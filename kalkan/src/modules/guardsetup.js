@@ -213,6 +213,11 @@ function init(ctx) {
         .addTextDisplayComponents(td(`${s.done ? '✅' : '⬜'} **${s.label}**\n-# ${s.detail}`))
         .setButtonAccessory(btn(`gs:go:${uid}:${s.id}`, label, s.done ? ButtonStyle.Secondary : ButtonStyle.Primary)));
     }
+    if (ctx.notice && o.edit) {
+      parts.push(sep(), new SectionBuilder()
+        .addTextDisplayComponents(td(`🔔 **${tx('Owner alerts')}**\n-# ${tx('Get security alerts by direct message: choose detail and topics.')}`))
+        .setButtonAccessory(btn(`nt:open:${i.guild.id}:gs`, tx('Open'), ButtonStyle.Secondary)));
+    }
     parts.push(sep(), row(btn(`gh:h:${uid}`, tx('Back to /help'), ButtonStyle.Secondary, { emoji: '↩️' })));
     return frame(parts, { image: hasImage });
   }

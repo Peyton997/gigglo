@@ -169,7 +169,7 @@ function init(ctx) {
     ];
     if (snippet && kind === 'message') fields.push({ name: tr(loc, 'f_content'), value: '```' + truncate(snippet, 400) + '```' });
     fields.push({ name: '​', value: `-# ${tr(loc, 'foot')}` });
-    await ctx.alert({
+    await ctx.alert({ topic: 'scams',
       guild, level: high ? 'high' : 'warn',
       title: tr(loc, kind === 'file' ? 'title_file' : 'title_msg'),
       description: `${tr(loc, 'f_user')}: <@${message.author.id}> (${code(message.author.id)})\n${tr(loc, 'f_channel')}: <#${message.channelId}> — [↗](${message.url})${deleted ? `\n**${tr(loc, 'deleted')}**` : ''}`,

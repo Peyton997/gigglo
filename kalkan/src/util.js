@@ -201,10 +201,24 @@ function outrankingBots(guild, selfId) {
   return out;
 }
 
+/** `<@id>` -> **Name**, `<#id>` -> #name, `<@&id>` -> @role from the guild's caches (for direct messages, where raw mentions often show as numbers). Unknown ones stay as they are. */
+function resolveMentions(text, guild) {
+  let s = String(text ?? '');
+  if (!guild) return s;
+  s = s.replace(/<@!?(\d{15,25})>/g, (m, id) => {
+    const mem = guild.members && guild.members.cache && guild.members.cache.get(id);
+    const name = mem && (mem.displayName || (mem.user && (mem.user.globalName || mem.user.username)));
+    return name ? `**${name}**` : m;
+  });
+  s = s.replace(/<#(\d{15,25})>/g, (m, id) => { const c = guild.channels && guild.channels.cache && guild.channels.cache.get(id); return c && c.name ? `#${c.name}` : m; });
+  s = s.replace(/<@&(\d{15,25})>/g, (m, id) => { const r = guild.roles && guild.roles.cache && guild.roles.cache.get(id); return r && r.name ? `@${r.name}` : m; });
+  return s;
+}
+
 module.exports = {
   rankOver, rankProblem, outrankingBots,
   sleep, parseDuration, fmtDuration, minutesOfDay, hhmm, inNightWindow, weekKey,
-  truncate, defang, chunk, unixRel, unixFull, code,
+  truncate, resolveMentions, defang, chunk, unixRel, unixFull, code,
   RateQueue, CRIT_DEFS, CRIT_MASK, toBig, criticalList, hasCritical,
   respond, downloadLimited, peekBytes,
 };

@@ -118,6 +118,7 @@ const DEFAULTS = {
     birthdays: { enabled: false, channel: null, roleId: null },
     reports: { daily: false, channel: null, lastDaily: 0 },
   },
+  notice: { state: 'unasked', level: 'normal', topics: { attacks: true, bots: true, raids: true, scams: true, health: true }, to: null, askedAt: 0, answeredAt: 0, blocked: false, fails: 0, sent: {} }, // owner alerts: state unasked | pending | on | off; level mini | normal | full
   setup: { step: 0, done: false, profile: null, at: 0 }, // profile: protection level chosen in the Guard Setup panel (gentle | balanced | strict)
 };
 

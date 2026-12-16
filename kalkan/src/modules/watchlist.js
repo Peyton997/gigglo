@@ -258,7 +258,7 @@ function init(ctx) {
       }
       await ctx.logEmbed(guild, embed, 'watch');
       if (trusted) {
-        await ctx.alert({
+        await ctx.alert({ topic: 'raids',
           guild, level: 'critical', title: tx('Report about a TRUSTED account'),
           description: tx('A member sent a report about <@{targetId}>. The account may have been compromised; reach the person **through another channel**.\n{truncate}', { targetId, truncate: truncate(text, 300) }),
           key: `rep-trusted:${targetId}`,
@@ -275,7 +275,7 @@ function init(ctx) {
         if (e) {
           e.reporters = [...distinct];
           store.save();
-          await ctx.alert({
+          await ctx.alert({ topic: 'raids',
             guild, level: 'high', title: tx('Added to the watchlist from member reports'),
             description: tx('{size} different people reported <@{targetId}> as suspicious; they were added to the watchlist automatically.\nDetails: `/watch report`', { size: distinct.size, targetId }), key: `autowatch:${targetId}`,
           });
@@ -363,7 +363,7 @@ function init(ctx) {
         const member = m.member || await guild.members.fetch(uid).catch(() => null);
         if (member && member.moderatable) { await member.timeout(24 * 3600e3, 'Kalkan: watched account shared a malicious file').then(() => actions.push(tx('Timed out for 24 hours'))).catch(() => {}); }
       }
-      await ctx.alert({
+      await ctx.alert({ topic: 'raids',
         guild, level: worst.critical ? 'critical' : 'high', title: tx('The watched account shared a risky file'),
         description: tx('<@{uid}> → #{v}\nFile: **{truncate}**\nReason: {join}\nActions taken: {join2}\n\nDo **not** open the file. To blocklist the account: `/blocklist add`', { uid, v: (m.channel && m.channel.name) || m.channelId, truncate: truncate(worst.a.name, 60), join: worst.reasons.join('; '), join2: actions.join(', ') }),
         key: `watchfile:${uid}`,
@@ -418,7 +418,7 @@ function init(ctx) {
     e.stats.joins++;
     e.tag = member.user.username;
     store.save();
-    ctx.alert({
+    ctx.alert({ topic: 'raids',
       guild: member.guild, level: 'high', title: tx('Watched user joined the server'),
       description: tx('<@{memberId}> ({code}) is on the watchlist.\nReason: {truncate}\nFeed: the watch channel • Details: `/watch report`', { memberId: member.id, code: code(member.id), truncate: truncate(e.reason, 200) }), key: `watchjoin:${member.id}`,
     }).catch(() => {});

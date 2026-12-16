@@ -53,7 +53,7 @@ function init(ctx) {
       } else if (score >= cfg.risk.alertAt && now - (lastAlert.get(`${guild.id}:${userId}`) || 0) > 15 * 60e3) {
         lastAlert.set(`${guild.id}:${userId}`, now);
         ctx.stat(guild.id, 'riskAlert');
-        await ctx.alert({
+        await ctx.alert({ topic: 'raids',
           guild, level: 'warn', title: tx('Suspicious behavior (risk score rose)'),
           description: tx('Risk score for <@{userId}>: **{score}/100**.', { userId, score }),
           fields: [{ name: tx('Reasons'), value: m.risk.reasons.map((r) => `• ${r}`).join('\n') }],
@@ -75,7 +75,7 @@ function init(ctx) {
       ];
 
       if (guild.ownerId === userId || ctx.isBotOwner(userId)) {
-        await ctx.alert({
+        await ctx.alert({ topic: 'raids',
           guild, level: 'critical', title: tx('Suspicious behavior on an owner / bot owner account'),
           description: tx('This account cannot be automatically contained. It may have been compromised. If you are not the owner, contact the owner immediately.'),
           fields, key: `risk-owner:${userId}`,
@@ -108,7 +108,7 @@ function init(ctx) {
       if (del) actions.push(tx('{del} messages deleted', { del }));
       if (ctx.watch) ctx.watch.add(guild.id, userId, { reason: `Automatic: risk score ${score}`, by: client.user.id, days: 3 });
       ctx.stat(guild.id, 'riskContain');
-      await ctx.alert({
+      await ctx.alert({ topic: 'raids',
         guild, level: 'critical', title: tx('Account may be compromised — automatic measures taken'),
         description: tx('All measures taken can be reverted. Staff decide: if needed, roles are returned with `/member rollback`.'),
         fields: [...fields, { name: tx('Actions taken'), value: actions.join(', ') || failureText(guild, member) }],

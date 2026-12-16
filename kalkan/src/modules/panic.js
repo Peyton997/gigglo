@@ -70,7 +70,7 @@ function init(ctx) {
       }
       ctx.save();
       ctx.stat(guild.id, 'panic');
-      await ctx.alert({
+      await ctx.alert({ topic: 'attacks',
         guild, level: 'critical', title: tx('PANIC MODE ACTIVATED'),
         description: tx('Reason: {v}\nStarted by: {by}\n{locked} channels locked{v2}{v3}\n\nTo turn it off: `/panic off` (bot owners only).', { v: reason || '-', by, locked, v2: failed ? tx(', {failed} channels could not be locked', { failed }) : '', v3: extra.length ? `\n${extra.join(', ')}` : '' }),
         key: 'panic-on',

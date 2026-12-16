@@ -14,8 +14,9 @@ const NOBODY = '900000000000000066';
 const ADMIN = PermissionFlagsBits.Administrator;
 
 // ---- harness -------------------------------------------------------------------------------------------------
-function setup({ locale = 'tr' } = {}) {
-  const h = makeCtx({ modules: ['settings', 'status', 'guardsetup'], locale });
+function setup({ locale = 'tr', notice = false } = {}) {
+  if (notice) process.env.OWNER_NOTICE_ASK = '0';
+  const h = makeCtx({ modules: ['settings', 'status', 'guardsetup', ...(notice ? ['ownernotice'] : [])], locale });
   const guild = fakeGuild('800000000000000001', { ownerId: SERVER_OWNER });
   guild.name = 'Test Sunucusu';
   guild.mfaLevel = 0; guild.verificationLevel = 1; guild.explicitContentFilter = 0;
@@ -393,5 +394,19 @@ test('unknown pages fall back to the overview; ids are exposed for /help; defaul
     assert.deepEqual(DEFAULTS.setup, { step: 0, done: false, profile: null, at: 0 });
     const pf = s.h.ctx.router.prefixes();
     assert.ok(pf.button.includes('gs:') && pf.select.includes('gs:'));
+  } finally { s.h.cleanup(); }
+});
+
+test('Guard Setup home: the Owner alerts entry appears for editors when the module is loaded, and stays inside 40 components', async () => {
+  const off = setup();
+  try { assert.ok(!ids(await open(off)).some((x) => x.startsWith('nt:')), 'no entry without the module'); } finally { off.h.cleanup(); }
+  const s = setup({ notice: true });
+  try {
+    const p = await open(s);
+    assert.ok(ids(p).includes(`nt:open:${s.guild.id}:gs`), 'entry button');
+    assert.ok(text(p).includes('Sahip uyarıları'));
+    assert.ok(count(p) <= 40, `components: ${count(p)}`);
+    const viewOnly = await open(s, STAFF);
+    assert.ok(!ids(viewOnly).some((x) => x.startsWith('nt:')), 'view-only members do not see it');
   } finally { s.h.cleanup(); }
 });

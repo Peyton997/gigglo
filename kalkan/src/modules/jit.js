@@ -72,7 +72,7 @@ function init(ctx) {
     it.tries = (it.tries || 0) + 1;
     store.save();
     if (it.tries === 1 && guild) {
-      await ctx.alert({
+      await ctx.alert({ topic: 'attacks',
         guild, level: 'critical', title: tx('Temporary admin access could NOT be removed'),
         description: tx('<@{uid}> still has <@&{rid}> although the time is over ({why}). I keep trying every 2 minutes; if it keeps failing, remove the role by hand and check that my role is above it.', { uid: it.uid, rid: it.rid, why }),
       });

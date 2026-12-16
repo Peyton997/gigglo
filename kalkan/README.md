@@ -284,3 +284,13 @@ data/                 (çalışınca oluşur) veri, yedekler, günlükler, .lock
 **Kendi yedeğin:** `data/` klasörünü ve `.env` dosyasını arada başka yere kopyala (örn. `cp -r data ~/storage/downloads/kalkan-data-yedek`). Telefon bozulursa botu başka yerde kaldığın yerden açabilirsin.
 
 Lisans: kişisel kullanım için serbest. Sorumluluk kullanıcıya aittir.
+
+## Sahip uyarıları (`modules/ownernotice.js`)
+
+Ciddi güvenlik uyarıları (saldırı, tehlikeli bot, baskın, dolandırıcılık, yedek sorunu) eskiden sadece bot sahibine DM olarak gidiyordu. Artık **sunucu sahibine de** gidebilir, ama sadece o isterse:
+
+- Her sunucu için sahibine **bir kez** istek mesajı gider (Evet / Hayır). Cevap gelmeden hiçbir şey gönderilmez. Sahip değişirse yeni sahibe sorulur. `OWNER_NOTICE_ASK=0` ilk istek mesajlarını kapatır.
+- Sahip **ayrıntı seviyesini** (Mini / Orta / Tam izah) ve **konuları** (Saldırılar, Botlar ve yetkiler, Baskınlar, Dolandırıcılık, Yedekler) seçer; menü `/help` → Guard Kurulumu → Sahip uyarıları içinde ve her uyarı mesajındaki "Uyarı ayarları" düğmesinde. Her uyarıda konuyu tek tıkla susturan düğme de vardır.
+- Konular `ctx.alert({ topic })` ile işaretlenir; konusu olmayan uyarılar sunucu sahibine gitmez. Alt sınır: konuların çoğunda `high`, yedek/sağlık için `warn`.
+- Taşkın koruması: aynı uyarı saatlerce tekrarlanmaz (yeniden dağıtımdan sonra da, çünkü kayıt kalıcı), sunucu başına saatte en fazla 8 (kritik için 20) mesaj. Üç kez ulaşılamazsa uyarılar kapanır.
+- Bot sahibinin DM uyarıları artık sunucu adını gösterir ve `<@id>` etiketlerini isme çevirir.

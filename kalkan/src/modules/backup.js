@@ -142,7 +142,7 @@ function init(ctx) {
         if (dropC || dropR) {
           if (Date.now() - (lastSkipAlert.get(guild.id) || 0) > 6 * 3600e3) {
             lastSkipAlert.set(guild.id, Date.now());
-            await ctx.alert({
+            await ctx.alert({ topic: 'health',
               guild, level: 'warn', title: tx('Automatic backup skipped'),
               description: tx('The number of channels/roles dropped suddenly (channels {channels}→{length}, roles {roles}→{length2}). This may be an attack; older backups are kept.\nIf the change was intentional, save the new state manually with `/backup create`.', { channels: last.channels, length: snap.channels.length, roles: last.roles, length2: snap.roles.length }),
             });
