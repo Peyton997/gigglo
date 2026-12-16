@@ -107,7 +107,7 @@ function init(ctx) {
       } catch { /* yetki yetersiz */ }
       ctx.stat(guild.id, 'blocklistHit');
       if (ctx.watch && action !== 'ban' && action !== 'kick') ctx.watch.add(guild.id, member.id, { reason: `Blocklist: ${hit.reason}`, by: client.user.id, days: 7 });
-      await ctx.alert({
+      await ctx.alert({ topic: 'raids',
         guild, level: 'high', title: tx('Blocklisted account detected'),
         description: tx('<@{memberId}> ({code}) is on the blocklist.\nSource: {v}\nReason: {truncate}\nAction: {v2}', { memberId: member.id, code: code(member.id), v: hit.source === 'remote' ? tx('external list') : tx('local (added by: {v})', { v: hit.by ? `<@${hit.by}>` : '-' }), truncate: truncate(hit.reason, 200), v2: done.join(', ') || (trusted ? tx('warning only because it is a trusted account') : action === 'alert' ? tx('warning only') : tx('could not be applied (the bot may lack permissions)')) }),
         key: `bl:${member.id}`,

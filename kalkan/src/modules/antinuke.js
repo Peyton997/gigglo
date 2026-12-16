@@ -255,7 +255,7 @@ function init(ctx) {
         if (r && (r.channels || r.roles) && r.skipped) actions.push(tx('Skipped {n} items the attacker had created itself', { n: r.skipped }));
       }
     }
-    await ctx.alert({
+    await ctx.alert({ topic: 'attacks',
       guild, level: 'critical', title: tx('ANTI-NUKE: mass destructive action detected'),
       description: tx('<@{exec}> ({code}) performed **{v} ×{count}** in a short time.', { exec, code: code(exec), v: labelTx(kind), count }),
       fields: [{ name: tx('Actions taken'), value: actions.map((a) => `• ${a}`).join('\n') }],
@@ -342,12 +342,12 @@ function init(ctx) {
       const member = await guild.members.fetch(targetId).catch(() => null);
       const info = `<@${exec}> → <@${targetId}>: **${role.name}** (${crit.join(', ')})`;
       if (verdict === 'allow') {
-        await ctx.alert({ guild, level: 'info', title: tx('Role with critical permissions was given'), description: info });
+        await ctx.alert({ topic: 'bots', guild, level: 'info', title: tx('Role with critical permissions was given'), description: info });
       } else if (verdict === 'revert') {
         if (member) await member.roles.remove(role.id, 'Kalkan: unauthorized critical role').catch(() => {});
         ctx.stat(guild.id, 'roleGuardRevert');
         if (ctx.risk) await ctx.risk.signal(guild, exec, 40, tx('Gave an unauthorized critical role ({name})', { name: role.name }));
-        await ctx.alert({
+        await ctx.alert({ topic: 'bots',
           guild, level: 'high', title: tx('Unauthorized critical role was reverted'),
           description: tx('{info}\n{v}, the role was reverted.', { info, v: night ? tx('Because night mode is on') : tx('Because the executor is not on the trusted list') }),
           key: `roleguard:${exec}:${targetId}`,
@@ -356,7 +356,7 @@ function init(ctx) {
         if (member) await member.roles.remove(role.id, 'Kalkan: permission timelock').catch(() => {});
         const id = `${guild.id}-${targetId}-${role.id}-${Date.now().toString(36)}`;
         timelock.schedule({ id, gid: guild.id, uid: targetId, rid: role.id, at: Date.now() + lockH * 3600e3, by: exec });
-        await ctx.alert({
+        await ctx.alert({ topic: 'bots',
           guild, level: 'warn', title: tx('Permission timelock: put on hold for {lockH} hours', { lockH }),
           description: tx('{info}\nThe role will be given automatically after {lockH} hours. To cancel: `/elevate revoke id:{id}`', { info, lockH, id }),
         });
@@ -377,13 +377,13 @@ function init(ctx) {
     if (!role) return;
     const ok = ctx.isTrusted(guild, exec) && !(ctx.isNight(guild.id) && !ctx.isBotOwner(exec));
     if (ok) {
-      await ctx.alert({ guild, level: 'info', title: tx('The role\'s critical permissions were increased'), description: `<@${exec}> → **${role.name}**: ${criticalList(gained).join(', ')}` });
+      await ctx.alert({ topic: 'bots', guild, level: 'info', title: tx('The role\'s critical permissions were increased'), description: `<@${exec}> → **${role.name}**: ${criticalList(gained).join(', ')}` });
       return;
     }
     try { await role.setPermissions(oldP, 'Kalkan: unauthorized permission escalation'); } catch { /* rol sırası yetersiz */ }
     ctx.stat(guild.id, 'roleGuardRevert');
     if (ctx.risk) await ctx.risk.signal(guild, exec, 40, tx('Escalated role permissions ({name})', { name: role.name }));
-    await ctx.alert({
+    await ctx.alert({ topic: 'bots',
       guild, level: 'high', title: tx('Unauthorized permission escalation was reverted'),
       description: tx('<@{exec}> added critical permissions to role **{name}** ({join}). Reverted.', { exec, name: role.name, join: criticalList(gained).join(', ') }),
       key: `roleup:${exec}:${role.id}`,
@@ -419,7 +419,7 @@ function init(ctx) {
       if (botAddSeen.size > 500) for (const [k, t] of botAddSeen) if (Date.now() - t > 30 * 60e3) botAddSeen.delete(k);
       if (ctx.risk && !repeat) await ctx.risk.signal(guild, exec, 40, tx('Added an unauthorized bot'));
       ctx.stat(guild.id, 'botKick');
-      await ctx.alert({
+      await ctx.alert({ topic: 'bots',
         guild, level: 'high', title: tx('Unauthorized bot addition'),
         description: tx('<@{exec}> added bot <@{botId}> to the server → {action}.\nBot\'s critical permissions: {v}{v2}\n\nIf you trust this bot, allow it below; then it can be added again.', { exec, botId, action, v: perms.join(', ') || tx('none'), v2: repeat ? tx('\nThe same bot was also added a short while ago; the risk score was not raised again.') : '' }),
         key: `botadd:${botId}`,
@@ -427,7 +427,7 @@ function init(ctx) {
       });
     } else {
       if (member && perms.length) hierarchyWarn(guild).catch(() => {});
-      await ctx.alert({
+      await ctx.alert({ topic: 'bots',
         guild, level: perms.length ? 'warn' : 'info', title: allowedBot && !trusted ? tx('Allowed bot was added') : tx('New bot was added'),
         description: tx('<@{exec}> → <@{botId}>\nCritical permissions: {perms}{note}', { exec, botId, perms: perms.join(', ') || tx('none'), note: perms.length ? tx('\nCheck whether the bot really needs these permissions.') : '' }),
       });
@@ -447,7 +447,7 @@ function init(ctx) {
     if (!force && now - (hierSeen.get(guild.id) || 0) < 24 * 3600e3) return list;
     hierSeen.set(guild.id, now);
     const lines = list.slice(0, 6).map((x) => `• <@${x.member.id}> — ${x.why === 'tie' ? tx('same top role as mine: "{name}"', { name: x.role ? x.role.name : '?' }) : tx('its top role "{name}" is above mine', { name: x.role ? x.role.name : '?' })}`);
-    await ctx.alert({
+    await ctx.alert({ topic: 'bots',
       guild, level: 'high', title: tx('Bots I cannot stop'),
       description: tx('These bots have dangerous permissions, but their top role is the same as or higher than mine. If one of them is hacked or its token leaks, I cannot kick it or take its roles away; Discord does not allow it, even with Administrator.\n\n{lines}\n\nFix: Server Settings → Roles → drag my role above these bots\' roles, and do not give two bots the same role.', { lines: lines.join('\n') }),
       key: `hier:${guild.id}`,
@@ -544,7 +544,7 @@ function init(ctx) {
     if (entry.action === A.GuildUpdate) {
       const keys = (entry.changes || []).map((c) => c.key);
       if (keys.includes('vanity_url_code') || keys.includes('owner_id')) {
-        await ctx.alert({
+        await ctx.alert({ topic: 'attacks',
           guild, level: 'high', title: tx('Server vanity URL / ownership changed'),
           description: tx('<@{exec}> changed these settings: {join}', { exec, join: keys.join(', ') }), key: `guildupdate:${exec}`,
         });

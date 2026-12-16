@@ -107,7 +107,7 @@ function init(ctx) {
     }
     if (ctx.risk) await ctx.risk.signal(guild, member.id, 25, tx('Impersonating a staff member\'s name'));
     ctx.stat(guild.id, 'impersonation');
-    await ctx.alert({
+    await ctx.alert({ topic: 'raids',
       guild, level: 'high', title: tx('Possible staff impersonation'),
       description: tx('<@{memberId}> (`{hitName}`)\'s name is very similar to the name of staff member <@{hitId}>.{v}\nVerify through **another channel** whether they really are staff.', { memberId: member.id, hitName, hitId, v: actions.length ? tx('\nAction taken: {join}', { join: actions.join(', ') }) : '' }),
       key: `imp:${member.id}`,
@@ -137,7 +137,7 @@ function init(ctx) {
         }));
       }
       if (held) actions.push(tx('{held} new members timed out for {raidTimeoutMinutes} min', { held, raidTimeoutMinutes: cfg.raid.raidTimeoutMinutes }));
-      await ctx.alert({
+      await ctx.alert({ topic: 'raids',
         guild, level: 'high', title: tx('RAID MODE ACTIVATED'),
         description: tx('Reason: {reason}\nDuration: {fmtDuration}\nEveryone who joins during this time is timed out for {raidTimeoutMinutes} min.{v}\n\nWhen it\'s over: `/raid release` (frees genuine members) or `/raid kick` (kicks everyone).', { reason, fmtDuration: fmtDuration(mins * 60e3), raidTimeoutMinutes: cfg.raid.raidTimeoutMinutes, v: actions.length ? `\n${actions.join('\n')}` : '' }),
         key: 'raid-on',
@@ -269,7 +269,7 @@ function init(ctx) {
       farm.set(k, arr);
       const youngCount = arr.filter((x) => x.young).length;
       if (youngCount >= cfg.raid.inviteFarmCount) {
-        await ctx.alert({
+        await ctx.alert({ topic: 'raids',
           guild, level: 'warn', title: tx('Invite farming suspected'),
           description: tx('The `{code}` invite brought in **{youngCount}** new accounts (under 7 days old) within 15 min.{v}', { code: inv.code, youngCount, v: inv.inviterId ? tx('\nInvite created by: <@{inviterId}>', { inviterId: inv.inviterId }) : '' }),
           key: `farm:${inv.code}`,

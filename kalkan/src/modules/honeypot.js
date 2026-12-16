@@ -16,7 +16,7 @@ function init(ctx) {
 
       // Sunucu sahibi/bot sahibi tuzağa yazdıysa hesabı ele geçirilmiş olabilir; otomatik müdahale edilemez.
       if (guild.ownerId === uid || ctx.isBotOwner(uid)) {
-        await ctx.alert({
+        await ctx.alert({ topic: 'attacks',
           guild, level: 'critical', title: tx('A message was sent to the trap channel from the SERVER OWNER\'s account'),
           description: tx('<@{uid}> wrote in the trap channel. A normal user never does this; the account may have been compromised, or this was a test.', { uid }),
           key: `honeypot-owner:${uid}`,
@@ -34,7 +34,7 @@ function init(ctx) {
       if (del) actions.push(tx('{del} messages deleted', { del }));
       if (ctx.risk) await ctx.risk.signal(guild, uid, 50, tx('Wrote in the trap channel'));
       if (ctx.watch) ctx.watch.add(guild.id, uid, { reason: tx('Wrote in the trap channel'), by: client.user.id, days: 3 });
-      await ctx.alert({
+      await ctx.alert({ topic: 'attacks',
         guild, level: 'high', title: tx('Trap channel triggered'),
         description: tx('<@{uid}> ({code}) wrote in the trap channel.\nActions taken: {v}\n\nIf this is a genuine user, you can release them with `/member rollback` and by removing the timeout.', { uid, code: code(uid), v: actions.join(', ') || tx('failed (the bot may lack permissions)') }),
         key: `honeypot:${uid}`,
