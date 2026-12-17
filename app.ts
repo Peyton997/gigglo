@@ -56,6 +56,8 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 // "Add to my apps" (user install): which commands work in DMs / any server, the /apps card and the runner for commands outside servers.
 try { (globalThis as any).__portable = (await import(dir + '/apps.mjs')).portableJson; } catch (e) { console.error('Apps module failed to load:', e); }
 (globalThis as any).__loadApps = async () => { const m = await import(dir + '/apps.mjs'); await m.install((globalThis as any).__G); };
+// Partner status (an extra, longer status in the rotation, see partner.mjs).
+try { const pm = await import(dir + '/partner.mjs'); (globalThis as any).__partnerStatus = pm.status; if (pm.partnerConfig().enabled) (globalThis as any).__partnerPage = () => pm.page(); } catch (e) { console.error('Partner status failed to load:', e); }
 // Kalkan security module: on by default in every server (needs the Server Members intent enabled in the Discord
 // Developer Portal). Set KALKAN=0 to switch it off completely.
 if (Bun.env.KALKAN !== '0') {
