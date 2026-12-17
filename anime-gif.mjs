@@ -1,7 +1,9 @@
 // Random anime GIFs for the roleplay commands (/slap ...). The GIFs come from the free nekos.best API (every GIF carries the
 // name of its anime); waifu.pics is the back-up source. A small pool is fetched in one request and handed out without repeats,
 // so a command answers instantly and the same GIF does not come twice in a row. Nothing is stored on disk.
-const KINDS = new Set(['slap', 'hug', 'pat', 'kiss', 'cuddle', 'poke', 'bite', 'punch', 'kick', 'highfive', 'handhold', 'wave']);
+const KINDS = new Set(['slap', 'hug', 'pat', 'kiss', 'cuddle', 'poke', 'bite', 'punch', 'kick', 'highfive', 'handhold', 'wave', 'kill', 'lick']);
+// nekos.best has no GIFs for these; waifu.pics does, and hands out 30 at once (POST /many)
+const WAIFU_ONLY = new Set(['kill', 'lick']);
 const HOSTS = ['nekos.best', 'waifu.pics'];
 const okUrl = (u) => {
   try { const x = new URL(u); return x.protocol === 'https:' && HOSTS.some((h) => x.hostname === h || x.hostname.endsWith(`.${h}`)) && /\.gif$/i.test(x.pathname); } catch { return false; }
@@ -11,17 +13,24 @@ export function createGifSource({ fetchImpl = globalThis.fetch, rng = Math.rando
   const pools = new Map(); // kind -> { items: [{url, anime}], recent: string[], loading: Promise|null }
   const poolOf = (k) => { if (!pools.has(k)) pools.set(k, { items: [], recent: [], loading: null }); return pools.get(k); };
 
-  async function getJson(url) {
+  async function getJson(url, init = {}) {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), timeoutMs);
     try {
-      const r = await fetchImpl(url, { signal: ac.signal, headers: { 'user-agent': 'Gigglo-Discord-Bot', accept: 'application/json' } });
+      const r = await fetchImpl(url, { ...init, signal: ac.signal, headers: { 'user-agent': 'Gigglo-Discord-Bot', accept: 'application/json', ...(init.headers || {}) } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } finally { clearTimeout(t); }
   }
 
   async function fetchBatch(kind) {
+    if (WAIFU_ONLY.has(kind)) {
+      try {
+        const j = await getJson(`https://api.waifu.pics/many/sfw/${kind}`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'user-agent': 'Gigglo-Discord-Bot', accept: 'application/json' } });
+        const items = (j?.files || []).filter(okUrl).map((url) => ({ url, anime: '' }));
+        if (items.length) return items;
+      } catch { /* single GIF below */ }
+    }
     try {
       const j = await getJson(`https://nekos.best/api/v2/${kind}?amount=${poolSize}`);
       const items = (j?.results || []).filter((x) => okUrl(x?.url)).map((x) => ({ url: x.url, anime: String(x.anime_name || '').slice(0, 80) }));

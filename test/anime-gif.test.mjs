@@ -50,4 +50,20 @@ describe('createGifSource', () => {
     const hang = createGifSource({ timeoutMs: 20, fetchImpl: (u, { signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))) });
     expect(await hang.get('slap')).toBeNull();
   });
+
+  test('kill and lick come from waifu.pics (30 at once by POST), with the single GIF as the back-up; unknown kinds stay null', async () => {
+    const calls = [];
+    const f = async (url, init) => {
+      calls.push({ url: String(url), method: init?.method, ct: init?.headers?.['content-type'] });
+      return { ok: true, json: async () => ({ files: ['https://i.waifu.pics/a.gif', 'https://i.waifu.pics/b.gif', 'https://evil.example/c.gif', 'https://i.waifu.pics/d.png'] }) };
+    };
+    const src = createGifSource({ fetchImpl: f, rng: () => 0 });
+    expect((await src.get('kill')).url).toBe('https://i.waifu.pics/a.gif');
+    expect((await src.get('kill')).url).toBe('https://i.waifu.pics/b.gif');
+    expect(calls[0]).toEqual({ url: 'https://api.waifu.pics/many/sfw/kill', method: 'POST', ct: 'application/json' });
+    expect(await src.get('lick')).toBeTruthy();
+    expect(await src.get('dance2')).toBeNull();
+    const down = createGifSource({ fetchImpl: async (u) => (String(u).includes('/many/') ? { ok: false, status: 500 } : { ok: true, json: async () => ({ url: 'https://i.waifu.pics/x.gif' }) }) });
+    expect((await down.get('lick')).url).toBe('https://i.waifu.pics/x.gif');
+  });
 });

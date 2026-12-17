@@ -27,7 +27,7 @@ const dir = import.meta.dir;
 (globalThis as any).__voiceHelpCard = async (d: any) => (await import(dir + '/voice-help-card.mjs')).drawVoiceHelpCard(d);
 // Anime GIFs for /slap (nekos.best); the first batch is fetched shortly after start so the first command is instant too.
 (globalThis as any).__animeGif = async (k: string) => (await import(dir + '/anime-gif.mjs')).animeGif(k);
-setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['slap', 'hug', 'pat', 'kiss'])).catch(() => {}); }, 8000).unref?.();
+setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['slap', 'hug', 'pat', 'kiss', 'kill', 'lick'])).catch(() => {}); }, 8000).unref?.();
 (globalThis as any).__guardCard = async (d: any) => (await import(dir + '/guard-card.mjs')).drawGuardCard(d);
 (globalThis as any).__noticeCard = async (d: any) => (await import(dir + '/notice-card.mjs')).drawNoticeCard(d);
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
@@ -51,6 +51,7 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 (globalThis as any).__loadBotProfile = async () => { const m = await import(dir + '/botprofile.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadFest = async () => { const m = await import(dir + '/fest.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadEmoji = async () => { const m = await import(dir + '/emoji.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadMod = async () => { const m = await import(dir + '/mod.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
 // "Add to my apps" (user install): which commands work in DMs / any server, the /apps card and the runner for commands outside servers.
 try { (globalThis as any).__portable = (await import(dir + '/apps.mjs')).portableJson; } catch (e) { console.error('Apps module failed to load:', e); }

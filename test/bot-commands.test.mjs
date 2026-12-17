@@ -54,7 +54,7 @@ test('no command name is defined twice', () => {
 test('the anime-GIF commands exist and are not switched off', () => {
   const names = new Set(commandNames());
   const disabled = (app.match(/__disabledCmds = \[([^\]]*)\]/s)?.[1] || '');
-  for (const n of ['slap', 'hug', 'pat', 'kiss']) {
+  for (const n of ['slap', 'hug', 'pat', 'kiss', 'kill', 'lick']) {
     expect(names.has(n)).toBe(true);
     expect(disabled.includes(`'${n}'`)).toBe(false);
   }

@@ -14,7 +14,7 @@ import {
 import { payload } from './v2.mjs';
 
 /** Commands that work with no server data: random fun, anime GIFs and the AI. Everything else needs the bot in the server. */
-export const PORTABLE = new Set(['hug', 'slap', 'pat', 'kiss', '8ball', 'roast', 'compliment', 'ship', 'rate', 'fight', 'fact', 'joke', 'wyr', 'horoscope', 'ai', 'apps', 'help']);
+export const PORTABLE = new Set(['hug', 'slap', 'pat', 'kiss', 'kill', 'lick', '8ball', 'roast', 'compliment', 'ship', 'rate', 'fight', 'fact', 'joke', 'wyr', 'horoscope', 'ai', 'apps', 'help']);
 /** Shown on the card, in this order, when they exist. */
 const SHOWN = ['hug', 'slap', 'pat', 'kiss', '8ball', 'ai', 'ship'];
 const GUILD_INSTALL = 0, USER_INSTALL = 1;
@@ -53,7 +53,7 @@ const TXT = {
     '**Nasıl eklenir**\n1. Aşağıdaki **Uygulamalarıma ekle** düğmesine dokun.\n2. Açılan pencerede **Add to my apps** (Uygulamalarıma ekle) seçeneğini seç ve onayla.\n3. Herhangi bir DM, grup sohbeti ya da sunucuda `/` yaz: Gigglo\'nun komutları çıkar.',
   ),
   groups: [
-    { name: L('💞 Social', '💞 Sosyal'), cmds: ['hug', 'slap', 'pat', 'kiss'], desc: L('anime GIFs for your friends', 'arkadaşların için anime GIF\'leri') },
+    { name: L('💞 Social', '💞 Sosyal'), cmds: ['hug', 'slap', 'pat', 'kiss', 'kill', 'lick'], desc: L('anime GIFs for your friends', 'arkadaşların için anime GIF\'leri') },
     { name: L('🎲 Fun', '🎲 Eğlence'), cmds: ['8ball', 'roast', 'compliment', 'ship', 'rate', 'fight', 'fact', 'joke', 'wyr', 'horoscope'], desc: L('quick random fun', 'hızlı, rastgele eğlence') },
     { name: L('🤖 AI', '🤖 Yapay Zekâ'), cmds: ['ai'], desc: L('ask anything or send a screenshot: `/ai ask`', 'her şeyi sor ya da ekran görüntüsü gönder: `/ai ask`') },
   ],

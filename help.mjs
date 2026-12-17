@@ -31,7 +31,7 @@ const CATEGORIES = [
   {
     id: 'fun', emoji: '🎉', name: L('Fun & Social', 'Eğlence ve Sosyal', 'Əyləncə və Sosial'),
     desc: L('Roasts, ratings, reactions and random fun.', 'Taşlama, puanlama, tepkiler ve rastgele eğlence.', 'Zarafat, qiymətləndirmə, reaksiyalar və təsadüfi əyləncə.'),
-    cmds: ['8ball', 'choice', 'question', 'roast', 'compliment', 'ship', 'love', 'rate', 'hug', 'slap', 'pat', 'kiss', 'marry', 'divorce', 'fight',
+    cmds: ['8ball', 'choice', 'question', 'roast', 'compliment', 'ship', 'love', 'rate', 'hug', 'slap', 'pat', 'kiss', 'kill', 'lick', 'marry', 'divorce', 'fight',
       'highfive', 'iq', 'rizz', 'luck', 'power', 'vibe', 'fact', 'joke', 'dadjoke', 'wyr', 'horoscope', 'advice', 'story'],
   },
   {
@@ -71,8 +71,8 @@ const CATEGORIES = [
   },
   {
     id: 'mod', emoji: '🧹', name: L('Moderation', 'Moderasyon', 'Moderasiya'),
-    desc: L('Clean up chat and stop floods with smart rules.', 'Sohbeti temizle, flood\'u akıllı kurallarla durdur.', 'Söhbəti təmizlə, flood-u ağıllı qaydalarla dayandır.'),
-    cmds: ['purge', 'floodguard'],
+    desc: L('Ban, kick, mute, warn, cases, mod-log and chat cleanup. Right-click a person for the quick panel.', 'Yasakla, at, sustur, uyar, kayıtlar, mod-log ve sohbet temizliği. Hızlı panel için bir kişiye sağ tıkla.', 'Qadağan et, at, səssizə al, xəbərdar et, qeydlər, mod-log və söhbət təmizliyi. Sürətli panel üçün şəxsə sağ klik et.'),
+    cmds: ['ban', 'kick', 'mute', 'warn', 'mod', 'purge', 'floodguard'],
   },
   {
     id: 'settings', emoji: '⚙️', name: L('Settings', 'Ayarlar', 'Ayarlar'),
