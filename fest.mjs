@@ -254,7 +254,8 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
   const roleOf = async (guild, id) => (id ? guild.roles.cache?.get?.(id) || (await guild.roles.fetch(id).catch(() => null)) : null);
   const chanOf = async (guild, id) => (id ? guild.channels.cache?.get?.(id) || (await guild.channels.fetch(id).catch(() => null)) : null);
   const allRoleIds = (S) => [...Object.values(S.teamRoles || {}), ...Object.values(S.titleRoles || {})];
-  const welcomeCard = (lang) => card({ title: t(lang, 'wc_title', { year }), text: t(lang, 'wc_text'), footer: t(lang, 'wc_footer') });
+  const winterEmoji = () => { const e = globalThis.__pack?.pick('winter'); return e ? `${e} ` : ''; };
+  const welcomeCard = (lang) => card({ title: `${winterEmoji()}${t(lang, 'wc_title', { year })}`, text: t(lang, 'wc_text'), footer: t(lang, 'wc_footer') });
 
   let chain = Promise.resolve(); // role changes run one after the other, so Discord's rate limits are never hit in bursts
   function queueSync(gid, uid) {
@@ -429,7 +430,7 @@ export async function install(G, { store: injected, rng = Math.random, now: cloc
         : t(lang, 'hub_snowman_done'),
     ].filter((x, k, a) => x !== false && (x !== '' || (a[k - 1] !== '' && k))).join('\n');
     return card({
-      title: t(lang, 'hub_title', { year }),
+      title: `${winterEmoji()}${t(lang, 'hub_title', { year })}`,
       text: withNote(ctx, text),
       thumb: ctx.user?.displayAvatarURL?.({ size: 128 }) || undefined,
       footer: t(lang, 'hub_footer'),

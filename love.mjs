@@ -126,6 +126,8 @@ export function summarize(rows, voice, { callerIsA }) {
   return { ...view, ...calc };
 }
 
+const loveEmoji = () => { const e = globalThis.__pack?.pick('love'); return e ? `${e}\n` : ''; };
+
 /** The message for /love: one V2 card. */
 export function renderCard(lang, { me, them, stats }) {
   const footer = t(lang, 'footer', { days: WINDOW_DAYS });
@@ -148,7 +150,7 @@ export function renderCard(lang, { me, them, stats }) {
   if (stats.score < 100) fields.push({ name: t(lang, 'tip'), value: t(lang, `tip_${weakest(stats.parts)}`) });
   return card({
     title: t(lang, 'title'), accent: 0xff4d8d, footer, fields,
-    text: `<@${me}> 💗 <@${them}>\n# ${stats.score}% · ${t(lang, `tier_${tier}`)}\n\`${bar(stats.score)}\``,
+    text: `${loveEmoji()}<@${me}> 💗 <@${them}>\n# ${stats.score}% · ${t(lang, `tier_${tier}`)}\n\`${bar(stats.score)}\``,
   });
 }
 

@@ -51,6 +51,7 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 (globalThis as any).__loadBotProfile = async () => { const m = await import(dir + '/botprofile.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadFest = async () => { const m = await import(dir + '/fest.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadEmoji = async () => { const m = await import(dir + '/emoji.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadEmojiPacks = async () => { const m = await import(dir + '/emoji-packs.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadMod = async () => { const m = await import(dir + '/mod.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
 // "Add to my apps" (user install): which commands work in DMs / any server, the /apps card and the runner for commands outside servers.

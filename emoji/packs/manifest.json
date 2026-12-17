@@ -1,0 +1,338 @@
+{
+ "hug_1": {
+  "file": "hug_1.gif",
+  "animated": true
+ },
+ "hug_2": {
+  "file": "hug_2.gif",
+  "animated": true
+ },
+ "kiss_1": {
+  "file": "kiss_1.gif",
+  "animated": true
+ },
+ "kiss_2": {
+  "file": "kiss_2.gif",
+  "animated": true
+ },
+ "pat_1": {
+  "file": "pat_1.gif",
+  "animated": true
+ },
+ "bubu_sad": {
+  "file": "bubu_sad.gif",
+  "animated": true
+ },
+ "bubu_snack": {
+  "file": "bubu_snack.gif",
+  "animated": true
+ },
+ "bubu_hug": {
+  "file": "bubu_hug.gif",
+  "animated": true
+ },
+ "bubu_hop_yellow": {
+  "file": "bubu_hop_yellow.gif",
+  "animated": true
+ },
+ "bear_pumpkin": {
+  "file": "bear_pumpkin.gif",
+  "animated": true
+ },
+ "bear_bounce": {
+  "file": "bear_bounce.gif",
+  "animated": true
+ },
+ "bubu_ignore": {
+  "file": "bubu_ignore.gif",
+  "animated": true
+ },
+ "bubu_hop_blue": {
+  "file": "bubu_hop_blue.gif",
+  "animated": true
+ },
+ "panda_squishy": {
+  "file": "panda_squishy.gif",
+  "animated": true
+ },
+ "bubu_icecream": {
+  "file": "bubu_icecream.png",
+  "animated": false
+ },
+ "bubu_plain": {
+  "file": "bubu_plain.gif",
+  "animated": true
+ },
+ "love_pair": {
+  "file": "love_pair.gif",
+  "animated": true
+ },
+ "bubu_present": {
+  "file": "bubu_present.png",
+  "animated": false
+ },
+ "xmas_wink": {
+  "file": "xmas_wink.gif",
+  "animated": true
+ },
+ "panda_wizard": {
+  "file": "panda_wizard.gif",
+  "animated": true
+ },
+ "dudu_cheeks": {
+  "file": "dudu_cheeks.gif",
+  "animated": true
+ },
+ "dudu_laugh": {
+  "file": "dudu_laugh.gif",
+  "animated": true
+ },
+ "bubu_wave": {
+  "file": "bubu_wave.gif",
+  "animated": true
+ },
+ "fev_locked": {
+  "file": "fev_locked.png",
+  "animated": false
+ },
+ "fev_pinned": {
+  "file": "fev_pinned.png",
+  "animated": false
+ },
+ "starfish": {
+  "file": "starfish.png",
+  "animated": false
+ },
+ "fev_report": {
+  "file": "fev_report.png",
+  "animated": false
+ },
+ "fev_rules": {
+  "file": "fev_rules.png",
+  "animated": false
+ },
+ "fev_check": {
+  "file": "fev_check.png",
+  "animated": false
+ },
+ "white_ticket": {
+  "file": "white_ticket.png",
+  "animated": false
+ },
+ "fev_shield": {
+  "file": "fev_shield.png",
+  "animated": false
+ },
+ "fev_delete": {
+  "file": "fev_delete.png",
+  "animated": false
+ },
+ "fev_help": {
+  "file": "fev_help.png",
+  "animated": false
+ },
+ "fev_edit": {
+  "file": "fev_edit.png",
+  "animated": false
+ },
+ "white_check": {
+  "file": "white_check.png",
+  "animated": false
+ },
+ "white_megaphone": {
+  "file": "white_megaphone.png",
+  "animated": false
+ },
+ "verified_cyan": {
+  "file": "verified_cyan.png",
+  "animated": false
+ },
+ "ui_trophy": {
+  "file": "ui_trophy.png",
+  "animated": false
+ },
+ "ui_puzzlepiece": {
+  "file": "ui_puzzlepiece.png",
+  "animated": false
+ },
+ "ui_scroll": {
+  "file": "ui_scroll.png",
+  "animated": false
+ },
+ "ui_discordlogo": {
+  "file": "ui_discordlogo.png",
+  "animated": false
+ },
+ "ui_terminal": {
+  "file": "ui_terminal.png",
+  "animated": false
+ },
+ "ui_lightningbolt": {
+  "file": "ui_lightningbolt.png",
+  "animated": false
+ },
+ "ui_sparkles": {
+  "file": "ui_sparkles.png",
+  "animated": false
+ },
+ "ui_checkmarkshield": {
+  "file": "ui_checkmarkshield.png",
+  "animated": false
+ },
+ "ui_gem": {
+  "file": "ui_gem.png",
+  "animated": false
+ },
+ "ui_rightarrow": {
+  "file": "ui_rightarrow.png",
+  "animated": false
+ },
+ "ui_gamepad": {
+  "file": "ui_gamepad.png",
+  "animated": false
+ },
+ "ui_gavel": {
+  "file": "ui_gavel.png",
+  "animated": false
+ },
+ "ui_speechbubbles": {
+  "file": "ui_speechbubbles.png",
+  "animated": false
+ },
+ "ui_codebrackets": {
+  "file": "ui_codebrackets.png",
+  "animated": false
+ },
+ "ui_rocket": {
+  "file": "ui_rocket.png",
+  "animated": false
+ },
+ "ui_rightchevron": {
+  "file": "ui_rightchevron.png",
+  "animated": false
+ },
+ "ui_giftbox": {
+  "file": "ui_giftbox.png",
+  "animated": false
+ },
+ "ui_ticket": {
+  "file": "ui_ticket.png",
+  "animated": false
+ },
+ "ui_settingsgear": {
+  "file": "ui_settingsgear.png",
+  "animated": false
+ },
+ "ui_megaphone": {
+  "file": "ui_megaphone.png",
+  "animated": false
+ },
+ "ui_headset": {
+  "file": "ui_headset.png",
+  "animated": false
+ },
+ "ui_wrench": {
+  "file": "ui_wrench.png",
+  "animated": false
+ },
+ "ui_verifiedbadge": {
+  "file": "ui_verifiedbadge.png",
+  "animated": false
+ },
+ "ui_eye": {
+  "file": "ui_eye.png",
+  "animated": false
+ },
+ "ui_wumpus": {
+  "file": "ui_wumpus.png",
+  "animated": false
+ },
+ "ui_crown": {
+  "file": "ui_crown.png",
+  "animated": false
+ },
+ "ui_hashtag": {
+  "file": "ui_hashtag.png",
+  "animated": false
+ },
+ "ui_informationcircle": {
+  "file": "ui_informationcircle.png",
+  "animated": false
+ },
+ "ui_warningtriangle": {
+  "file": "ui_warningtriangle.png",
+  "animated": false
+ },
+ "ui_compass": {
+  "file": "ui_compass.png",
+  "animated": false
+ },
+ "ui_padlock": {
+  "file": "ui_padlock.png",
+  "animated": false
+ },
+ "ui_microphone": {
+  "file": "ui_microphone.png",
+  "animated": false
+ },
+ "chest_aqualagoon": {
+  "file": "chest_aqualagoon.png",
+  "animated": false
+ },
+ "chest_glaciersky": {
+  "file": "chest_glaciersky.png",
+  "animated": false
+ },
+ "chest_lilacperiwinkle": {
+  "file": "chest_lilacperiwinkle.png",
+  "animated": false
+ },
+ "chest_almondsand": {
+  "file": "chest_almondsand.png",
+  "animated": false
+ },
+ "chest_wisterialavender": {
+  "file": "chest_wisterialavender.png",
+  "animated": false
+ },
+ "chest_orchidmagenta": {
+  "file": "chest_orchidmagenta.png",
+  "animated": false
+ },
+ "chest_pistachiolime": {
+  "file": "chest_pistachiolime.png",
+  "animated": false
+ },
+ "chest_sunbeamgold": {
+  "file": "chest_sunbeamgold.png",
+  "animated": false
+ },
+ "chest_coralblush": {
+  "file": "chest_coralblush.png",
+  "animated": false
+ },
+ "chest_powderblue": {
+  "file": "chest_powderblue.png",
+  "animated": false
+ },
+ "chest_pearlcloud": {
+  "file": "chest_pearlcloud.png",
+  "animated": false
+ },
+ "chest_seafoammint": {
+  "file": "chest_seafoammint.png",
+  "animated": false
+ },
+ "chest_apricotpeach": {
+  "file": "chest_apricotpeach.png",
+  "animated": false
+ },
+ "chest_champagnecream": {
+  "file": "chest_champagnecream.png",
+  "animated": false
+ },
+ "chest_sakurarose": {
+  "file": "chest_sakurarose.png",
+  "animated": false
+ }
+}
