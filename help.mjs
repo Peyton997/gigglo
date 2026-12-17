@@ -323,11 +323,15 @@ export async function install(G) {
     });
   }
 
+  // Category icons (blurple Discord-style set from emoji-packs.mjs); the unicode emoji stays until the custom one is uploaded.
+  const CAT_ICON = { economy: 'ui_gem', luck: 'ui_ticket', brain: 'ui_puzzlepiece', fun: 'ui_sparkles', fest: 'ui_giftbox', profile: 'ui_crown', voice: 'ui_microphone', ai: 'ui_wumpus', apps: 'ui_rocket', partner: 'ui_verifiedbadge', music: 'ui_headset', protect: 'ui_checkmarkshield', mod: 'ui_gavel', settings: 'ui_settingsgear', other: 'ui_compass' };
+  const catEmoji = (c) => globalThis.__pack?.obj?.(CAT_ICON[c.id]) || c.emoji;
+
   function menuRow(shown, groups, lang, uid, current) {
     return new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder().setCustomId(`gh:c:${uid}`).setPlaceholder(pick(TXT.placeholder, lang))
         .addOptions(shown.map((c) => ({
-          label: pick(c.name, lang), value: c.id, emoji: c.emoji, default: c.id === current,
+          label: pick(c.name, lang), value: c.id, emoji: catEmoji(c), default: c.id === current,
           description: c.virtual ? pick(c.tag, lang) : `${groups.get(c.id).length} ${pick(TXT.total, lang)}`,
         }))),
     );

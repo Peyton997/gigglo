@@ -232,7 +232,7 @@ export async function install(G, opts = {}) {
     const btns = [];
     const undoLabel = { ban: 'undo_ban', mute: 'undo_mute', warn: 'undo_warn' }[action];
     if (undoLabel) btns.push(new ButtonBuilder().setCustomId(`mod:undo:${c.case_no}`).setStyle(ButtonStyle.Secondary).setLabel(t(lang, undoLabel)).setEmoji('↩️'));
-    btns.push(new ButtonBuilder().setCustomId(`mod:hist:${target.id}`).setStyle(ButtonStyle.Secondary).setLabel(t(lang, 'history')).setEmoji('📜'));
+    btns.push(new ButtonBuilder().setCustomId(`mod:hist:${target.id}`).setStyle(ButtonStyle.Secondary).setLabel(t(lang, 'history')).setEmoji(globalThis.__pack?.obj?.('fev_rules') || '📜'));
     box.addSeparatorComponents(sep()).addActionRowComponents(new ActionRowBuilder().addComponents(...btns));
     const out = payload(box, false);
     if (png) out.files = [new AttachmentBuilder(png, { name: 'mod.png' })];
@@ -291,12 +291,13 @@ export async function install(G, opts = {}) {
     const rows = [];
     const b1 = [];
     const B = (id, label, style, emoji) => new ButtonBuilder().setCustomId(id).setStyle(style).setLabel(label).setEmoji(emoji);
-    if (hasPerm(i, 'mod') && member) b1.push(B(`mod:p:warn:${user.id}`, t(lang, 'b_warn'), ButtonStyle.Secondary, '⚠️'));
+    const E = (key, fallback) => globalThis.__pack?.obj?.(key) || fallback;
+    if (hasPerm(i, 'mod') && member) b1.push(B(`mod:p:warn:${user.id}`, t(lang, 'b_warn'), ButtonStyle.Secondary, E('fev_report', '⚠️')));
     if (hasPerm(i, 'kick') && member) b1.push(B(`mod:p:kick:${user.id}`, t(lang, 'b_kick'), ButtonStyle.Secondary, '👢'));
     if (hasPerm(i, 'ban')) b1.push(B(`mod:p:ban:${user.id}`, t(lang, 'b_ban'), ButtonStyle.Danger, '🔨'));
     if (muted && hasPerm(i, 'mod')) b1.push(B(`mod:p:unmute:${user.id}`, t(lang, 'b_unmute'), ButtonStyle.Success, '🔊'));
     if (banned && hasPerm(i, 'ban')) b1.push(B(`mod:p:unban:${user.id}`, t(lang, 'b_unban'), ButtonStyle.Success, '🕊️'));
-    b1.push(B(`mod:hist:${user.id}`, t(lang, 'history'), ButtonStyle.Secondary, '📜'));
+    b1.push(B(`mod:hist:${user.id}`, t(lang, 'history'), ButtonStyle.Secondary, E('fev_rules', '📜')));
     rows.push(new ActionRowBuilder().addComponents(...b1.slice(0, 5)));
     if (hasPerm(i, 'mod') && member && !muted) {
       rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mod:ms:${user.id}`).setPlaceholder(t(lang, 'm_for'))

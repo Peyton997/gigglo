@@ -145,6 +145,15 @@ Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 �
 - If anything fails (rate limit, offline) the unicode emojis simply stay. `GG_EMOJI=0` switches the whole thing off.
 - Change the art in `emoji-art.mjs`, run `bun run emoji:build` (add a path to also get a preview sheet), delete the old emoji of that name in the Developer Portal (Emojis tab) and redeploy.
 
+
+### Emoji packs (`emoji-packs.mjs`)
+84 more emojis in `emoji/packs/` (list: `manifest.json`): animated hug / kiss / pat, Bubu & Dudu, blurple Discord-style UI icons, Discord utility icons and 15 pastel treasure chests. They are uploaded once as application emojis named `ggp_<name>` (the first start uploads them in the background, so they show up a few minutes later; a failed upload is retried at the next start). Until an emoji exists nothing changes in the messages. `EMOJI_PACKS=0` switches it off.
+- `/hug` `/kiss` `/pat`: a random animated emoji above the card (alone in the message, so Discord shows it big).
+- `/daily`: a pastel chest in the title, a different colour for every streak day.
+- `/love`: Bubu & Dudu above the hearts. Winter Fest hub and welcome card: a winter Bubu in the title.
+- `/help`: the category menu uses the blurple icons. Moderation panel and result card: report/rules icons on Warn and History.
+- Other modules can use `globalThis.__pack.str(key)`, `.obj(key)` (buttons/menus), `.pick(group)`, `.chest(n)`.
+
 ## Message layout (Components V2) and transparent look
 
 - `v2.mjs` has `card({ title, text, thumb, fields, rows, footer })`: one container with no stripe colour, so it blends into the chat background. The music panel, the pick menu, `/queue` and `/help` use it. A V2 message cannot carry `content` or embeds, and the flag can never be removed from it, so every later edit of such a message must be V2 too (`plain(text)` for short texts).
