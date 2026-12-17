@@ -44,7 +44,7 @@ describe('registration', () => {
     const starts = [...src.matchAll(/\bb\(\{data:new w\(\)\.setName\("([\w-]+)"\)/g)].map((m) => ({ at: m.index, name: m[1] }));
     starts.push({ at: src.length, name: 'END' });
     // pat and kiss come from a loop; their code runs until the next definition too
-    const loop = src.indexOf('for(const k of["pat","kiss"])b({');
+    const loop = src.indexOf('for(const k of["pat","kiss","kill","lick"])b({');
     const blocks = starts.slice(0, -1).map((s, i) => ({ name: s.name, code: src.slice(s.at, starts[i + 1].at) }));
     blocks.push({ name: 'pat', code: src.slice(loop, src.indexOf('const A=new Map', loop)) });
     expect(blocks.at(-1).code.length).toBeGreaterThan(300);

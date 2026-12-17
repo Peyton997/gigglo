@@ -12,6 +12,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
+| `mod.mjs`, `mod-core.mjs`, `mod-card.mjs` | Moderation: `/ban /kick /mute /warn` + `/mod` (panel, unban, unmute, history, case, unwarn, slowmode, lock, unlock, nick, role, config) and the right-click menus **Moderate** and **Delete & warn**. Tests: `bun test test/mod-core.test.mjs test/mod.test.mjs`. |
 | `purge.mjs` | `/purge` chat cleaning with filters and confirmation. Tests: `bun test test/purge.test.mjs`. |
 | `voice.mjs` + `voice-panel.mjs` | Voice Arena (`/voice`): voice XP, levels, streaks, quests, mystery drops, happy hours, live board, weekly server goal, and the admin settings menu. Tests: `bun test test/voice.test.mjs`. |
 | `voice-clans.mjs` | Voice Arena Clan War (weekly team race, champion role, coin prize) and `/voice duel` (coin-staked voice time duels). |
@@ -68,6 +69,14 @@ Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, s
 - Looks through the latest 1000 messages for matches, skips pinned messages, and never touches messages older than 14 days (Discord cannot bulk delete them).
 - More than 100 matches ask for confirmation first (Delete / Cancel, only the person who ran it can press them). The result is shown only to you.
 
+### Moderation (`/ban /kick /mute /warn /mod`)
+- Every action is a numbered **case** (tables `mod_cases`, `mod_config`, `mod_tasks`, created automatically). The result is a banner card with **Undo** and **History** buttons; the person can be told by DM and every case can go to a mod-log channel.
+- Quick use: right-click a person → **Apps → Moderate** opens a panel (Warn / Kick / Ban buttons with a reason box, a "mute for…" menu, history). Right-click a message → **Delete & warn**. `/mute duration:` and `/ban duration:` suggest `10m`, `1h`, `1d`… and accept things like `1h30m`, `2d`, `1w` (mute max 28 days; a ban with a length ends by itself, checked every minute).
+- Safety: nobody can act on themselves, the bot, the server owner or someone whose highest role is not below theirs **and** the bot's; administrators cannot be muted (Discord rule); the moderator's own permission is re-checked on every button.
+- Warnings add up: `/mod config mute_at:3 mute_minutes:60 ban_at:0` (defaults: mute at 3 warnings for 60 min, never ban). `/mod unwarn` removes one warning (case number) or all of a person.
+- Needed bot permissions: Ban Members, Kick Members, Timeout Members; Manage Channels / Nicknames / Roles for `/mod slowmode|lock|unlock|nick|role`. The bot's role must be above the people it moderates.
+- Discord allows 100 slash commands: with these five Gigglo uses 99 (`/kill` and `/lick` included). Add new features as sub-commands.
+
 ### Mines
 `/mines bet:<n> [size] [mines]` is an interactive game: click tiles on a button grid, every safe 💎 raises the multiplier, a 💣 ends the game and **Cash Out** takes the win.
 - **Default is the classic 3×3** (2 mines). `size:hard` gives 4×4 (4 mines), `size:extreme` gives 5×4 (6 mines); `mines:` sets your own number of mines (more mines = more risk and payout).
@@ -122,7 +131,7 @@ Off by default. Turn it on per server with `/ai-guard mode` and pick *alert* (re
 People can add Gigglo to their own Discord account ("Add to my apps") and use a few commands in DMs, group chats and servers that do not have the bot. `/apps` (also **/help → My Apps**) shows a card that explains it, with the install button; `/help` outside a server shows the same card.
 
 - **One-time setup in the Discord Developer Portal**: your application → **Installation** → under *Installation Contexts* tick **User Install**, and make sure the default install settings list the `applications.commands` scope. Without this the button opens but Discord refuses the install. The bot registers its commands with user-install support on every start (if Discord rejects the new fields it registers them the old way and logs `[apps] registering with user-install fields failed`).
-- **What works there**: `/hug /slap /pat /kiss /8ball /roast /compliment /ship /rate /fight /fact /joke /wyr /horoscope /ai ask /ai reset /apps` (list: `PORTABLE` in `apps.mjs`). They only get the command itself (the people picked, the question, an attachment), never the chat. Every other command stays server-only (`contexts: [Guild]`) and is not even offered outside servers. Switch-offs set by the bot owner still apply.
+- **What works there**: `/hug /slap /pat /kiss /kill /lick /8ball /roast /compliment /ship /rate /fight /fact /joke /wyr /horoscope /ai ask /ai reset /apps` (list: `PORTABLE` in `apps.mjs`). They only get the command itself (the people picked, the question, an attachment), never the chat. Every other command stays server-only (`contexts: [Guild]`) and is not even offered outside servers. Switch-offs set by the bot owner still apply.
 - **Language** outside a server: the person's Discord language (Turkish → Turkish, anything else → English). Inside a server that has the bot, the server setting is used as before.
 - `BOT_INVITE_URL` (optional): a Discord invite link; when set, the card also gets an **Add to a server** button.
 - To make another command portable: it must only use `e.options`, `e.user`, `e.reply/followUp` and `e.guildId` for settings (never `e.guild`, `e.member`, `e.channel`); add its name to `PORTABLE`. `test/apps.test.mjs` fails if a portable command touches those.
