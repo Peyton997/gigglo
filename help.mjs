@@ -60,6 +60,11 @@ const CATEGORIES = [
     cmds: ['apps'],
   },
   {
+    id: 'partner', virtual: true, emoji: '🛍️', name: L('Partner', 'Partner', 'Partner'),
+    desc: L('Our partner: Kafkaz Shop, an official digital store.', 'Our partner: Kafkaz Shop, an official digital store.', 'Our partner: Kafkaz Shop, an official digital store.'),
+    tag: L('Kafkaz Shop', 'Kafkaz Shop', 'Kafkaz Shop'), cmds: [],
+  },
+  {
     id: 'music', emoji: '🎵', name: L('Music', 'Müzik', 'Musiqi'),
     desc: L('Play songs in your voice channel.', 'Ses kanalında şarkı çal.', 'Səs kanalında mahnı oxut.'),
     cmds: ['play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'loop', 'volume', 'disconnect'],
@@ -206,10 +211,13 @@ export async function install(G) {
     return groups;
   }
 
+  // Categories with commands, plus the virtual partner page while its hook exists.
+  const visibleCategories = (groups) => CATEGORIES.filter((c) => groups.get(c.id).length || (c.virtual && globalThis.__partnerPage));
+
   async function homePayload(gid, uid, canSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();
-    const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
+    const shown = visibleCategories(groups);
     const total = shown.reduce((n, c) => n + groups.get(c.id).length, 0);
     const all = new Set([...groups.values()].flat().map((c) => c.name));
     return card({
@@ -276,31 +284,34 @@ export async function install(G) {
   }
 
   // The My Apps page: banner, how to add Gigglo to your own account, what works there and the link buttons.
-  async function appsPagePayload(uid, lang, shown, groups, cat) {
-    const page = await globalThis.__appsPage?.(lang);
+  async function pagePayload(page, file, uid, lang, shown, groups, cat) {
     if (!page) return null;
     const td = (t) => new TextDisplayBuilder().setContent(t.length > 1900 ? `${t.slice(0, 1899)}…` : t);
     const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
     const c = new ContainerBuilder();
-    if (page.png) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://apps.png')));
+    if (page.png) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${file}.png`)));
     page.blocks.forEach((t, i) => { if (i) c.addSeparatorComponents(sep()); c.addTextDisplayComponents(td(t)); });
     const buttons = buttonRow(lang, uid, false, false);
     if (page.buttons.length) buttons.addComponents(...page.buttons);
     c.addSeparatorComponents(sep()).addActionRowComponents(menuRow(shown, groups, lang, uid, cat.id), buttons);
     c.addSeparatorComponents(sep()).addTextDisplayComponents(td(`-# ${page.footer}`));
     const out = payload(c);
-    if (page.png) out.files = [new AttachmentBuilder(page.png, { name: 'apps.png' })];
+    if (page.png) out.files = [new AttachmentBuilder(page.png, { name: `${file}.png` })];
     return out;
   }
+
+  const appsPagePayload = async (uid, lang, shown, groups, cat) => pagePayload(await globalThis.__appsPage?.(lang), 'apps', uid, lang, shown, groups, cat);
+  const partnerPagePayload = async (uid, lang, shown, groups, cat) => pagePayload(await globalThis.__partnerPage?.(lang), 'partner', uid, lang, shown, groups, cat);
 
   async function categoryPayload(gid, uid, catId, canSetup = false, canVoiceSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();
-    const shown = CATEGORIES.filter((c) => groups.get(c.id).length);
+    const shown = visibleCategories(groups);
     const cat = shown.find((c) => c.id === catId);
     if (!cat) return homePayload(gid, uid, canSetup);
     if (cat.id === 'voice') { const v = await voicePayload(gid, uid, lang, shown, groups, cat, canVoiceSetup); if (v) return v; }
     if (cat.id === 'apps') { const a = await appsPagePayload(uid, lang, shown, groups, cat).catch((e) => { console.error('[help] apps page failed:', e?.message || e); return null; }); if (a) return a; }
+    if (cat.id === 'partner') { const p = await partnerPagePayload(uid, lang, shown, groups, cat).catch((e) => { console.error('[help] partner page failed:', e?.message || e); return null; }); return p || homePayload(gid, uid, canSetup); }
     const list = groups.get(cat.id);
     let body = '';
     for (const c of list) { const l = lineOf(c); if ((body + l).length > 3300) { body += '…'; break; } body += `${l}\n`; }
@@ -317,7 +328,7 @@ export async function install(G) {
       new StringSelectMenuBuilder().setCustomId(`gh:c:${uid}`).setPlaceholder(pick(TXT.placeholder, lang))
         .addOptions(shown.map((c) => ({
           label: pick(c.name, lang), value: c.id, emoji: c.emoji, default: c.id === current,
-          description: `${groups.get(c.id).length} ${pick(TXT.total, lang)}`,
+          description: c.virtual ? pick(c.tag, lang) : `${groups.get(c.id).length} ${pick(TXT.total, lang)}`,
         }))),
     );
   }
