@@ -48,6 +48,7 @@ const SCHEMA = {
   'automod.links.enabled': S('Link filter', 'bool'),
   'automod.links.builtinAllow': S('Allow well-known sites (GitHub, YouTube, Wikipedia, ...)', 'bool'),
   'automod.links.blockInvites': S('Block other servers\' invites', 'bool'),
+  'automod.links.smart': S('Smart link check (look unknown links up instead of blocking them)', 'bool'),
   'automod.links.newMemberHours': S('New member link ban (hours, 0=off)', 'int', { min: 0, max: 168 }),
   'automod.ads.enabled': S('Advertising filter', 'bool'),
   'automod.spam.enabled': S('Spam/flood filter', 'bool'),

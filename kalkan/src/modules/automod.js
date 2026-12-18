@@ -67,6 +67,7 @@ function messageParts(message) {
 }
 
 const MAX_RESOLVE = 3; // short links resolved per message (each one is an outbound request)
+const MAX_ASSESS = 3; // unknown links looked up per message (reputation checks are outbound requests too)
 
 /**
  * Mesajı değerlendirir, yan etki yapmaz (yalnızca sayaçları günceller).
@@ -88,7 +89,13 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
   const roleFree = (cfg.files.allowRoles || []).some((r) => member.roles && member.roles.cache && member.roles.cache.has(r));
   const fileFree = (cfg.files.trustedFree !== false && ctx.isTrusted(guild, member.id)) || roleFree;
   if (cfg.modules.files && parts.attachments.length) {
-    for (const f of files.inspect(message, cfg, { memberAgeHours: ageHours, allowAll: fileFree, attachments: parts.attachments })) add(f);
+    const fileFindings = files.inspect(message, cfg, { memberAgeHours: ageHours, allowAll: fileFree, attachments: parts.attachments });
+    for (const f of fileFindings) add(f);
+    // Attachments the extension rules allow: still refuse a file whose hash is already known to be malicious.
+    if (!fileFindings.length && !exempt && am.links.smart !== false && ctx.reputation) {
+      const left = parts.attachments.filter((a) => !fileFindings.some((f) => f.file && f.file.url === a.url));
+      for (const f of await require('./reputation').scanAttachments(ctx, left, cfg, { skip: fileFree })) add(f);
+    }
   }
 
   // 2) Gizli anahtar sızıntısı (herkes için; mağdur cezalandırılmaz)
@@ -114,7 +121,9 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
     };
     const resolver = ctx.linkResolver || L.resolveShortener;
     let resolved = 0;
+    let assessed = 0;
     for (const info of urls) {
+      let target = info;
       let c = L.classify(info, linkOpts);
       if (c.action === 'resolve' && ++resolved > MAX_RESOLVE) {
         c = { action: 'block', type: 'shortener', detail: tx('Too many short links in one message') };
@@ -123,13 +132,23 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
         const fi = final ? L.parse(final) : null;
         if (!fi) c = { action: 'block', type: 'shortener', detail: tx('Short link could not be resolved') };
         else {
+          target = fi;
           c = L.classify(fi, linkOpts);
           if (c.action === 'resolve') c = { action: 'block', type: 'shortener', detail: tx('Nested short link') };
         }
       }
+      // Smart link check: an unknown address is looked up (threat feeds, domain age, lookalike, VirusTotal / Safe Browsing)
+      // instead of being blocked blindly. Only positive evidence ("clean") lets it through; "unknown" stays blocked.
+      if (c.action === 'block' && (c.type === 'unknown' || c.type === 'unknown-media') && ctx.reputation && am.links.smart !== false
+        && !exempt && am.links.enabled && ++assessed <= MAX_ASSESS) {
+        const r = await ctx.reputation.assess(target);
+        if (r.verdict === 'bad') c = { action: 'block', type: 'scam', detail: ctx.reputation.describe(r), severity: 'high' };
+        else if (r.verdict === 'suspicious') c = { ...c, detail: ctx.reputation.describe(r) };
+        else if (r.verdict === 'clean') c = { action: 'allow', type: 'verified-link' };
+      }
       const shown = defang(`${info.hostBare}${info.path}`).slice(0, 80);
       if (c.action === 'allow') {
-        if (c.type === 'allowed-domain' && !exempt && am.links.newMemberHours > 0 && ageHours < am.links.newMemberHours) {
+        if ((c.type === 'allowed-domain' || c.type === 'verified-link') && !exempt && am.links.newMemberHours > 0 && ageHours < am.links.newMemberHours) {
           add({ rule: 'link', soft: true, detail: tx('New members cannot post links: {shown}', { shown }) });
         }
         continue;
