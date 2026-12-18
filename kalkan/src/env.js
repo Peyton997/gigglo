@@ -45,6 +45,10 @@ const env = {
   anthropicModel: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
   blocklistUrl: process.env.BLOCKLIST_URL || '',
   scamListUrl: process.env.SCAM_LIST_URL || '',
+  // Link/file reputation (modules/reputation.js): REPUTATION=0 turns it off, REPUTATION_FEEDS = comma-separated feed URLs (0 = none)
+  repEnabled: !/^(0|false|no|off)$/i.test(process.env.REPUTATION || '1'),
+  repFeeds: process.env.REPUTATION_FEEDS === undefined ? null : csv(process.env.REPUTATION_FEEDS).filter((u) => /^https:\/\//i.test(u)),
+  gsbKey: process.env.GOOGLE_SAFE_BROWSING_KEY || '',
   botName: process.env.BOT_NAME || 'Kalkan',
   guildIds: csv(process.env.GUILD_IDS),
 };

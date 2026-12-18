@@ -26,7 +26,7 @@ const BASE = {
 const PRESETS = {
   gentle: {
     ...BASE,
-    'automod.profanity.enabled': false, 'automod.links.blockInvites': false, 'automod.links.newMemberHours': 0,
+    'automod.profanity.enabled': false, 'automod.links.blockInvites': false, 'automod.links.newMemberHours': 0, 'automod.links.smart': true,
     'automod.ads.enabled': false, 'automod.spam.enabled': false,
     'raid.minAccountAgeDays': 3, 'raid.newAccountAction': 'flag', 'raid.joinThreshold': 8,
     'antinuke.thresholds.channelDelete': 3, 'antinuke.thresholds.roleDelete': 3, 'antinuke.thresholds.ban': 3, 'antinuke.thresholds.kick': 4,
@@ -34,7 +34,7 @@ const PRESETS = {
   },
   balanced: {
     ...BASE,
-    'automod.profanity.enabled': false, 'automod.links.blockInvites': true, 'automod.links.newMemberHours': 0,
+    'automod.profanity.enabled': false, 'automod.links.blockInvites': true, 'automod.links.newMemberHours': 0, 'automod.links.smart': true,
     'automod.ads.enabled': false, 'automod.spam.enabled': true,
     'raid.minAccountAgeDays': 3, 'raid.newAccountAction': 'flag', 'raid.joinThreshold': 8,
     'antinuke.thresholds.channelDelete': 3, 'antinuke.thresholds.roleDelete': 3, 'antinuke.thresholds.ban': 3, 'antinuke.thresholds.kick': 4,
@@ -42,7 +42,7 @@ const PRESETS = {
   },
   strict: {
     ...BASE,
-    'automod.profanity.enabled': true, 'automod.links.blockInvites': true, 'automod.links.newMemberHours': 24,
+    'automod.profanity.enabled': true, 'automod.links.blockInvites': true, 'automod.links.newMemberHours': 24, 'automod.links.smart': false,
     'automod.ads.enabled': true, 'automod.spam.enabled': true,
     'raid.minAccountAgeDays': 7, 'raid.newAccountAction': 'timeout', 'raid.joinThreshold': 6,
     'antinuke.thresholds.channelDelete': 2, 'antinuke.thresholds.roleDelete': 2, 'antinuke.thresholds.ban': 2, 'antinuke.thresholds.kick': 3,
@@ -64,6 +64,7 @@ const presetBlurb = (id) => ({
 const ORDERED = { 'raid.newAccountAction': ['off', 'flag', 'timeout', 'kick'], 'automod.profanity.level': ['light', 'medium', 'strict'], 'roleGuard.mode': ['off', 'revert'] };
 const LOWER_IS_STRICTER = (k) => k.startsWith('antinuke.thresholds.') || k === 'raid.joinThreshold' || k === 'risk.alertAt' || k === 'risk.containAt';
 function strictness(key, v) {
+  if (key === 'automod.links.smart') return v ? 0 : 1; // smart link check lets verified unknown links through: OFF is the stricter side
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (ORDERED[key]) return ORDERED[key].indexOf(v);
   if (typeof v === 'number') return LOWER_IS_STRICTER(key) ? -v : v;

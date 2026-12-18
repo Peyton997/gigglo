@@ -156,6 +156,7 @@ async function main() {
       ['oauth', () => ctx.oauth && ctx.oauth.start()],
       ['backup', () => ctx.backup && ctx.backup.autoTick()],
       ['blocklist', () => ctx.blocklist && Promise.all([ctx.blocklist.syncRemote(), ctx.blocklist.syncScam()])],
+      ['reputation', () => { if (ctx.reputation) ctx.reputation.syncFeeds().catch(() => {}); }], // runs in the background (large downloads)
     ]) {
       try { await fn(); } catch (e) { log.error(`startup task (${label}):`, e); }
     }
