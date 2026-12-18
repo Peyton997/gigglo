@@ -111,6 +111,13 @@ function createContext({ client, env, store, events, log }) {
       return cfg.exemptRoles.some((r) => member.roles && member.roles.cache && member.roles.cache.has(r));
     },
 
+    // Like isExempt, but also true inside an exempt channel (or a channel whose category / parent channel is exempt).
+    isExemptIn(guild, member, channel) {
+      if (ctx.isExempt(guild, member)) return true;
+      const list = ctx.gcfg(guild.id).exemptChannels || [];
+      return !!channel && list.length > 0 && [channel.id, channel.parentId].some((c) => c && list.includes(c));
+    },
+
     isNight: (gid) => inNightWindow(ctx.gcfg(gid).night),
 
     stat(gid, key, n = 1) {

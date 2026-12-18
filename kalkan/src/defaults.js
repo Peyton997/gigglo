@@ -12,6 +12,7 @@ const DEFAULTS = {
   trusted: [],
   allowedBots: [], // yetkisiz bot ekleme korumasından muaf bot kimlikleri
   exemptRoles: [],
+  exemptChannels: [], // chat filters are off in these channels / categories (File rules keep their own lists)
   modules: {
     antinuke: true, automod: true, files: true, secrets: true, honeypot: true, raid: true,
     roleGuard: true, risk: true, watchlist: true, blocklist: true, autoBackup: true, weeklyReport: true,
@@ -21,7 +22,7 @@ const DEFAULTS = {
   },
   automod: {
     profanity: { enabled: true, level: 'medium', custom: [], allow: [] },
-    links: { enabled: true, allowDomains: [], builtinAllow: true, blockInvites: true, allowInviteCodes: [], scamHosts: [], newMemberHours: 0, smart: true },
+    links: { enabled: true, allowDomains: [], builtinAllow: true, blockInvites: true, allowInviteCodes: [], scamHosts: [], newMemberHours: 0, smart: true, allowRoles: [], allowChannels: [] },
     ads: { enabled: true, selfDomains: [] },
     spam: {
       enabled: true,

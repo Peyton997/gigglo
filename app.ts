@@ -30,6 +30,7 @@ const dir = import.meta.dir;
 setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['slap', 'hug', 'pat', 'kiss', 'kill', 'lick'])).catch(() => {}); }, 8000).unref?.();
 (globalThis as any).__guardCard = async (d: any) => (await import(dir + '/guard-card.mjs')).drawGuardCard(d);
 (globalThis as any).__noticeCard = async (d: any) => (await import(dir + '/notice-card.mjs')).drawNoticeCard(d);
+(globalThis as any).__exemptCard = async (d: any) => (await import(dir + '/exempt-card.mjs')).drawExemptCard(d);
 (globalThis as any).__loadMusic = () => import(dir + '/music.mjs');
 // Commands switched off for this server setup (code stays in bot.tsx; delete a name here to bring it back).
 (globalThis as any).__disabledCmds = [
