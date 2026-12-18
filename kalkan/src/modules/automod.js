@@ -79,7 +79,11 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
   const am = cfg.automod;
   const parts = messageParts(message);
   const content = parts.text;
-  const exempt = ctx.isExempt(guild, member);
+  const chan = { id: message.channelId, parentId: message.channel && message.channel.parentId };
+  const exempt = ctx.isExemptIn(guild, member, chan);
+  // Staff roles / channels that may post links: only the link rules are lifted (scam, executable, IP and look-alike links stay blocked).
+  const hasRole = (list) => (list || []).some((r) => member.roles && member.roles.cache && member.roles.cache.has(r));
+  const linkFree = hasRole(am.links.allowRoles) || (am.links.allowChannels || []).some((c) => c === chan.id || c === chan.parentId);
   const ageHours = member.joinedTimestamp ? (Date.now() - member.joinedTimestamp) / 3600e3 : Infinity;
   const findings = [];
   const add = (f) => findings.push({ del: true, points: 1, severity: 'low', ...f });
@@ -140,7 +144,7 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       // Smart link check: an unknown address is looked up (threat feeds, domain age, lookalike, VirusTotal / Safe Browsing)
       // instead of being blocked blindly. Only positive evidence ("clean") lets it through; "unknown" stays blocked.
       if (c.action === 'block' && (c.type === 'unknown' || c.type === 'unknown-media') && ctx.reputation && am.links.smart !== false
-        && !exempt && am.links.enabled && ++assessed <= MAX_ASSESS) {
+        && !exempt && !linkFree && am.links.enabled && ++assessed <= MAX_ASSESS) {
         const r = await ctx.reputation.assess(target);
         if (r.verdict === 'bad') c = { action: 'block', type: 'scam', detail: ctx.reputation.describe(r), severity: 'high' };
         else if (r.verdict === 'suspicious') c = { ...c, detail: ctx.reputation.describe(r) };
@@ -148,7 +152,7 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
       }
       const shown = defang(`${info.hostBare}${info.path}`).slice(0, 80);
       if (c.action === 'allow') {
-        if ((c.type === 'allowed-domain' || c.type === 'verified-link') && !exempt && am.links.newMemberHours > 0 && ageHours < am.links.newMemberHours) {
+        if ((c.type === 'allowed-domain' || c.type === 'verified-link') && !exempt && !linkFree && am.links.newMemberHours > 0 && ageHours < am.links.newMemberHours) {
           add({ rule: 'link', soft: true, detail: tx('New members cannot post links: {shown}', { shown }) });
         }
         continue;
@@ -160,12 +164,12 @@ async function evaluate(ctx, message, member, { edited = false } = {}) {
           rule: isExec ? 'executable' : 'scam', severity: 'high',
           detail: `${c.detail}: ${shown}`, minStep: isExec ? 'warn' : 'timeout:1h',
         });
-      } else if (!exempt && am.links.enabled) {
+      } else if (!exempt && !linkFree && am.links.enabled) {
         add({ rule: c.type === 'invite' ? 'invite' : 'link', soft: c.type !== 'invite', detail: `${c.detail}: ${shown}` });
       }
     }
     // Gizlenmiş davet kodları (örn. "discord . gg / abc")
-    if (!exempt && am.links.enabled && am.links.blockInvites && !findings.some((f) => f.rule === 'invite')) {
+    if (!exempt && !linkFree && am.links.enabled && am.links.blockInvites && !findings.some((f) => f.rule === 'invite')) {
       const own = (am.links.allowInviteCodes || []).map((x) => x.toLowerCase());
       if (L.inviteCodes(content).some((c) => !own.includes(c))) add({ rule: 'invite', detail: tx('Obfuscated Discord invite') });
     }

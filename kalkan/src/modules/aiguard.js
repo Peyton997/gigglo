@@ -182,7 +182,7 @@ function init(ctx) {
 
   /* ---- mesaj ---- */
   async function scanMessage(message, member, res, cfg) {
-    const exempt = ctx.isExempt(message.guild, member);
+    const exempt = ctx.isExemptIn(message.guild, member, { id: message.channelId, parentId: message.channel && message.channel.parentId });
     const s = messageScore(message, member, res, exempt);
     if (s.score < s.need) return;
     const text = String(message.content || '');

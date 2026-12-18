@@ -410,3 +410,180 @@ test('Guard Setup home: the Owner alerts entry appears for editors when the modu
     assert.ok(!ids(viewOnly).some((x) => x.startsWith('nt:')), 'view-only members do not see it');
   } finally { s.h.cleanup(); }
 });
+
+// ---- exemptions -------------------------------------------------------------------------------------------------
+const ROLE_A = '810000000000000011';
+const ROLE_B = '810000000000000012';
+function exSetup(opts) {
+  const s = setup(opts);
+  for (const id of [ROLE_A, ROLE_B]) s.guild.roles.cache.set(id, fakeRole(id, { name: `r${id.slice(-2)}` }));
+  const cat = fakeChannel('830000000000000001', 'Staff', { type: ChannelType.GuildCategory });
+  const txt = fakeChannel('830000000000000002', 'chat', { type: ChannelType.GuildText });
+  const vc = fakeChannel('830000000000000003', 'voice-only-stage', { type: ChannelType.GuildStageVoice });
+  const dm = fakeChannel('830000000000000004', 'weird', { type: ChannelType.DM });
+  for (const c of [cat, txt, vc, dm]) s.guild.channels.cache.set(c.id, c);
+  s.modals = [];
+  const modalPress = async (customId, value, userId = SERVER_OWNER) => {
+    s.out.length = 0;
+    const i = {
+      customId, guild: s.guild, guildId: s.guild.id, user: { id: userId, username: 'u' }, deferred: false, replied: false,
+      memberPermissions: { has: (p) => p === PermissionFlagsBits.ManageGuild },
+      isAutocomplete: () => false, isChatInputCommand: () => false, isUserContextMenuCommand: () => false, isMessageContextMenuCommand: () => false,
+      isButton: () => false, isStringSelectMenu: () => false, isAnySelectMenu: () => false, isModalSubmit: () => true, inGuild: () => true,
+      fields: { getTextInputValue: () => value },
+      deferUpdate: async () => { i.deferred = true; }, editReply: async (p) => { s.out.push(p); }, reply: async (p) => { s.out.push({ direct: p }); },
+    };
+    await s.h.ctx.router.dispatch(s.h.ctx, i);
+    return s.out[s.out.length - 1];
+  };
+  return { ...s, cat, txt, vc, dm, modalPress };
+}
+
+test('exemptions: home links to the hub, hub shows the five areas with a banner, in both languages', async () => {
+  for (const locale of ['tr', 'en']) {
+    const s = exSetup({ locale });
+    try {
+      assert.ok(ids(await open(s)).includes(`gs:exo:${SERVER_OWNER}`));
+      let seen;
+      globalThis.__exemptCard = async (d) => { seen = d; return Buffer.from([0x89, 0x50, 0x4e, 0x47]); };
+      s.cfg.exemptRoles = [ROLE_A];
+      s.cfg.automod.links.allowDomains = ['a.com', 'b.com'];
+      const p = await s.press(`gs:exo:${SERVER_OWNER}`);
+      assert.equal(p.files.length, 1);
+      assert.deepEqual(seen.tiles.map((t) => [t.key, t.count]), [['roles', 1], ['channels', 0], ['links', 2], ['files', 0], ['trusted', 0]]);
+      const t = text(p);
+      for (const w of (locale === 'tr' ? ['Muaf roller', 'Muaf kanallar', 'Link izinleri', 'Dosya izinleri', 'Güvenilir kişiler'] : ['Exempt roles', 'Exempt channels', 'Link permissions', 'File permissions', 'Trusted people'])) assert.ok(t.includes(w), w);
+      for (const pg of ['exr', 'exc', 'exl', 'exf', 'ext']) assert.ok(ids(p).includes(`gs:go:${SERVER_OWNER}:${pg}`), pg);
+      globalThis.__exemptCard = async () => { throw new Error('boom'); };
+      const q = await s.press(`gs:exo:${SERVER_OWNER}`);
+      assert.equal(q.files.length, 0);
+      assert.match(text(q), locale === 'tr' ? /Muafiyetler/ : /Exemptions/);
+    } finally { delete globalThis.__exemptCard; s.h.cleanup(); }
+  }
+});
+
+test('exemptions: every page stays within Discord limits even when every list is full', async () => {
+  for (const locale of ['tr', 'en']) {
+    const s = exSetup({ locale });
+    try {
+      const many = (n, base) => Array.from({ length: n }, (_, i) => `${base}${String(i).padStart(2, '0')}`);
+      s.cfg.exemptRoles = many(20, '81000000000000'); s.cfg.exemptChannels = many(20, '83000000000000');
+      s.cfg.trusted = many(15, '90000000000000');
+      s.cfg.automod.links.allowRoles = many(20, '81000000000000'); s.cfg.automod.links.allowChannels = many(20, '83000000000000');
+      s.cfg.automod.links.allowDomains = many(60, 'long-domain-name-number-').map((x) => `${x}.example.com`);
+      s.cfg.automod.links.allowInviteCodes = many(40, 'invitecode');
+      s.cfg.files.allowRoles = many(20, '81000000000000'); s.cfg.files.allowChannels = many(20, '83000000000000'); s.cfg.files.allowExt = many(30, 'e').map((x) => x.slice(0, 5));
+      for (const page of ['ex', 'exr', 'exc', 'exl', 'exf', 'ext']) {
+        const p = await s.press(`gs:go:${SERVER_OWNER}:${page}`);
+        assert.ok(p && !p.direct, page);
+        assert.ok(count(p) <= 40, `${locale}/${page}: ${count(p)}`);
+        assert.ok(text(p).length < 3900, `${locale}/${page}: text ${text(p).length}`);
+        for (const id of ids(p)) assert.ok(id.length <= 100, id);
+        walk(json(p)[0], (x) => {
+          if (x.type === 3) assert.ok(x.options.length >= 1 && x.options.length <= 25 && (x.placeholder || '').length <= 150, `${page}: string select`);
+          if ([5, 6, 7, 8].includes(x.type)) assert.ok((x.placeholder || '').length <= 150 && (x.max_values ?? 1) <= 25, `${page}: entity select`);
+          if (x.type === 2) assert.ok((x.label || '').length <= 80 && (x.label || x.emoji), `${page}: button`);
+        });
+      }
+    } finally { s.h.cleanup(); }
+  }
+});
+
+test('exemptions: role / channel / trusted selects save validated, capped lists and are logged', async () => {
+  const s = exSetup();
+  try {
+    const alerts = [];
+    s.h.ctx.alert = async (a) => { alerts.push(a); };
+    let p = await s.choose(`gs:exr:${SERVER_OWNER}`, [ROLE_A, ROLE_B, s.guild.id, '810000000000009999']);
+    assert.deepEqual(s.cfg.exemptRoles, [ROLE_A, ROLE_B], '@everyone and unknown roles are dropped');
+    assert.match(text(p), /Muaf roller/);
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].level, 'high');
+    p = await s.choose(`gs:exr:${SERVER_OWNER}`, [ROLE_A]);
+    assert.deepEqual(s.cfg.exemptRoles, [ROLE_A]);
+    assert.equal(alerts[1].level, 'info', 'removing is not a high alert');
+    p = await s.choose(`gs:exr:${SERVER_OWNER}`, [ROLE_A]);
+    assert.match(text(p), /değişmedi|Nothing changed/i);
+    assert.equal(alerts.length, 2, 'no change, no alert');
+    // the picked roles come back as the menu defaults
+    assert.deepEqual(node(p, `gs:exr:${SERVER_OWNER}`).default_values.map((d) => d.id), [ROLE_A]);
+
+    await s.choose(`gs:exc:${SERVER_OWNER}`, [s.cat.id, s.txt.id, s.vc.id, s.dm.id, '830000000000009999']);
+    assert.deepEqual(s.cfg.exemptChannels, [s.cat.id, s.txt.id, s.vc.id], 'category, text and stage are fine; DM-type and unknown channels are dropped');
+    await s.choose(`gs:lkrole:${SERVER_OWNER}`, [ROLE_B]);
+    await s.choose(`gs:lkchan:${SERVER_OWNER}`, [s.txt.id]);
+    await s.choose(`gs:fkrole:${SERVER_OWNER}`, [ROLE_A, ROLE_B]);
+    await s.choose(`gs:fkchan:${SERVER_OWNER}`, [s.cat.id]);
+    assert.deepEqual(s.cfg.automod.links.allowRoles, [ROLE_B]);
+    assert.deepEqual(s.cfg.automod.links.allowChannels, [s.txt.id]);
+    assert.deepEqual(s.cfg.files.allowRoles, [ROLE_A, ROLE_B]);
+    assert.deepEqual(s.cfg.files.allowChannels, [s.cat.id]);
+
+    const humans = ['900000000000000101', '900000000000000102'];
+    const users = new Map([[humans[0], { id: humans[0], bot: false }], [humans[1], { id: humans[1], bot: true }]]);
+    await s.press(`gs:trs:${SERVER_OWNER}`, SERVER_OWNER, { values: humans, users });
+    assert.deepEqual(s.cfg.trusted, [humans[0]], 'bots cannot be trusted');
+    await s.press(`gs:trs:${SERVER_OWNER}`, SERVER_OWNER, { values: Array.from({ length: 20 }, (_, i) => `9000000000000002${String(i).padStart(2, '0')}`), users: new Map() });
+    assert.equal(s.cfg.trusted.length, 15, 'capped at 15');
+  } finally { s.h.cleanup(); }
+});
+
+test('exemptions: sites, invites and file types are added through text boxes, validated and removable', async () => {
+  const s = exSetup();
+  try {
+    // the Add buttons answer with the modal itself
+    let shown;
+    const r = await s.press(`gs:lkadd:${SERVER_OWNER}:domain`, SERVER_OWNER, { showModal: async (m) => { shown = m.toJSON(); } });
+    assert.ok(shown && shown.custom_id === `gs:madd:${SERVER_OWNER}:domain`);
+    assert.equal(r, undefined, 'nothing edited before the modal is submitted');
+
+    let p = await s.modalPress(`gs:madd:${SERVER_OWNER}:domain`, 'https://www.YouTube.com/watch?v=1');
+    assert.deepEqual(s.cfg.automod.links.allowDomains, ['youtube.com']);
+    assert.match(text(p), /youtube\.com/);
+    p = await s.modalPress(`gs:madd:${SERVER_OWNER}:domain`, 'not a domain');
+    assert.match(text(p), /geçerli|valid/i);
+    assert.deepEqual(s.cfg.automod.links.allowDomains, ['youtube.com']);
+    await s.modalPress(`gs:madd:${SERVER_OWNER}:invite`, 'discord.gg/AbC123');
+    assert.equal(s.cfg.automod.links.allowInviteCodes.length, 1);
+    p = await s.modalPress(`gs:madd:${SERVER_OWNER}:ext`, '.JAR');
+    assert.deepEqual(s.cfg.files.allowExt, ['jar']);
+    p = await s.modalPress(`gs:madd:${SERVER_OWNER}:ext`, 'not-an-extension!!');
+    assert.deepEqual(s.cfg.files.allowExt, ['jar']);
+
+    p = await s.choose(`gs:lkdel:${SERVER_OWNER}`, ['d:youtube.com']);
+    assert.deepEqual(s.cfg.automod.links.allowDomains, []);
+    const code = s.cfg.automod.links.allowInviteCodes[0];
+    await s.choose(`gs:lkdel:${SERVER_OWNER}`, [`i:${code}`]);
+    assert.deepEqual(s.cfg.automod.links.allowInviteCodes, []);
+    await s.choose(`gs:fkdel:${SERVER_OWNER}`, ['jar']);
+    assert.deepEqual(s.cfg.files.allowExt, []);
+
+    const sm = s.cfg.automod.links.smart; const bi = s.cfg.automod.links.builtinAllow; const tf = s.cfg.files.trustedFree;
+    await s.press(`gs:lksm:${SERVER_OWNER}`); await s.press(`gs:lkbi:${SERVER_OWNER}`); await s.press(`gs:fktf:${SERVER_OWNER}`);
+    assert.equal(s.cfg.automod.links.smart, !sm);
+    assert.equal(s.cfg.automod.links.builtinAllow, !bi);
+    assert.equal(s.cfg.files.trustedFree, !tf);
+  } finally { s.h.cleanup(); }
+});
+
+test('exemptions: people who can only view get a lock notice and nothing changes (including the text boxes)', async () => {
+  const s = exSetup();
+  try {
+    let shown = false;
+    for (const [id, extra] of [[`gs:exr:${STAFF}`, { values: [ROLE_A] }], [`gs:exc:${STAFF}`, { values: [s.txt.id] }], [`gs:lkrole:${STAFF}`, { values: [ROLE_A] }],
+      [`gs:fkchan:${STAFF}`, { values: [s.txt.id] }], [`gs:trs:${STAFF}`, { values: ['900000000000000101'], users: new Map() }], [`gs:lksm:${STAFF}`, undefined], [`gs:fktf:${STAFF}`, undefined]]) {
+      const r = await s.press(id, STAFF, extra);
+      assert.match(text(r), /Yalnızca görüntüleme|View only/i, id);
+    }
+    const r = await s.press(`gs:lkadd:${STAFF}:domain`, STAFF, { showModal: async () => { shown = true; } });
+    assert.equal(shown, false, 'no text box for viewers');
+    assert.match(JSON.stringify(r), /Yalnızca görüntüleme|View only/i);
+    assert.deepEqual(s.cfg.exemptRoles, []);
+    assert.deepEqual(s.cfg.exemptChannels, []);
+    assert.deepEqual(s.cfg.trusted, []);
+    assert.deepEqual(s.cfg.automod.links.allowRoles, []);
+    // but viewing the hub and the sub pages works
+    const hub = await s.press(`gs:exo:${STAFF}`, STAFF);
+    assert.ok(!hub.direct && ids(hub).includes(`gs:go:${STAFF}:exr`));
+  } finally { s.h.cleanup(); }
+});
