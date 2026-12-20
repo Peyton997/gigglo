@@ -214,7 +214,7 @@ export function createGemini(o) {
     /** req + { schema, validate? } -> { value, model, usage } (JSON mode with a response schema). */
     async generateJson(req) {
       const body = bodyOf(req, { responseMimeType: 'application/json', responseSchema: toGeminiSchema(req.schema) });
-      const res = await run(body, req.thinkingLevel ?? o.thinkingLevel, req.signal);
+      const res = await run(body, req.thinkingLevel ?? o.thinkingLevel, req.signal, { timeoutMs: req.timeoutMs });
       const r = toResult(res);
       let parsed;
       try { parsed = JSON.parse(stripFence(r.text)); } catch { throw new AIError('Model returned invalid JSON', 'invalid_output'); }
@@ -760,6 +760,21 @@ export async function install(G, opts = {}) {
       const body = [`file_name=${String(name).slice(0, 100)} kind=${kind}`, markers.length ? `static_markers=${markers.slice(0, 20).join(', ')}` : '', report ? `static_report:\n${String(report).slice(0, 3000)}` : '', content ? `content:\n${String(content).slice(0, 14_000)}` : ''].filter(Boolean).join('\n');
       return judge({ prompt: FILE_PROMPT, schema: FILE_SCHEMA, verdicts: ['safe', 'suspicious', 'malicious'], body, lang, guildId });
     },
+  };
+
+  /** AI Server Setup: one structured answer under the normal chat limits (kept out of __AI, which the security code uses). -> { value } | { error: key, retryAfterMs? } */
+  globalThis.__aiPlan = async ({ userId, guildId, system, prompt, schema, validate }) => {
+    if (!ai) return { error: 'not_ready' };
+    if (await guildOff(guildId)) return { error: 'disabled' };
+    const gate = limits.tryChat({ userId, guildId });
+    if (!gate.allowed) return { error: gate.reason === 'rate' ? 'slow' : gate.reason, retryAfterMs: gate.retryAfterMs };
+    try {
+      const r = await ai.generateJson({ system, messages: [{ role: 'user', parts: [{ text: prompt }] }], schema, validate, maxOutputTokens: 8192, temperature: 0.7, thinkingLevel: 'low', timeoutMs: 75_000 });
+      return { value: r.value };
+    } catch (e) {
+      console.error('[ai] plan failed:', e?.message || e);
+      return { error: errorKey(e) };
+    }
   };
 
   console.log(`[ai] ready (${ai ? `model ${cfg.model}` : 'no AI_API_KEY yet: commands answer "not set up"'})`);

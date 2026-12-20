@@ -108,6 +108,15 @@ export async function installRooms(api, { fmtDur }) {
   const owners = () => (Bun.env.OWNER_IDS || process.env.OWNER_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const isStaff = (i) => owners().includes(i.user.id) || !!i.memberPermissions?.has(P.Administrator) || !!i.memberPermissions?.has(P.ManageChannels);
   const cache = new Map(); // gid -> Set(channelId)
+  // AI Server Setup: switch private rooms on with a "create room" voice channel it just built.
+  (globalThis.__setupHooks ||= {}).voiceRooms = {
+    async apply({ guild, params, ref }) {
+      const ch = ref.channel(params.creator);
+      if (!ch) return { ok: false, detail: 'no channel' };
+      await api.update(guild.id, (c) => { c.rooms.enabled = true; c.rooms.creatorChannelId = ch.id; c.rooms.categoryId = null; });
+      return { ok: true, detail: `<#${ch.id}>` };
+    },
+  };
   const idsOf = async (gid) => { if (!cache.has(gid)) cache.set(gid, new Set((await store.ofGuild(gid)).map((r) => r.channel_id))); return cache.get(gid); };
   const cooldown = new Map();
   const humansIn = (ch) => [...(ch?.members?.values?.() || [])].filter((m) => !m.user?.bot);

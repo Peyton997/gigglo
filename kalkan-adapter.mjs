@@ -235,6 +235,18 @@ export async function load() {
   globalThis.__extraCmds = cmds;
   // /help shows its 🛡️ Guard Setup button only where the panel exists and security is on.
   globalThis.__guardSetupOn = (gid) => !!ctx.guardSetup && !!gid && isOn(gid);
+  // AI Server Setup: pick the protection level and the alert channel on channels it just built (same effect as the Guard Setup panel).
+  (globalThis.__setupHooks ||= {}).guard = {
+    async apply({ guild, params, ref }) {
+      if (!ctx.guardSetup || !isOn(guild.id)) return { ok: false, detail: 'security is off' };
+      const cfg = ctx.gcfg(guild.id);
+      ctx.guardSetup.applyPreset(cfg, params.level);
+      const alerts = ref.channel(params.alerts);
+      if (alerts) { cfg.channels.alert = alerts.id; if (!cfg.channels.log) cfg.channels.log = alerts.id; }
+      ctx.save();
+      return { ok: true, detail: params.level };
+    },
+  };
   globalThis.__extraHelp = (gid) => {
     if (!gid || !isOn(gid)) return [];
     const lines = ['', '**🛡️ Gigglo Security**'];

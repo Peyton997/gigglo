@@ -88,7 +88,7 @@ function plan(g, d) {
   // roles
   const lx = 64, lw = 300;
   text(g, clean(d.rolesLabel, 16).toLocaleUpperCase(), lx, top + 8, { size: 16, weight: 'bold', color: ACCENT, track: 4 });
-  const roles = (d.roles || []).slice(0, 9);
+  const roles = (d.roles || []).slice(0, 8);
   roles.forEach((r, k) => {
     const y = top + 46 + k * 31;
     const c = hexOk(r.color);
@@ -141,7 +141,6 @@ function done(g, d) {
   const { W, hero: H } = SETUP_CARD;
   frame(g, W, H, { x: 980, y: 100, r: 640, alpha: 0.12 });
   text(g, clean(d.kicker, 28), 64, 84, { size: 22, weight: 'bold', color: ACCENT, track: 6, maxW: 520 });
-  tag(g, d, W);
   text(g, clean(d.headline, 30), 64, 158, { size: 62, weight: 'bold', color: NOIR.ink, track: -1, maxW: 760 });
   text(g, clean(d.sub, 74), 64, 204, { size: 25, weight: 'medium', color: NOIR.mute, maxW: 760 });
   // big check badge
@@ -185,7 +184,7 @@ export function planCardData(plan, stats, L) {
     channels: c.channels.map((h) => ({ name: h.type === 'voice' || h.type === 'stage' ? h.name : h.name.toLowerCase(), voice: h.type === 'voice' || h.type === 'stage', locked: lockedOf(c, h) })),
   })).map((c) => ({ ...c, more: Math.max(0, c.channels.length - 7) }));
   return {
-    roles: plan.roles.slice(0, 9).map((r) => ({ name: r.name, color: r.color })), rolesMore: Math.max(0, plan.roles.length - 9),
+    roles: plan.roles.slice(0, 8).map((r) => ({ name: r.name, color: r.color })), rolesMore: Math.max(0, plan.roles.length - 8),
     cats: cats.slice(0, 4), catsMore: Math.max(0, cats.length - 4),
     rolesLabel: L.roles, channelsLabel: L.channels, moreLabel: L.more, moreCatsLabel: L.moreCats,
     tiles: [
