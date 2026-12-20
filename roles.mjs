@@ -22,8 +22,8 @@ const safeRole=(role,me,gid)=>{
  return role.comparePositionTo(me.roles.highest)<0;
 };
 const norm=x=>({channelId:x?.channel_id||null,messageId:x?.message_id||null,title:x?.title||null,description:x?.description||null,color:x?.color||'#5865F2',roles:Array.isArray(x?.roles)?x.roles.filter(r=>r&&typeof r.id==='string').slice(0,MAX_ROLES):[]});
-const getCfg=async(G,gid)=>{const rows=await G.sql\`SELECT channel_id, message_id, title, description, color, roles FROM self_role_panels WHERE guild_id = \${gid}\`;return norm(rows[0]);};
-const saveCfg=async(G,gid,c)=>{await G.sql\`INSERT INTO self_role_panels (guild_id,channel_id,message_id,title,description,color,roles,updated_at) VALUES (\${gid},\${c.channelId},\${c.messageId},\${c.title},\${c.description},\${c.color},\${JSON.stringify(c.roles)}::jsonb,now()) ON CONFLICT (guild_id) DO UPDATE SET channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,title=EXCLUDED.title,description=EXCLUDED.description,color=EXCLUDED.color,roles=EXCLUDED.roles,updated_at=now()\`;};
+const getCfg=async(G,gid)=>{const rows=await G.sql`SELECT channel_id, message_id, title, description, color, roles FROM self_role_panels WHERE guild_id = ${gid}`;return norm(rows[0]);};
+const saveCfg=async(G,gid,c)=>{await G.sql`INSERT INTO self_role_panels (guild_id,channel_id,message_id,title,description,color,roles,updated_at) VALUES (${gid},${c.channelId},${c.messageId},${c.title},${c.description},${c.color},${JSON.stringify(c.roles)}::jsonb,now()) ON CONFLICT (guild_id) DO UPDATE SET channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,title=EXCLUDED.title,description=EXCLUDED.description,color=EXCLUDED.color,roles=EXCLUDED.roles,updated_at=now()`;};
 const getRole=async(guild,id)=>guild.roles.cache.get(id)||await guild.roles.fetch(id).catch(()=>null);
 const getMe=async(guild)=>guild.members.me||await guild.members.fetchMe();
 const ephemeral=(content,extra={})=>({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]},...extra});
@@ -39,7 +39,7 @@ async function refresh(G,guild,cfg,lang){
  try{const channel=await guild.channels.fetch(cfg.channelId);const msg=await channel?.messages.fetch(cfg.messageId);if(msg){const p=await buildPanel(G,guild,cfg,lang);await msg.edit(p.payload);}}catch(e){console.error('[roles] panel refresh:',e?.message||e);}
 }
 export async function install(G){
- await G.sql\`CREATE TABLE IF NOT EXISTS self_role_panels (guild_id TEXT PRIMARY KEY,channel_id TEXT,message_id TEXT,title TEXT,description TEXT,color TEXT NOT NULL DEFAULT '#5865F2',roles JSONB NOT NULL DEFAULT '[]'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT now())\`;
+ await G.sql`CREATE TABLE IF NOT EXISTS self_role_panels (guild_id TEXT PRIMARY KEY,channel_id TEXT,message_id TEXT,title TEXT,description TEXT,color TEXT NOT NULL DEFAULT '#5865F2',roles JSONB NOT NULL DEFAULT '[]'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
  const data=new SlashCommandBuilder().setName('roles').setDescription('Configure and publish a self-assignable role panel').setDefaultMemberPermissions(P.ManageRoles).setContexts(0)
  .addSubcommand(s=>s.setName('add').setDescription('Add a safe role to the self-role menu').addRoleOption(o=>o.setName('role').setDescription('Role members may choose').setRequired(true)).addStringOption(o=>o.setName('label').setDescription('Optional menu label').setMaxLength(100)))
  .addSubcommand(s=>s.setName('remove').setDescription('Remove a role from the self-role menu').addRoleOption(o=>o.setName('role').setDescription('Role to remove').setRequired(true)))
