@@ -162,6 +162,7 @@ export async function applyPlan({ guild, plan, options = {}, hooks = {}, lang = 
   /* ---- Gigglo features */
   const ref = {
     channel: (key) => chanKey.get(key) || null,
+    fresh: (key) => !!result.channels.find((x) => x.key === key)?.fresh,
     role: (key) => (roleId.has(key) ? guild.roles.cache.get(roleId.get(key)) || null : null),
     roleIds: (keys) => (keys || []).map((k) => roleId.get(k)).filter(Boolean),
     joinable: () => plan.roles.filter((r) => r.joinable).map((r) => roleId.get(r.key)).filter(Boolean),

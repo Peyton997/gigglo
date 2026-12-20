@@ -55,6 +55,11 @@ const CATEGORIES = [
     cmds: ['ai'],
   },
   {
+    id: 'setup', emoji: '✨', name: L('Server Setup', 'Sunucu Kurulumu', 'Server Quraşdırması'),
+    desc: L('Describe a server and Gigglo builds it: roles, channels, permissions, tickets and more.', 'Bir sunucuyu anlat, Gigglo kursun: roller, kanallar, izinler, ticket ve fazlası.', 'Serveri təsvir et, Gigglo qursun: rollar, kanallar, icazələr, ticket və daha çoxu.'),
+    cmds: ['setup'],
+  },
+  {
     id: 'apps', emoji: '📲', name: L('My Apps', 'Uygulamalarım', 'Tətbiqlərim'),
     desc: L('Add Gigglo to your own account and use it in DMs, group chats and any server.', 'Gigglo\'yu kendi hesabına ekle; DM\'de, grup sohbetinde ve her sunucuda kullan.', 'Gigglo-nu öz hesabına əlavə et; DM-də, qrup söhbətində və hər serverdə işlət.'),
     cmds: ['apps'],
@@ -301,6 +306,7 @@ export async function install(G) {
   }
 
   const appsPagePayload = async (uid, lang, shown, groups, cat) => pagePayload(await globalThis.__appsPage?.(lang), 'apps', uid, lang, shown, groups, cat);
+  const setupPagePayload = async (uid, lang, shown, groups, cat) => pagePayload(await globalThis.__setupPage?.(lang, uid), 'setup', uid, lang, shown, groups, cat);
   const partnerPagePayload = async (uid, lang, shown, groups, cat) => pagePayload(await globalThis.__partnerPage?.(lang), 'partner', uid, lang, shown, groups, cat);
 
   async function categoryPayload(gid, uid, catId, canSetup = false, canVoiceSetup = false) {
@@ -311,6 +317,7 @@ export async function install(G) {
     if (!cat) return homePayload(gid, uid, canSetup);
     if (cat.id === 'voice') { const v = await voicePayload(gid, uid, lang, shown, groups, cat, canVoiceSetup); if (v) return v; }
     if (cat.id === 'apps') { const a = await appsPagePayload(uid, lang, shown, groups, cat).catch((e) => { console.error('[help] apps page failed:', e?.message || e); return null; }); if (a) return a; }
+    if (cat.id === 'setup') { const a = await setupPagePayload(uid, lang, shown, groups, cat).catch((e) => { console.error('[help] setup page failed:', e?.message || e); return null; }); if (a) return a; }
     if (cat.id === 'partner') { const p = await partnerPagePayload(uid, lang, shown, groups, cat).catch((e) => { console.error('[help] partner page failed:', e?.message || e); return null; }); return p || homePayload(gid, uid, canSetup); }
     const list = groups.get(cat.id);
     let body = '';

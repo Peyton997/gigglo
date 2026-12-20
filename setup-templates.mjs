@@ -109,7 +109,7 @@ export const TEMPLATES = [
   },
   {
     id: 'minecraft', emoji: '⛏️', name: L('Minecraft Server', 'Minecraft Sunucusu'),
-    desc: L('For a Minecraft server: join info, updates, in-game chat, builds, help desk tickets and staff.', 'Minecraft sunucusu için: katılma bilgisi, güncellemeler, oyun içi sohbet, yapılar, destek biletleri ve yetkililer.'),
+    desc: L('For a Minecraft server: join info, updates, in-game chat, builds, help desk tickets and staff.', 'Minecraft sunucusu: katılma bilgisi, haberler, oyun sohbeti, yapılar, destek ve yetkililer.'),
     build(lang) {
       const x = (en, tr) => (lang === 'tr' ? tr : en); const p = parts(x);
       return {
@@ -153,7 +153,7 @@ export const TEMPLATES = [
   },
   {
     id: 'creator', emoji: '🎬', name: L('Creator', 'İçerik Üreticisi'),
-    desc: L('For streamers and YouTubers: stream alerts, new videos, clips, fan art and watch parties.', 'Yayıncılar ve YouTuber\'lar için: yayın duyuruları, yeni videolar, klipler, fan art ve birlikte izleme.'),
+    desc: L('For streamers and YouTubers: stream alerts, new videos, clips, fan art and watch parties.', 'Yayıncılar için: yayın duyuruları, yeni videolar, klipler, fan art ve birlikte izleme.'),
     build(lang) {
       const x = (en, tr) => (lang === 'tr' ? tr : en); const p = parts(x, ['creator', 'admin', 'mod']);
       return {

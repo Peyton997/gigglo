@@ -54,7 +54,12 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 (globalThis as any).__loadEmoji = async () => { const m = await import(dir + '/emoji.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadEmojiPacks = async () => { const m = await import(dir + '/emoji-packs.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadMod = async () => { const m = await import(dir + '/mod.mjs'); await m.install((globalThis as any).__G); };
-(globalThis as any).__loadHelp = async () => { const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadSetup = async () => { const m = await import(dir + '/serversetup.mjs'); await m.install((globalThis as any).__G); };
+// /setup is installed right before /help so the help page sees it (bot.tsx calls __loadHelp last and does not know about __loadSetup).
+(globalThis as any).__loadHelp = async () => {
+  try { await (globalThis as any).__loadSetup(); } catch (e) { console.error('Setup load failed:', e); }
+  const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G);
+};
 // "Add to my apps" (user install): which commands work in DMs / any server, the /apps card and the runner for commands outside servers.
 try { (globalThis as any).__portable = (await import(dir + '/apps.mjs')).portableJson; } catch (e) { console.error('Apps module failed to load:', e); }
 (globalThis as any).__loadApps = async () => { const m = await import(dir + '/apps.mjs'); await m.install((globalThis as any).__G); };
