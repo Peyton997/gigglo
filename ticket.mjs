@@ -1404,6 +1404,34 @@ export async function install(G, { store: injected, sweepEvery = 10 * 60 * 1000 
     return edit(e, lines.filter((l) => l != null).join('\n'));
   }
 
+  // AI Server Setup (setup-apply.mjs) calls this on channels it just built: same result as /ticket setup, no interaction needed.
+  (globalThis.__setupHooks ||= {}).tickets = {
+    async apply({ guild, params, ref, lang }) {
+      const panelChannel = ref.channel(params.panel);
+      if (!panelChannel || typeof panelChannel.send !== 'function') return { ok: false, detail: 'no panel channel' };
+      const cfg = await store.getConfig(guild.id);
+      const staffRoles = [...new Set([...cfg.staffRoles, ...ref.roleIds(params.staff)])].filter((r) => guild.roles.cache.has(r));
+      const createdChannels = [];
+      const category = await guild.channels.create({
+        name: 'Tickets', type: ChannelType.GuildCategory,
+        permissionOverwrites: categoryOverwrites({ guildId: guild.id, botId: client.user.id, staffRoleIds: staffRoles }), reason: 'AI Server Setup: tickets',
+      });
+      createdChannels.push(category.id);
+      let log = null;
+      try {
+        log = await guild.channels.create({
+          name: 'ticket-logs', type: ChannelType.GuildText, parent: category.id,
+          permissionOverwrites: logOverwrites({ guildId: guild.id, botId: client.user.id, staffRoleIds: staffRoles }), reason: 'AI Server Setup: tickets',
+        });
+        createdChannels.push(log.id);
+      } catch { /* the log channel is optional */ }
+      await store.setStaff(guild.id, staffRoles);
+      await store.saveSetup(guild.id, { categoryId: category.id, logChannelId: log?.id || null, panelChannelId: cfg.panelChannelId, panelMessageId: cfg.panelMessageId, maxOpen: cfg.maxOpen ?? DEFAULT_MAX_OPEN });
+      await postPanel(guild, await store.getConfig(guild.id), lang, panelChannel);
+      return { ok: true, createdChannels, detail: `<#${panelChannel.id}>` };
+    },
+  };
+
   /* ---- admin: /ticket status ---- */
   async function showStatus(e, lang, cfg) {
     const guild = e.guild;

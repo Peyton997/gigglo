@@ -119,6 +119,15 @@ export async function install(G, opts = {}) {
     store = G.sql ? pgStore(G.sql) : memoryStore();
     try { await store.init(); } catch (e) { console.error('[mod] database unavailable, cases are kept in memory only:', e?.message || e); store = memoryStore(); }
   }
+  // AI Server Setup: point the mod log at a channel it just built.
+  (globalThis.__setupHooks ||= {}).modlog = {
+    async apply({ guild, params, ref }) {
+      const ch = ref.channel(params.channel);
+      if (!ch) return { ok: false, detail: 'no channel' };
+      await store.setCfg(guild.id, { log_channel: ch.id });
+      return { ok: true, detail: `<#${ch.id}>` };
+    },
+  };
   const getLang = async (gid) => { try { return (await G.get(gid, 'language')) === 'tr' ? 'tr' : 'en'; } catch { return 'en'; } };
   const drawCard = opts.draw || (async (d) => (await import('./mod-card.mjs')).drawModCard(d));
   const getAvatar = opts.avatar || (async (user) => {
