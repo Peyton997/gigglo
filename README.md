@@ -4,7 +4,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 
 ## How it works for every server
 - **One set of commands, English names.** Every command, subcommand and option is in English (`/ticket setup`, `/config show`, `/ai ask` …). The language a server picks only changes what the bot *says*, never what the commands are called.
-- **Language per server.** English by default. A server admin can switch to **Turkish** with `/admin` → Language (the owner can set a global default in `/owner`). Everything the bot writes (games, tickets, Kalkan, help) follows that choice. Only English and Turkish are supported; anything else falls back to English.
+- **Language per server.** English by default. A server admin can choose **English, Turkish or Azerbaijani** with `/admin` → Language (the owner can set a global default in `/owner`). Bot replies follow that choice; unsupported values fall back to English.
 - **Works out of the box, customizable per server.** Nothing needs a server ID or manual enabling. Each system has sensible defaults (for example the ticket panel with its default types and welcome message) and each server can change them with the system's own commands. Settings are saved per server, so one server's choices never touch another.
 
 | File | What it is |
@@ -12,6 +12,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
+| `roles.mjs` | Self-assignable role panels: `/roles add`, `/roles remove`, `/roles list`, and `/roles panel`. Per-server allow-list and editable panel. |
 | `mod.mjs`, `mod-core.mjs`, `mod-card.mjs` | Moderation: `/ban /kick /mute /warn` + `/mod` (panel, unban, unmute, history, case, unwarn, slowmode, lock, unlock, nick, role, config) and the right-click menus **Moderate** and **Delete & warn**. Tests: `bun test test/mod-core.test.mjs test/mod.test.mjs`. |
 | `partner.mjs` | Partner status: one extra "Playing Kafkaz Shop" status in the bot's rotation that stays much longer than the normal 30 s ones. Env (all optional): `PARTNER_STATUS=0` (off), `PARTNER_STATUS_SECONDS` (default 300), `PARTNER_STATUS_NAME`, `PARTNER_STATUS_STATE`. Also a **Partner** page in `/help` (logo banner + buttons "Go to the official store" / "Join our community", English only; links `KAFKAZ_SHOP_URL`, `KAFKAZ_INVITE_URL`, https only; hidden when `PARTNER_STATUS=0`; banner in `partner-card.mjs`). Logo: `assets/kafkaz-shop.png`. Test: `bun test test/partner.test.mjs`. |
 | `purge.mjs` | `/purge` chat cleaning with filters and confirmation. Tests: `bun test test/purge.test.mjs`. |
@@ -23,7 +24,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 | `premium.mjs` | Premium plumbing (`/premium`). Off by default, see Premium below. Tests: `bun test test/premium.test.mjs`. |
 | `mines.mjs` | Interactive Mines game (grid sizes, cash out, golden tile). Tests: `bun test test/mines.test.mjs`. |
-| `help.mjs` | Categorized `/help` page (category dropdown, EN/TR). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
+| `help.mjs` | Categorized `/help` page (category dropdown, EN/TR/AZ). Commands are grouped by name in `CATEGORIES`; unlisted ones show under "Other". |
 | `voice-help-card.mjs` | Banner image for the Voice Arena page of `/help` (sound-wave + four feature tiles, via `globalThis.__voiceHelpCard`; text-only if drawing fails). That page lists every `/voice` subcommand in groups and gives admins a 🎙️ **Voice Setup** button (`vs:open:<uid>`, opens the same panel as `/voice settings`). Test: `bun test test/voice-help-card.test.mjs`. |
 | `anime-gif.mjs` | Random anime GIFs for `/slap` (free nekos.best API, waifu.pics as back-up). Fetches a pool of 20 at once, hands each out once (no repeats), validates host/https/.gif; if no source answers `/slap` shows its normal text. Test: `bun test test/anime-gif.test.mjs`. |
 | `love.mjs` | `/love @user` Love Meter from **real data** (no dice): voice time together (Voice Arena counters), replies/mentions, reactions, `/hug` `/pat` `/kiss` and active days over the last 30 days. Only counts are stored (table `love_daily`, 90 days), never message text; with no shared activity it shows "not enough data" instead of a number. Toggle: setting `love_enabled`. Test: `bun test test/love.test.mjs`. |
@@ -79,6 +80,13 @@ Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, s
 - Warnings add up: `/mod config mute_at:3 mute_minutes:60 ban_at:0` (defaults: mute at 3 warnings for 60 min, never ban). `/mod unwarn` removes one warning (case number) or all of a person.
 - Needed bot permissions: Ban Members, Kick Members, Timeout Members; Manage Channels / Nicknames / Roles for `/mod slowmode|lock|unlock|nick|role`. The bot's role must be above the people it moderates.
 - Discord allows 100 slash commands: with these five Gigglo uses 99 (`/kill` and `/lick` included). Add new features as sub-commands.
+
+### Self-assignable roles
+- Admins with **Manage Roles** use `/roles add role [label]`, `/roles remove role`, and `/roles list` to manage the self-role allow-list.
+- `/roles panel [channel] [title] [description] [color]` posts the standard Discord embed + dropdown panel. Run it again to update the existing panel.
+- Members select one role at a time; selecting the same role again removes it. Up to 25 roles per server.
+- The bot needs **Manage Roles** and a higher role position. Managed roles, `@everyone`, administrator and moderation-permission roles are blocked. Settings are stored per server.
+- Panel text and replies follow the server language: English, Turkish or Azerbaijani.
 
 ### Mines
 `/mines bet:<n> [size] [mines]` is an interactive game: click tiles on a button grid, every safe 💎 raises the multiplier, a 💣 ends the game and **Cash Out** takes the win.

@@ -90,6 +90,11 @@ const CATEGORIES = [
     cmds: ['admin', 'ticket', 'botprofile', 'help'],
   },
   {
+    id: 'community', emoji: '🎭', name: L('Community', 'Topluluk', 'İcma'),
+    desc: L('Choose your own server roles.', 'Sunucu rollerini kendin seç.', 'Server rollarını özün seç.'),
+    cmds: ['roles'],
+  },
+  {
     id: 'other', emoji: '🧩', name: L('Other', 'Diğer', 'Digər'),
     desc: L('Everything else.', 'Diğer her şey.', 'Qalan hər şey.'),
     cmds: [],

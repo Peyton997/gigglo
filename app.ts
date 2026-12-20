@@ -54,6 +54,7 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 (globalThis as any).__loadEmoji = async () => { const m = await import(dir + '/emoji.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadEmojiPacks = async () => { const m = await import(dir + '/emoji-packs.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadMod = async () => { const m = await import(dir + '/mod.mjs'); await m.install((globalThis as any).__G); };
+(globalThis as any).__loadRoles = async () => { const m = await import(dir + '/roles.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadSetup = async () => { const m = await import(dir + '/serversetup.mjs'); await m.install((globalThis as any).__G); };
 // /setup is installed right before /help so the help page sees it (bot.tsx calls __loadHelp last and does not know about __loadSetup).
 (globalThis as any).__loadHelp = async () => {
