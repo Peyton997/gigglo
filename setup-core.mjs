@@ -302,8 +302,9 @@ export function statsOf(plan) {
 
 /* ------------------------------------------------------------------ AI */
 const ENUM = (values, description) => ({ type: 'string', enum: values, ...(description ? { description } : {}) });
-const S = (description, maxLength) => ({ type: 'string', description, ...(maxLength ? { maxLength } : {}) });
-const ROLE_LIST = { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'role keys' };
+// No maxLength/maxItems/min/max here: Gemini rejects schemas with many such limits ("too many states"). validatePlan() enforces every size anyway.
+const S = (description) => ({ type: 'string', description });
+const ROLE_LIST = { type: 'array', items: { type: 'string' }, description: 'role keys' };
 
 /** The JSON schema the AI must fill (our small subset, see toGeminiSchema in ai.mjs). */
 export const PLAN_SCHEMA = {
@@ -313,7 +314,7 @@ export const PLAN_SCHEMA = {
     name: S('Short server title', LIMITS.name),
     summary: S('One sentence about the server', LIMITS.summary),
     roles: {
-      type: 'array', maxItems: 30, items: {
+      type: 'array', items: {
         type: 'object', required: ['key', 'name', 'color', 'preset'], properties: {
           key: S('unique lowercase key, letters and dashes', 32), name: S('role name', 50), color: S('#RRGGBB', 7),
           preset: ENUM(['admin', 'mod', 'trusted', 'member', 'none'], 'permission level; none = cosmetic only'),
@@ -323,15 +324,15 @@ export const PLAN_SCHEMA = {
       },
     },
     categories: {
-      type: 'array', maxItems: LIMITS.categories, items: {
+      type: 'array', items: {
         type: 'object', required: ['name', 'channels'], properties: {
           name: S('category name', 60), emoji: S('one emoji', 8), access: ENUM(ACCESS_CAT), roles: ROLE_LIST,
           channels: {
-            type: 'array', maxItems: LIMITS.perCategory, items: {
+            type: 'array', items: {
               type: 'object', required: ['name', 'type'], properties: {
                 key: S('lowercase key, only needed when a feature points at this channel', 32), name: S('channel name', 60), emoji: S('one emoji', 8),
                 type: ENUM(CH_TYPES), topic: S('channel topic', LIMITS.topic), access: ENUM(ACCESS_CH, 'inherit = same as the category'), roles: ROLE_LIST,
-                slowmode: { type: 'integer', minimum: 0, maximum: 21600 }, limit: { type: 'integer', minimum: 0, maximum: 99 },
+                slowmode: { type: 'integer', description: 'seconds, 0 for none' }, limit: { type: 'integer', description: 'voice user limit, 0 for none' },
                 post: { type: 'object', properties: { title: S('post title', LIMITS.postTitle), text: S('post text, markdown, no links', LIMITS.post) } },
               },
             },

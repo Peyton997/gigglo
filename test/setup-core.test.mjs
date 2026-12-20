@@ -202,6 +202,8 @@ describe('files, links and the AI prompts', () => {
   });
   test('the AI schema only offers fields the validator understands, and the slim plan round-trips through it', () => {
     expect(Object.keys(PLAN_SCHEMA.properties)).toEqual(['name', 'summary', 'roles', 'categories', 'features']);
+    // Gemini answers 400 "too many states" for schemas full of length limits; the validator does the clamping instead
+    expect(JSON.stringify(PLAN_SCHEMA)).not.toMatch(/maxItems|maxLength|minimum|maximum/);
     const { plan } = buildTemplate('gaming', 'en');
     const again = validatePlan(slimPlan(plan));
     expect(again.warnings).toEqual([]);
