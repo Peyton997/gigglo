@@ -622,6 +622,9 @@ export async function install(G, deps = {}) {
       if (ref.fresh && !ref.fresh(params.channel)) return { ok: true, detail: 'kept' };
       const roles = ref.joinable().map((id) => guild.roles.cache.get(id)).filter((r) => roleOk(guild, r)).slice(0, 25);
       if (!roles.length) return { ok: false, detail: 'no roles' };
+      // Role Studio posts the panel when it is loaded, so admins can edit it later with /roles; the plain menu is the fallback.
+      const studio = globalThis.__dashHooks?.roles;
+      if (studio?.fromSetup && await studio.fromSetup({ guild, channel: ch, roles, lang }).catch(() => false)) return { ok: true, detail: `${roles.length}` };
       const menu = new StringSelectMenuBuilder().setCustomId('ss:sr').setPlaceholder(t(lang, 'sr_ph')).setMinValues(1).setMaxValues(roles.length)
         .addOptions(roles.map((r) => ({ label: clip(r.name, 100), value: r.id })));
       await ch.send(view({ blocks: [`## ${t(lang, 'sr_title')}\n${t(lang, 'sr_text')}`], rows: [rowOf(menu)] }));

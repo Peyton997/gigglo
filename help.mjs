@@ -91,7 +91,7 @@ const CATEGORIES = [
   },
   {
     id: 'community', emoji: '🎭', name: L('Community', 'Topluluk', 'İcma'),
-    desc: L('Choose your own server roles.', 'Sunucu rollerini kendin seç.', 'Server rollarını özün seç.'),
+    desc: L('Role Studio: design role panels with buttons or menus, and members pick their own roles.', 'Rol Stüdyosu: butonlu ya da menülü rol panelleri tasarla, üyeler rollerini kendisi seçsin.', 'Rol Studiyası: düyməli və ya menyulu rol panelləri hazırla, üzvlər rollarını özü seçsin.'),
     cmds: ['roles'],
   },
   {

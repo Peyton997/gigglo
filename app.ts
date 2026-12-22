@@ -74,10 +74,10 @@ try { const pm = await import(dir + '/partner.mjs'); (globalThis as any).__partn
 if (Bun.env.KALKAN !== '0') {
   (globalThis as any).__loadKalkan = async () => { const m = await import(dir + '/kalkan-adapter.mjs'); await m.load(); };
 }
-// The bot's web server: the website/dashboard (installed later as __dashWeb, see dashboard.mjs) first, then the public legal pages (/terms, /privacy).
+// The bot's web server: role panel banners (__rolesWeb, roles.mjs), then the website/dashboard (__dashWeb, dashboard.mjs), then the public legal pages (/terms, /privacy).
 try {
   const legal = (await import(dir + '/legal.mjs')).web;
-  (globalThis as any).__web = (req: Request) => (globalThis as any).__dashWeb?.(req) || legal(req);
+  (globalThis as any).__web = (req: Request) => (globalThis as any).__rolesWeb?.(req) || (globalThis as any).__dashWeb?.(req) || legal(req);
 } catch (e) { console.error('Legal pages failed to load:', e); }
 try {
   await import(dir + '/bot.tsx');
