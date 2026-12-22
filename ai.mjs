@@ -544,6 +544,9 @@ export async function install(G, opts = {}) {
     return off;
   }
 
+  // Website dashboard (dashboard-modules.mjs): the same switch as /ai toggle.
+  (globalThis.__dashHooks ||= {}).ai = { isOff: guildOff, setEnabled: async (gid, on) => { await store.set(gid, on); offCache.delete(gid); } };
+
   /* ---- chat ---- */
   const HISTORY_TURNS = 6, HISTORY_TTL = 20 * 60_000;
   const histKey = (gid, uid) => `${gid || 'dm'}:${uid}`;

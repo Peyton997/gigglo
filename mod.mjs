@@ -128,6 +128,8 @@ export async function install(G, opts = {}) {
       return { ok: true, detail: `<#${ch.id}>` };
     },
   };
+  // Website dashboard (dashboard-modules.mjs): the same settings as /mod config.
+  (globalThis.__dashHooks ||= {}).mod = { cfg: (gid) => store.cfg(gid), setCfg: (gid, patch) => store.setCfg(gid, patch) };
   const getLang = async (gid) => { try { return (await G.get(gid, 'language')) === 'tr' ? 'tr' : 'en'; } catch { return 'en'; } };
   const drawCard = opts.draw || (async (d) => (await import('./mod-card.mjs')).drawModCard(d));
   const getAvatar = opts.avatar || (async (user) => {

@@ -1432,6 +1432,9 @@ export async function install(G, { store: injected, sweepEvery = 10 * 60 * 1000 
     },
   };
 
+  // Website dashboard (dashboard-modules.mjs): the same store and panel poster the /ticket command uses.
+  (globalThis.__dashHooks ||= {}).tickets = { store, postPanel };
+
   /* ---- admin: /ticket status ---- */
   async function showStatus(e, lang, cfg) {
     const guild = e.guild;

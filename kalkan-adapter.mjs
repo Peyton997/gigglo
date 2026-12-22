@@ -247,6 +247,14 @@ export async function load() {
       return { ok: true, detail: params.level };
     },
   };
+  // Website dashboard (dashboard-modules.mjs): the same settings as the Guard Setup panel, with the same rule for who may change them.
+  (globalThis.__dashHooks ||= {}).guard = {
+    isOn: (gid) => isOn(gid),
+    cfg: (gid) => ctx.gcfg(gid),
+    save: () => ctx.save(),
+    presets: ctx.guardSetup ? { detect: ctx.guardSetup.detectProfile, apply: ctx.guardSetup.applyPreset } : null,
+    canEdit: (guild, uid) => !!ctx.guardSetup?.canEdit?.({ guild, user: { id: uid } }),
+  };
   globalThis.__extraHelp = (gid) => {
     if (!gid || !isOn(gid)) return [];
     const lines = ['', '**🛡️ Gigglo Security**'];

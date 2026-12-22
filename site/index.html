@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-i18n="meta.title">Gigglo: One bot. Endless possibilities.</title>
+<meta name="description" content="Gigglo is a Discord bot with games, music, tickets, moderation and built-in security, plus a web dashboard to control it all. English and Turkish.">
+<meta name="theme-color" content="#08090a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gigglo">
+<meta property="og:title" content="Gigglo: One bot. Endless possibilities.">
+<meta property="og:description" content="Games, music, tickets, moderation and built-in security for your Discord server, with a web dashboard to control it all.">
+<meta property="og:image" content="__ORIGIN__/assets/img/og.png">
+<meta property="og:url" content="__ORIGIN__/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/assets/img/favicon-64.png">
+<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<header class="nav" data-open="false">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Gigglo"><img src="/assets/img/mark-96.png" width="34" height="34" alt=""><span>Gigglo</span></a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/#features" data-i18n="nav.features">Features</a>
+      <a href="/#security" data-i18n="nav.security">Security</a>
+      <a href="/commands" data-i18n="nav.commands">Commands</a>
+    </nav>
+    <div class="nav-end">
+      <div class="lang" role="group" aria-label="Language"><button type="button" data-lang-btn="en" aria-pressed="true">EN</button><button type="button" data-lang-btn="tr" aria-pressed="false">TR</button></div>
+      <a class="btn btn-ghost btn-sm nav-dash" href="/dashboard"><i data-icon="layout-dashboard" data-size="16"></i><span data-i18n="nav.dashboard">Dashboard</span></a>
+      <a class="btn btn-primary btn-sm nav-add" href="/invite"><span class="long" data-i18n="nav.add">Add to Discord</span><span class="short" data-i18n="nav.add.short">Add</span></a>
+      <button class="nav-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><i data-icon="menu" data-size="20"></i></button>
+    </div>
+  </div>
+  <div class="drawer" id="drawer"><div class="wrap">
+    <a href="/#features"><i data-icon="sparkles" data-size="18"></i><span data-i18n="nav.features">Features</span></a>
+    <a href="/#security"><i data-icon="shield-check" data-size="18"></i><span data-i18n="nav.security">Security</span></a>
+    <a href="/commands"><i data-icon="terminal" data-size="18"></i><span data-i18n="nav.commands">Commands</span></a>
+    <a href="/dashboard"><i data-icon="layout-dashboard" data-size="18"></i><span data-i18n="nav.dashboard">Dashboard</span></a>
+    <a href="/invite"><i data-icon="plus" data-size="18"></i><span data-i18n="nav.add">Add to Discord</span></a>
+  </div></div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="wrap hero-in">
+      <span class="eyebrow"><i data-icon="zap" data-size="14"></i><span data-i18n="hero.eyebrow">Discord bot · EN / TR</span></span>
+      <h1><span data-i18n="hero.h1a">One bot.</span> <span class="grad" data-i18n="hero.h1b">Endless possibilities.</span></h1>
+      <p class="lead" data-i18n="hero.lead">Games, music, tickets, moderation and a built-in guard for your Discord server. Set it up once, then control everything from a clean web dashboard.</p>
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="/invite"><i data-icon="plus" data-size="18"></i><span data-i18n="hero.add">Add to Discord</span></a>
+        <a class="btn btn-ghost btn-lg" href="/dashboard"><i data-icon="layout-dashboard" data-size="18"></i><span data-i18n="hero.dash">Open dashboard</span></a>
+      </div>
+      <ul class="trust">
+        <li><i data-icon="check" data-size="16"></i><span data-i18n="hero.t1">English &amp; Türkçe</span></li>
+        <li><i data-icon="check" data-size="16"></i><span data-i18n="hero.t2">Works out of the box</span></li>
+        <li><i data-icon="check" data-size="16"></i><span data-i18n="hero.t3">Manage it from your phone</span></li>
+      </ul>
+      <div class="hero-shot">
+        <img src="/assets/img/panel-desktop.png" width="1440" height="900" alt="The Gigglo dashboard showing a server overview" data-i18n-attr="alt:hero.shot" fetchpriority="high">
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow" data-i18n="feat.eyebrow">Everything in one bot</span>
+        <h2 data-i18n="feat.h2">Everything your server needs, nothing you have to stitch together</h2>
+        <p data-i18n="feat.p">Fun for your members, tools for your staff, protection for everyone.</p>
+      </div>
+      <div class="grid c3">
+        <article class="card feature reveal"><span class="tile"><i data-icon="gamepad-2" data-size="22"></i></span><h3 data-i18n="f1.t">Games &amp; economy</h3><p data-i18n="f1.p">Dozens of games with a shared economy: bet, bluff, race and climb the leaderboard.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="music" data-size="22"></i></span><h3 data-i18n="f2.t">Music</h3><p data-i18n="f2.p">Play songs in your voice channels with a clean player panel and search results you can pick from.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="shield-check" data-size="22"></i></span><h3 data-i18n="f3.t">Security</h3><p data-i18n="f3.p">Anti-nuke, raid and scam protection, file checks and automatic backups, on in every server.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="gavel" data-size="22"></i></span><h3 data-i18n="f4.t">Moderation</h3><p data-i18n="f4.p">Warn, mute, kick and ban with case history, a mod log and automatic steps after repeated warnings.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="ticket" data-size="22"></i></span><h3 data-i18n="f5.t">Tickets</h3><p data-i18n="f5.p">Support tickets with private channels, priorities, transcripts and star ratings.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="mic" data-size="22"></i></span><h3 data-i18n="f6.t">Voice Arena</h3><p data-i18n="f6.p">XP, quests, drops, private rooms and party games for your voice channels.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="sparkles" data-size="22"></i></span><h3 data-i18n="f7.t">AI assistant</h3><p data-i18n="f7.p">Ask questions, share screenshots or code, and let AI help spot scams and risky files.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="wand-sparkles" data-size="22"></i></span><h3 data-i18n="f8.t">Server setup</h3><p data-i18n="f8.p">Describe the server you want and Gigglo builds the roles, channels and permissions for you.</p></article>
+        <article class="card feature reveal"><span class="tile"><i data-icon="languages" data-size="22"></i></span><h3 data-i18n="f9.t">English &amp; Türkçe</h3><p data-i18n="f9.p">Every server picks its own language. The commands stay the same everywhere.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="dashboard">
+    <div class="wrap split">
+      <div class="reveal">
+        <span class="eyebrow"><i data-icon="layout-dashboard" data-size="14"></i><span data-i18n="dash.eyebrow">Dashboard</span></span>
+        <h2 data-i18n="dash.h2">Run your server from any device</h2>
+        <p class="sub" data-i18n="dash.p">Log in with Discord and tune Gigglo in a few taps. No commands to remember, no passwords to create.</p>
+        <ul class="checks">
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="dash.c1b">Secure login.</b> <span data-i18n="dash.c1">Discord checks who you are. Only people who manage a server can change it.</span></span></li>
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="dash.c2b">Everything in one place.</b> <span data-i18n="dash.c2">Security, moderation, tickets, voice rooms, games and the AI switch.</span></span></li>
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="dash.c3b">Checked and recorded.</b> <span data-i18n="dash.c3">Every value is validated, and recent changes are listed so nothing happens in secret.</span></span></li>
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="dash.c4b">Built for phones.</b> <span data-i18n="dash.c4">The panel is designed mobile first, in English and Türkçe.</span></span></li>
+        </ul>
+      </div>
+      <div class="reveal">
+        <img class="card" src="/assets/img/panel-phone.png" width="780" height="1500" alt="The Gigglo dashboard on a phone" data-i18n-attr="alt:dash.shot" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="security">
+    <div class="wrap split">
+      <div class="reveal">
+        <span class="eyebrow"><i data-icon="shield-check" data-size="14"></i><span data-i18n="sec.eyebrow">Security</span></span>
+        <h2 data-i18n="sec.h2">Protection that is on from the first minute</h2>
+        <p class="sub" data-i18n="sec.p">Gigglo watches for the things that actually destroy servers, and you decide how strict it is.</p>
+        <ul class="checks">
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="sec.c1b">Anti-nuke.</b> <span data-i18n="sec.c1">Stops mass deletions, bans and kicks and restores what was lost.</span></span></li>
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="sec.c2b">Raid shield.</b> <span data-i18n="sec.c2">Catches join floods and very new accounts.</span></span></li>
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="sec.c3b">Files and secrets.</b> <span data-i18n="sec.c3">Blocks dangerous files and deletes leaked tokens before they spread.</span></span></li>
+          <li><i data-icon="check" data-size="18"></i><span><b data-i18n="sec.c4b">Your rules.</b> <span data-i18n="sec.c4">Three protection levels, plus exemptions for trusted roles and channels.</span></span></li>
+        </ul>
+      </div>
+      <div class="card shield reveal" aria-hidden="true">
+        <div class="shield-head"><span data-i18n="sec.card">Protection</span><span class="pill ok"><span class="dot"></span><span data-i18n="sec.on">Active</span></span></div>
+        <div class="shield-row"><span class="tile"><i data-icon="radar" data-size="20"></i></span><span class="grow"><b data-i18n="sec.r1">Anti-nuke</b><small data-i18n="sec.r1s">Mass delete, ban and kick guard</small></span><i data-icon="check" data-size="18"></i></div>
+        <div class="shield-row"><span class="tile"><i data-icon="door-open" data-size="20"></i></span><span class="grow"><b data-i18n="sec.r2">Raid shield</b><small data-i18n="sec.r2s">Join floods and new accounts</small></span><i data-icon="check" data-size="18"></i></div>
+        <div class="shield-row"><span class="tile"><i data-icon="file-lock-2" data-size="20"></i></span><span class="grow"><b data-i18n="sec.r3">File guard</b><small data-i18n="sec.r3s">Risky files stopped early</small></span><i data-icon="check" data-size="18"></i></div>
+        <div class="shield-row"><span class="tile"><i data-icon="lock" data-size="20"></i></span><span class="grow"><b data-i18n="sec.r4">Token guard</b><small data-i18n="sec.r4s">Leaked secrets removed</small></span><i data-icon="check" data-size="18"></i></div>
+        <div class="shield-row"><span class="tile"><i data-icon="history" data-size="20"></i></span><span class="grow"><b data-i18n="sec.r5">Automatic backup</b><small data-i18n="sec.r5s">Roles and channels saved on a schedule</small></span><i data-icon="check" data-size="18"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="stats" hidden>
+    <div class="wrap">
+      <div class="stats reveal">
+        <div class="stat" id="stat-servers" hidden><b>0</b><span data-i18n="stat.servers">servers</span></div>
+        <div class="stat" id="stat-members" hidden><b>0</b><span data-i18n="stat.members">members</span></div>
+        <div class="stat" id="stat-commands" hidden><b>0</b><span data-i18n="stat.commands">commands</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="cta-card reveal">
+        <h2 data-i18n="cta.h2">Ready to try Gigglo?</h2>
+        <p data-i18n="cta.p">Add it to your server in two clicks, then open the dashboard to make it yours.</p>
+        <div class="cta">
+          <a class="btn btn-primary btn-lg" href="/invite"><i data-icon="plus" data-size="18"></i><span data-i18n="hero.add">Add to Discord</span></a>
+          <a class="btn btn-ghost btn-lg" href="/commands"><i data-icon="terminal" data-size="18"></i><span data-i18n="cta.cmds">Browse commands</span></a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-in">
+    <div>
+      <a class="brand" href="/"><img src="/assets/img/mark-96.png" width="34" height="34" alt=""><span>Gigglo</span></a>
+      <p data-i18n="foot.line">Games, music, tickets, moderation and security in one bot.</p>
+      <small data-i18n="foot.note">Gigglo is not affiliated with or endorsed by Discord.</small>
+    </div>
+    <nav class="links" aria-label="Footer">
+      <a href="/commands" data-i18n="foot.commands">Commands</a>
+      <a href="/dashboard" data-i18n="foot.dashboard">Dashboard</a>
+      <a href="/terms" data-i18n="foot.terms">Terms</a>
+      <a href="/privacy" data-i18n="foot.privacy">Privacy</a>
+      <a href="/support" data-support hidden data-i18n="foot.support">Support</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/assets/icons.js"></script>
+<script src="/assets/i18n.js"></script>
+<script src="/assets/common.js"></script>
+<script src="/assets/landing.js"></script>
+</body>
+</html>
