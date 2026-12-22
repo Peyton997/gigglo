@@ -586,6 +586,8 @@ export async function install(G, { store: injected, now = () => Date.now(), rng 
 
   // extension modules add their own subcommands, settings sections and tick hooks
   await installClans(api, { t, fmtDur, bar, dayKey, weekKey, nextMonthKey, monthKey, levelOf, merge });
+  // Website dashboard (dashboard-modules.mjs): the same settings as /voice setup.
+  (globalThis.__dashHooks ||= {}).voice = { cfg: (gid) => api.cfg(gid), update: (gid, fn) => api.update(gid, fn), enabledIn: (gid) => api.enabledIn(gid) };
   await installRooms(api, { fmtDur, bar });
   await installGames(api, { fmtDur });
   await installWrapped(api, { fmtDur, bar, dayKey, monthKey, nextMonthKey, prevMonthKey, levelOf, xpFor });

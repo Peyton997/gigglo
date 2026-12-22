@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-i18n="cmd.title">Commands | Gigglo</title>
+<meta name="description" content="Every Gigglo command: games, music, moderation, tickets, security and more. Search and browse them all.">
+<meta name="theme-color" content="#08090a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gigglo">
+<meta property="og:title" content="Gigglo commands">
+<meta property="og:description" content="Games, music, tickets, moderation and built-in security for your Discord server, with a web dashboard to control it all.">
+<meta property="og:image" content="__ORIGIN__/assets/img/og.png">
+<meta property="og:url" content="__ORIGIN__/commands">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/assets/img/favicon-64.png">
+<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<header class="nav" data-open="false">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Gigglo"><img src="/assets/img/mark-96.png" width="34" height="34" alt=""><span>Gigglo</span></a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/#features" data-i18n="nav.features">Features</a>
+      <a href="/#security" data-i18n="nav.security">Security</a>
+      <a href="/commands" aria-current="page" data-i18n="nav.commands">Commands</a>
+    </nav>
+    <div class="nav-end">
+      <div class="lang" role="group" aria-label="Language"><button type="button" data-lang-btn="en" aria-pressed="true">EN</button><button type="button" data-lang-btn="tr" aria-pressed="false">TR</button></div>
+      <a class="btn btn-ghost btn-sm nav-dash" href="/dashboard"><i data-icon="layout-dashboard" data-size="16"></i><span data-i18n="nav.dashboard">Dashboard</span></a>
+      <a class="btn btn-primary btn-sm nav-add" href="/invite"><span class="long" data-i18n="nav.add">Add to Discord</span><span class="short" data-i18n="nav.add.short">Add</span></a>
+      <button class="nav-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><i data-icon="menu" data-size="20"></i></button>
+    </div>
+  </div>
+  <div class="drawer" id="drawer"><div class="wrap">
+    <a href="/#features"><i data-icon="sparkles" data-size="18"></i><span data-i18n="nav.features">Features</span></a>
+    <a href="/#security"><i data-icon="shield-check" data-size="18"></i><span data-i18n="nav.security">Security</span></a>
+    <a href="/commands"><i data-icon="terminal" data-size="18"></i><span data-i18n="nav.commands">Commands</span></a>
+    <a href="/dashboard"><i data-icon="layout-dashboard" data-size="18"></i><span data-i18n="nav.dashboard">Dashboard</span></a>
+    <a href="/invite"><i data-icon="plus" data-size="18"></i><span data-i18n="nav.add">Add to Discord</span></a>
+  </div></div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div class="page-head">
+      <span class="eyebrow"><i data-icon="terminal" data-size="14"></i><span data-i18n="cmd.eyebrow">Command list</span></span>
+      <h1 data-i18n="cmd.h1">Everything Gigglo can do</h1>
+      <p data-i18n="cmd.p">Type / in Discord to use any of these. Commands are the same in every server, whichever language it speaks.</p>
+    </div>
+    <div class="searchbar">
+      <label class="search"><i data-icon="search" data-size="18"></i><span class="sr-only" data-i18n="cmd.search">Search commands</span><input id="q" type="search" placeholder="Search commands" data-i18n-attr="placeholder:cmd.search" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
+      <div class="chips" id="chips" role="group" aria-label="Categories"></div>
+    </div>
+    <div id="list" aria-live="polite">
+      <div class="cmd-grid"><div class="skeleton cmd-skel"></div><div class="skeleton cmd-skel"></div><div class="skeleton cmd-skel"></div></div>
+    </div>
+    <p class="empty" id="empty" hidden data-i18n="cmd.empty">No command matches that search.</p>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-in">
+    <div>
+      <a class="brand" href="/"><img src="/assets/img/mark-96.png" width="34" height="34" alt=""><span>Gigglo</span></a>
+      <p data-i18n="foot.line">Games, music, tickets, moderation and security in one bot.</p>
+      <small data-i18n="foot.note">Gigglo is not affiliated with or endorsed by Discord.</small>
+    </div>
+    <nav class="links" aria-label="Footer">
+      <a href="/commands" data-i18n="foot.commands">Commands</a>
+      <a href="/dashboard" data-i18n="foot.dashboard">Dashboard</a>
+      <a href="/terms" data-i18n="foot.terms">Terms</a>
+      <a href="/privacy" data-i18n="foot.privacy">Privacy</a>
+      <a href="/support" data-support hidden data-i18n="foot.support">Support</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/assets/icons.js"></script>
+<script src="/assets/i18n.js"></script>
+<script src="/assets/common.js"></script>
+<script src="/assets/commands.js"></script>
+</body>
+</html>

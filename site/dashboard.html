@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-i18n="d.title">Dashboard | Gigglo</title>
+<meta name="description" content="Manage your Gigglo settings: security, moderation, tickets, voice rooms, games and AI.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#08090a">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/assets/img/favicon-64.png">
+<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/dashboard.css">
+</head>
+<body class="app">
+<header class="topbar">
+  <button class="icon-btn" id="side-toggle" type="button" aria-label="Menu" aria-expanded="false" hidden><i data-icon="menu" data-size="20"></i></button>
+  <a class="brand" href="/" aria-label="Gigglo"><img src="/assets/img/mark-96.png" width="32" height="32" alt=""><span>Gigglo</span></a>
+  <a class="crumb" id="crumb" href="#/" hidden></a>
+  <div class="topbar-end">
+    <div class="lang" role="group" aria-label="Language"><button type="button" data-lang-btn="en" aria-pressed="true">EN</button><button type="button" data-lang-btn="tr" aria-pressed="false">TR</button></div>
+    <div id="user-slot"></div>
+  </div>
+</header>
+<div id="app"><div class="boot"><div class="skeleton boot-bar"></div></div></div>
+<div class="scrim" id="scrim" hidden></div>
+<noscript><p class="noscript">The dashboard needs JavaScript.</p></noscript>
+<script src="/assets/icons.js"></script>
+<script src="/assets/i18n.js"></script>
+<script src="/assets/common.js"></script>
+<script src="/assets/dashboard.js"></script>
+</body>
+</html>

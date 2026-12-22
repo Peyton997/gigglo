@@ -224,6 +224,15 @@ export async function install(G) {
   // Categories with commands, plus the virtual partner page while its hook exists.
   const visibleCategories = (groups) => CATEGORIES.filter((c) => groups.get(c.id).length || (c.virtual && globalThis.__partnerPage));
 
+  // The public website's command list (dashboard.mjs): the same grouping as /help, with English and Turkish category names.
+  globalThis.__helpCatalog = () => {
+    const groups = collect();
+    return visibleCategories(groups).filter((c) => !c.virtual).map((c) => ({
+      id: c.id, emoji: c.emoji, name: { en: c.name.en, tr: c.name.tr }, desc: { en: c.desc.en, tr: c.desc.tr },
+      commands: groups.get(c.id).map((x) => ({ name: x.name, description: String(x.description || '').slice(0, 160), subs: (x.subs || []).slice(0, 25), locked: !!x.locked })),
+    }));
+  };
+
   async function homePayload(gid, uid, canSetup = false) {
     const lang = await getLang(gid);
     const groups = collect();

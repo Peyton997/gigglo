@@ -56,10 +56,13 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
 (globalThis as any).__loadMod = async () => { const m = await import(dir + '/mod.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadRoles = async () => { const m = await import(dir + '/roles.mjs'); await m.install((globalThis as any).__G); };
 (globalThis as any).__loadSetup = async () => { const m = await import(dir + '/serversetup.mjs'); await m.install((globalThis as any).__G); };
+// The website + dashboard (dashboard.mjs). Installed from the __loadHelp wrapper below, so every feature has already registered its dashboard handle.
+(globalThis as any).__loadDashboard = async () => { const m = await import(dir + '/dashboard.mjs'); await m.install((globalThis as any).__G); };
 // /setup is installed right before /help so the help page sees it (bot.tsx calls __loadHelp last and does not know about __loadSetup).
 (globalThis as any).__loadHelp = async () => {
   try { await (globalThis as any).__loadSetup(); } catch (e) { console.error('Setup load failed:', e); }
   const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G);
+  if (Bun.env.WEBSITE !== '0') { try { await (globalThis as any).__loadDashboard(); } catch (e) { console.error('Website failed to load:', e); } }
 };
 // "Add to my apps" (user install): which commands work in DMs / any server, the /apps card and the runner for commands outside servers.
 try { (globalThis as any).__portable = (await import(dir + '/apps.mjs')).portableJson; } catch (e) { console.error('Apps module failed to load:', e); }
@@ -71,8 +74,11 @@ try { const pm = await import(dir + '/partner.mjs'); (globalThis as any).__partn
 if (Bun.env.KALKAN !== '0') {
   (globalThis as any).__loadKalkan = async () => { const m = await import(dir + '/kalkan-adapter.mjs'); await m.load(); };
 }
-// Public legal pages (/terms, /privacy) served by the bot's web server.
-try { (globalThis as any).__web = (await import(dir + '/legal.mjs')).web; } catch (e) { console.error('Legal pages failed to load:', e); }
+// The bot's web server: the website/dashboard (installed later as __dashWeb, see dashboard.mjs) first, then the public legal pages (/terms, /privacy).
+try {
+  const legal = (await import(dir + '/legal.mjs')).web;
+  (globalThis as any).__web = (req: Request) => (globalThis as any).__dashWeb?.(req) || legal(req);
+} catch (e) { console.error('Legal pages failed to load:', e); }
 try {
   await import(dir + '/bot.tsx');
 } catch (e) {
