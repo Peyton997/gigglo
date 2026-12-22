@@ -12,7 +12,7 @@ Gigglo is a global Discord bot: **games** (fun/casino/social commands with a sha
 | `index.ts` | Launcher (Render start command: `bun run index.ts`). Re-runs itself with a larger HTTP header limit, then loads `app.ts`. |
 | `app.ts` | The real entry point. Keep-alive ping, loads the modules below, and holds `__disabledCmds` (commands switched off for this server setup; delete a name from the list to bring it back). |
 | `legal.mjs` | Public `/terms` and `/privacy` pages (served by the bot, needed for Discord verification). Optional env: `CONTACT_EMAIL`, `SUPPORT_URL`. |
-| `roles.mjs` | Self-assignable role panels: `/roles add`, `/roles remove`, `/roles list`, and `/roles panel`. Per-server allow-list and editable panel. |
+| `roles.mjs` + `roles-*.mjs` | **Role Studio** (`/roles`): role panels with buttons and/or a dropdown, a full editor and the member click handling. `roles-core.mjs` = model, safety rules and storage, `roles-view.mjs` = Components V2 messages, `roles-card.mjs` = banner picture, `roles-text.mjs` = words. Test: `bun test test/roles.test.mjs`. |
 | `mod.mjs`, `mod-core.mjs`, `mod-card.mjs` | Moderation: `/ban /kick /mute /warn` + `/mod` (panel, unban, unmute, history, case, unwarn, slowmode, lock, unlock, nick, role, config) and the right-click menus **Moderate** and **Delete & warn**. Tests: `bun test test/mod-core.test.mjs test/mod.test.mjs`. |
 | `partner.mjs` | Partner status: one extra "Playing Kafkaz Shop" status in the bot's rotation that stays much longer than the normal 30 s ones. Env (all optional): `PARTNER_STATUS=0` (off), `PARTNER_STATUS_SECONDS` (default 300), `PARTNER_STATUS_NAME`, `PARTNER_STATUS_STATE`. Also a **Partner** page in `/help` (logo banner + buttons "Go to the official store" / "Join our community", English only; links `KAFKAZ_SHOP_URL`, `KAFKAZ_INVITE_URL`, https only; hidden when `PARTNER_STATUS=0`; banner in `partner-card.mjs`). Logo: `assets/kafkaz-shop.png`. Test: `bun test test/partner.test.mjs`. |
 | `purge.mjs` | `/purge` chat cleaning with filters and confirmation. Tests: `bun test test/purge.test.mjs`. |
@@ -83,12 +83,14 @@ Nothing is sold yet. **Owner panel → Premium → `premium_enabled` is OFF**, s
 - Needed bot permissions: Ban Members, Kick Members, Timeout Members; Manage Channels / Nicknames / Roles for `/mod slowmode|lock|unlock|nick|role`. The bot's role must be above the people it moderates.
 - Discord allows 100 slash commands: with these five Gigglo uses 99 (`/kill` and `/lick` included). Add new features as sub-commands.
 
-### Self-assignable roles
-- Admins with **Manage Roles** use `/roles add role [label]`, `/roles remove role`, and `/roles list` to manage the self-role allow-list.
-- `/roles panel [channel] [title] [description] [color]` posts the standard Discord embed + dropdown panel. Run it again to update the existing panel.
-- Members select one role at a time; selecting the same role again removes it. Up to 25 roles per server.
-- The bot needs **Manage Roles** and a higher role position. Managed roles, `@everyone`, administrator and moderation-permission roles are blocked. Settings are stored per server.
-- Panel text and replies follow the server language: English, Turkish or Azerbaijani.
+### Role Studio (self-assignable roles)
+- `/roles` opens the studio (needs **Manage Roles**): make up to 25 panels per server, or create colour / notification roles and their panel in one click.
+- Each panel is a Components V2 message with **buttons, a dropdown or both**: title, text, footer, side colour, automatic banner (drawn with the role names) or your own image, small picture, role list, and per role a label, emoji, description, button colour and position.
+- Rules: add or remove, only one, verify (add only) or remove only; a maximum number per member; a required role; a “Remove all” button.
+- Publish to any text channel. Every later change updates the live message; choosing another channel moves it.
+- Safety: managed roles, `@everyone`, roles with staff permissions and roles above the bot are never handed out (re-checked on every click); admins can only add roles below their own highest role.
+- Panels made with the old `/roles panel` are moved into the studio automatically and their posted menus keep working. The studio speaks English and Turkish; members also get Azerbaijani.
+- The automatic banner is served by the bot's web server, so it needs a public address (`PUBLIC_URL`, `DASHBOARD_URL` or Render's `RENDER_EXTERNAL_URL`).
 
 ### Mines
 `/mines bet:<n> [size] [mines]` is an interactive game: click tiles on a button grid, every safe 💎 raises the multiplier, a 💣 ends the game and **Cash Out** takes the win.
