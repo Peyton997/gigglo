@@ -1,7 +1,7 @@
 // Landing page: Turkish text and the live numbers.
 GI18n.add('tr', {
   'meta.title': 'Gigglo: Tek bot. Sonsuz olasılık.',
-  'hero.eyebrow': 'Discord botu · EN / TR', 'hero.h1a': 'Tek bot.', 'hero.h1b': 'Sonsuz olasılık.',
+  'hero.eyebrow': 'DISCORD botu · EN / TR', 'hero.h1a': 'Tek bot.', 'hero.h1b': 'Sonsuz olasılık.',
   'hero.lead': 'Discord sunucun için oyunlar, müzik, ticket, moderasyon ve yerleşik koruma. Bir kez kur, sonra her şeyi temiz bir web panelinden yönet.',
   'hero.add': 'Discord\'a ekle', 'hero.dash': 'Paneli aç', 'hero.t1': 'English ve Türkçe', 'hero.t2': 'Kutudan çıktığı gibi çalışır', 'hero.t3': 'Telefondan yönet',
   'hero.shot': 'Bir sunucunun genel bakışını gösteren Gigglo paneli',
