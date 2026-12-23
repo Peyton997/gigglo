@@ -64,6 +64,8 @@ setTimeout(() => { import(dir + '/anime-gif.mjs').then((m) => m.warmAnimeGifs(['
   const m = await import(dir + '/help.mjs'); await m.install((globalThis as any).__G);
   if (Bun.env.WEBSITE !== '0') { try { await (globalThis as any).__loadDashboard(); } catch (e) { console.error('Website failed to load:', e); } }
 };
+// Discord refuses the whole command list when it is over its limits; this keeps it inside them.
+try { (globalThis as any).__capCmds = (await import(dir + '/command-limit.mjs')).capCommands; } catch (e) { console.error('Command limit guard failed to load:', e); }
 // "Add to my apps" (user install): which commands work in DMs / any server, the /apps card and the runner for commands outside servers.
 try { (globalThis as any).__portable = (await import(dir + '/apps.mjs')).portableJson; } catch (e) { console.error('Apps module failed to load:', e); }
 (globalThis as any).__loadApps = async () => { const m = await import(dir + '/apps.mjs'); await m.install((globalThis as any).__G); };
