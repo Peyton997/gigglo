@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createDashboard, inviteUrl, invitePermissions, loadSite, memoryAudit, memorySessions } from '../dashboard.mjs';
 import { buildModules, getPath, setPath } from '../dashboard-modules.mjs';
 import * as C from '../dashboard-core.mjs';
+import { createStudio } from '../roles.mjs';
+import { memoryStore } from '../roles-core.mjs';
 
 const ORIGIN = 'https://bot.test';
 const GID = '111111111111111111', OTHER = '999999999999999990';
@@ -683,5 +685,120 @@ describe('the real site folder', () => {
   test('loads, and every page has what a safe page needs', () => {
     const files = loadSite(new URL('../site', import.meta.url).pathname);
     for (const page of ['/index.html', '/commands.html', '/dashboard.html']) expect(files.has(page)).toBe(true);
+  });
+});
+
+describe('role panels page', () => {
+  const R = { red: '400000000000000011', boss: '400000000000000012', high: '400000000000000013' };
+  const MANAGER = 0x10000020; // Manage Server + Manage Roles
+  const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+  const role = (id, name, position, perms = 0n, managed = false) => ({ id, name, position, managed, color: 0, colors: { primaryColor: 0 }, permissions: { has: (b) => (perms & b) === b }, comparePositionTo(o) { return this.position - o.position; } });
+
+  async function studioSetup(perms = { [ADMIN]: MANAGER }) {
+    const t = setup({ perms });
+    const { guild } = t;
+    for (const r of [role(R.red, 'Red', 1), role(R.boss, 'Boss', 2, 0x4n), role(R.high, 'Higher', 30), role(ROLE.mod, 'Mod', 5), role(ROLE.bot, 'SomeBot', 6, 0n, true)]) guild.roles.cache.set(r.id, r);
+    guild.roles.fetch = async (id) => guild.roles.cache.get(id) || null;
+    guild.emojis = { cache: new Map([['500000000000000001', { id: '500000000000000001', name: 'pepe', animated: false }]]) };
+    guild.iconURL = () => null;
+    guild.members.me = { id: '777777777777777777', permissions: { has: () => true }, roles: { highest: { position: 50 } } };
+    const admin = guild.memberMap.get(ADMIN);
+    if (admin) admin.roles = { cache: new Map(), highest: { position: 10 } };
+    const messages = new Map();
+    const channel = guild.channels.cache.get(CH.general);
+    channel.permissionsFor = () => ({ has: () => true });
+    channel.messages = { fetch: async (id) => { if (messages.has(id)) return messages.get(id); const e = new Error('Unknown Message'); e.code = 10008; throw e; } };
+    let n = 0;
+    channel.send = async (payload) => { const m = { id: `60000000000000000${++n}`, payload, edit: async (p) => { m.payload = p; return m; }, delete: async () => { messages.delete(m.id); } }; messages.set(m.id, m); return m; };
+    const studio = createStudio({ G: { get: async () => 'en', client: { guilds: { cache: new Map() }, on: () => {} } }, store: memoryStore(), owners: [BOTOWNER], baseUrl: ORIGIN, draw: async () => PNG, logError: () => {} });
+    t.hooks.roles = studio.api;
+    const a = await t.login(ADMIN);
+    const base = `/api/guilds/${GID}/panels`;
+    const api = async (method, path = '', body) => {
+      const res = await t.call(base + path, { method, cookie: a.sid, csrf: a.csrf, body });
+      return { status: res.status, body: await res.json() };
+    };
+    return { t, a, api, base, messages };
+  }
+  const item = (id, extra = {}) => ({ role: id, label: '', emoji: '', desc: '', color: 'gray', ...extra });
+
+  test('needs Manage Roles on top of Manage Server', async () => {
+    const { t, a, api } = await studioSetup({ [ADMIN]: 0x20 });
+    expect((await api('GET')).status).toBe(403);
+    const o = await (await t.call(`/api/guilds/${GID}`, { cookie: a.sid })).json();
+    expect(o.modules.map((m) => m.id)).not.toContain('roles');
+  });
+
+  test('create, edit, publish, duplicate and delete', async () => {
+    const { t, a, api, messages } = await studioSetup();
+    const o = await (await t.call(`/api/guilds/${GID}`, { cookie: a.sid })).json();
+    expect(o.modules.find((m) => m.id === 'roles').access).toBe('edit');
+    expect((await (await t.call(`/api/guilds/${GID}/modules/roles`, { cookie: a.sid })).json()).custom).toBe('roles');
+
+    const made = await api('POST', '', {});
+    expect(made.status).toBe(200);
+    const id = made.body.panel.id;
+
+    const list = await api('GET');
+    expect(list.body.panels.map((p) => p.id)).toEqual([id]);
+    const byName = Object.fromEntries(list.body.roles.map((r) => [r.name, r]));
+    expect([byName.Red.issue, byName.Red.mine]).toEqual([null, true]);
+    expect(byName.Boss.issue).toBe('privileged');
+    expect(byName.Higher.mine).toBe(false);
+    expect(byName.SomeBot.issue).toBe('managed');
+    expect(list.body.emojis[0].name).toBe('pepe');
+
+    const data = { ...made.body.panel.data, mode: 'both', title: 'Pick', accent: '#C8F135', items: [item(R.red, { emoji: ':pepe:', color: 'green' }), item(ROLE.mod, { label: 'Staff helper' })] };
+    const saved = await api('PUT', `/${id}`, { name: 'Colours', rev: made.body.panel.rev, data });
+    expect(saved.status).toBe(200);
+    expect(saved.body.panel.name).toBe('Colours');
+    expect(saved.body.panel.data.items.map((x) => x.role)).toEqual([R.red, ROLE.mod]);
+    expect(saved.body.panel.data.items[0].emoji).toBe('<:pepe:500000000000000001>');
+
+    // an old revision is refused instead of overwriting newer work
+    expect((await api('PUT', `/${id}`, { name: 'x', rev: made.body.panel.rev, data })).body.error).toBe('rejected');
+
+    const published = await api('POST', `/${id}/publish`, { channelId: CH.general });
+    expect(published.status).toBe(200);
+    expect(published.body.panel.channelId).toBe(CH.general);
+    expect(published.body.panel.link).toContain(`/${GID}/${CH.general}/`);
+    expect(messages.size).toBe(1);
+
+    const copy = await api('POST', '', { from: id });
+    expect(copy.body.panel.name).toBe('Colours (2)');
+    expect(copy.body.panel.channelId).toBeNull();
+
+    expect((await api('DELETE', `/${id}`)).status).toBe(200);
+    expect(messages.size).toBe(0);
+    expect((await api('GET')).body.panels.map((p) => p.name)).toEqual(['Colours (2)']);
+    const recent = await (await t.call(`/api/guilds/${GID}`, { cookie: a.sid })).json();
+    expect(recent.recent.map((r) => r.module)).toContain('roles');
+  });
+
+  test('roles nobody may hand out, bad input and forged requests are refused', async () => {
+    const { t, a, api, base } = await studioSetup();
+    const { body: { panel } } = await api('POST', '', {});
+    const save = (patch) => api('PUT', `/${panel.id}`, { name: 'n', rev: panel.rev, data: { ...panel.data, ...patch } });
+    for (const bad of [R.boss, R.high, ROLE.bot, GID, '400000000000000099']) {
+      const res = await save({ items: [item(bad)] });
+      expect([bad, res.status, res.body.error]).toEqual([bad, 400, 'rejected']);
+    }
+    for (const patch of [{ accent: 'red' }, { banner: 'url', bannerUrl: 'http://x/y.png' }, { thumb: 'url', thumbUrl: 'javascript:alert(1)' }, { items: [item(R.red, { emoji: 'not an emoji' })] }, { items: Array.from({ length: 26 }, () => item(R.red)) }, { required: '400000000000000099' }]) {
+      expect((await save(patch)).status).toBe(400);
+    }
+    expect((await api('GET')).body.panels[0].data.items).toEqual([]);
+    expect((await t.call(base, { method: 'POST', cookie: a.sid, body: {} })).status).toBe(403); // no CSRF token
+    expect((await t.call(base, { method: 'POST', cookie: a.sid, csrf: a.csrf, origin: 'https://evil.test', body: {} })).status).toBe(403);
+    expect((await t.call(base)).status).toBe(401);
+    expect((await api('PUT', '/nope', { rev: 1, data: {} })).status).toBe(400);
+    expect((await api('DELETE', '')).status).toBe(405);
+    expect((await t.call(`/api/guilds/${GID}/modules/roles`, { method: 'PUT', cookie: a.sid, csrf: a.csrf, body: { values: {} } })).status).toBe(404);
+  });
+
+  test('the live preview draws the banner of an unsaved panel', async () => {
+    const { api } = await studioSetup();
+    const res = await api('POST', '/preview', { name: 'x', data: { title: 'Hello', items: [item(R.red)] } });
+    expect(res.status).toBe(200);
+    expect(res.body.banner).toBe(`data:image/png;base64,${PNG.toString('base64')}`);
   });
 });

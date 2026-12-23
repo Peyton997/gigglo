@@ -192,3 +192,5 @@ a.card:hover, .card.hoverable:hover { border-color: rgb(198 239 44 / .4); transf
 .cmd-skel { height: 96px; }
 .cmd .pill { justify-self: start; }
 .cmd-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* a single card left over in a three-column row fills it */
+@media (min-width: 980px) { .grid.c3 > .feature:last-child:nth-child(3n+1) { grid-column: 1 / -1; } }

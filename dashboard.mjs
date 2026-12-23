@@ -179,6 +179,7 @@ export function createDashboard(deps) {
   const pubLimit = C.makeLimiter({ max: 120, windowMs: 60_000, now });
   const readLimit = C.makeLimiter({ max: 300, windowMs: 60_000, now });
   const writeLimit = C.makeLimiter({ max: 40, windowMs: 60_000, now });
+  const previewLimit = C.makeLimiter({ max: 90, windowMs: 60_000, now });
   const accessCache = new Map();
   const cache = new Map(); // small TTL cache for public data
 
@@ -350,7 +351,7 @@ export function createDashboard(deps) {
     const a = typeof m.available === 'function' ? m.available(guild) : true;
     return a === false ? null : a === true || a?.ok !== false ? { ok: true } : { ok: false, reason: a.reason };
   }
-  const accessOf = (m, guild, uid) => (typeof m.access === 'function' ? m.access(guild, uid) : 'edit');
+  const accessOf = (m, guild, uid, level) => (typeof m.access === 'function' ? m.access(guild, uid, level) : 'edit');
   const pubChoices = (cs) => (cs || []).map((c) => (typeof c === 'object' ? { value: c.value, label: c.label } : { value: c, label: { en: String(c), tr: String(c) } }));
   const pubField = (f) => {
     const o = { key: f.key, type: f.type, label: f.label };
@@ -418,7 +419,7 @@ export function createDashboard(deps) {
     for (const m of registry.all()) {
       const av = availability(m, guild);
       if (!av) continue;
-      const access = accessOf(m, guild, uid);
+      const access = accessOf(m, guild, uid, level);
       if (access === 'none') continue;
       let summary = null;
       if (av.ok && typeof m.summary === 'function') { try { summary = await m.summary(guild); } catch { summary = null; } }
@@ -434,23 +435,23 @@ export function createDashboard(deps) {
     });
   }
   async function moduleView(req, session, gid, mid) {
-    const { guild } = await guildAccess(session, gid);
+    const { guild, level } = await guildAccess(session, gid);
     const m = lookup(mid);
     const av = availability(m, guild);
     if (!av) throw new HttpError(404, 'no_such_module');
-    const access = accessOf(m, guild, session.user.id);
+    const access = accessOf(m, guild, session.user.id, level);
     if (access === 'none') throw new HttpError(403, 'forbidden');
     if (!av.ok) return json(req, { id: m.id, title: m.title, desc: m.desc, available: false, reason: av.reason || null });
     const sections = C.sectionsOf(m, guild).map((s) => ({ id: s.id, emoji: s.emoji || null, title: s.title, desc: s.desc || null, collapsed: !!s.collapsed, fields: (s.fields || []).map(pubField) }));
     const actions = (m.actions || []).map((a) => ({ id: a.id, title: a.title, desc: a.desc || null, confirm: a.confirm || null, fields: C.actionFields(a, guild).map(pubField) }));
-    return json(req, { id: m.id, icon: m.icon, title: m.title, desc: m.desc, available: true, access, sections, actions, values: await m.get(guild) });
+    return json(req, { id: m.id, icon: m.icon, title: m.title, desc: m.desc, available: true, access, custom: m.custom || null, sections, actions, values: await m.get(guild) });
   }
   async function moduleSave(req, session, gid, mid) {
     if (!writeLimit.hit(`w:${session.user.id}`).ok) throw new HttpError(429, 'slow_down');
     const { guild } = await guildAccess(session, gid);
     const m = lookup(mid);
     const av = availability(m, guild);
-    if (!av || !av.ok) throw new HttpError(404, 'no_such_module');
+    if (!av || !av.ok || m.custom) throw new HttpError(404, 'no_such_module');
     if (accessOf(m, guild, session.user.id) !== 'edit') throw new HttpError(403, 'read_only');
     const body = await readJson(req);
     const v = C.validateValues(C.flatFields(m, guild), body.values, envFor(guild));
@@ -486,6 +487,29 @@ export function createDashboard(deps) {
     return json(req, { ok: true, message: res?.message || null, reload: !!res?.reload });
   }
 
+  /* ---- role panels (their own editor, see dashboard-roles.mjs) */
+  async function rolePanels(req, session, gid, pid, op) {
+    const { guild, level } = await guildAccess(session, gid);
+    const m = lookup('roles');
+    const av = availability(m, guild);
+    if (!av || !av.ok) throw new HttpError(404, 'no_such_module');
+    if (accessOf(m, guild, session.user.id, level) !== 'edit') throw new HttpError(403, 'forbidden');
+    const ctx = { uid: session.user.id, level, lang: await langOf(gid) };
+    const method = req.method;
+    if (method === 'GET' && !pid) return json(req, await m.panels.list(guild, ctx));
+    const run = method === 'POST' && !pid ? 'create' : method === 'POST' && pid === 'preview' && !op ? 'preview' : method === 'PUT' && pid && !op ? 'save'
+      : method === 'POST' && op === 'publish' ? 'publish' : method === 'DELETE' && pid && !op ? 'remove' : null;
+    if (!run) throw new HttpError(405, 'method');
+    if (!(run === 'preview' ? previewLimit : writeLimit).hit(`${run === 'preview' ? 'v' : 'w'}:${session.user.id}`).ok) throw new HttpError(429, 'slow_down');
+    const body = run === 'remove' ? {} : await readJson(req);
+    const res = run === 'create' || run === 'preview' ? await m.panels[run](guild, ctx, body) : await m.panels[run](guild, ctx, pid, body);
+    if (run !== 'preview') {
+      record(gid, session, m.id, `${run}: ${res.panel?.name || pid}`);
+      log(`[web] ${session.user.id} ${run} role panel in ${gid}`);
+    }
+    return json(req, res);
+  }
+
   async function api(req, url, path) {
     const method = req.method;
     const ip = C.clientIp(req.headers);
@@ -513,6 +537,8 @@ export function createDashboard(deps) {
       await sessions.del(C.sha256(session.sid));
       return json(req, { ok: true }, 200, { 'set-cookie': sessionCookie(req, '', 0) });
     }
+    const rp = /^\/api\/guilds\/(\d{17,20})\/panels(?:\/([A-Za-z0-9]{1,30})(?:\/(publish))?)?$/.exec(path);
+    if (rp) return rolePanels(req, session, rp[1], rp[2], rp[3]);
     const m = /^\/api\/guilds\/(\d{17,20})(?:\/modules\/([a-z][a-z0-9-]{0,31})(?:\/actions\/([a-z][a-z0-9-]{0,31}))?)?$/.exec(path);
     if (!m) throw new HttpError(404, 'not_found');
     const [, gid, mid, aid] = m;

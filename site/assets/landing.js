@@ -14,6 +14,7 @@ GI18n.add('tr', {
   'f6.t': 'Voice Arena', 'f6.p': 'Ses kanalların için XP, görevler, drop\'lar, özel odalar ve parti oyunları.',
   'f7.t': 'Yapay zekâ asistanı', 'f7.p': 'Soru sor, ekran görüntüsü ya da kod paylaş; yapay zekâ dolandırıcılıkları ve riskli dosyaları fark etmeye yardım eder.',
   'f8.t': 'Sunucu kurulumu', 'f8.p': 'İstediğin sunucuyu anlat, Gigglo rolleri, kanalları ve izinleri senin için kursun.',
+  'f10.t': 'Rol panelleri', 'f10.p': 'Üyeler rollerini butonlarla ya da menüyle kendileri seçer. Paneli web\'den ya da /roles ile tasarla.',
   'f9.t': 'English ve Türkçe', 'f9.p': 'Her sunucu kendi dilini seçer. Komutlar her yerde aynı kalır.',
   'dash.eyebrow': 'Panel', 'dash.h2': 'Sunucunu her cihazdan yönet', 'dash.p': 'Discord ile giriş yap ve Gigglo\'yu birkaç dokunuşla ayarla. Hatırlanacak komut yok, oluşturulacak şifre yok.',
   'dash.c1b': 'Güvenli giriş.', 'dash.c1': 'Kim olduğunu Discord doğrular. Bir sunucuyu sadece onu yönetenler değiştirebilir.',
