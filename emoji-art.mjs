@@ -1,10 +1,10 @@
-// Gigglo emoji set "Prism": a glossy gradient tile (squircle) with a solid white glyph that floats on a soft shadow.
+// Gigglo emoji set "Prism": a flat colour tile (squircle) with a solid white glyph that casts a soft shadow. No glare or highlights.
 // The colour of a tile says what the icon is about. Everything is drawn from the shapes below on a 24x24 grid, so the
 // PNGs in emoji/ can be rebuilt any time:  bun run emoji:build
 // `chars` are the unicode emojis this icon replaces in the bot's messages (see emoji.mjs).
 import { createCanvas, Path2D } from '@napi-rs/canvas';
 
-/** name -> [light (top left), main, deep (bottom right)] */
+/** name -> [light (not drawn), main, deep] */
 export const TONES = {
   violet: ['#B79CFF', '#7C4DFF', '#47199F'],
   emerald: ['#6BF5BC', '#12BE83', '#05694C'],
@@ -44,7 +44,7 @@ const cut = (d) => ({ op: 'cut', d });
 const cuts = (d, w = 1.8) => ({ op: 'cuts', d, w });
 
 const icon = (key, chars, tone, ...layers) => ({ key, chars, tone, layers });
-/** a colour dot: a glass bead instead of a tile */
+/** a colour dot: a disc instead of a tile */
 const dot = (key, chars, tone) => ({ key, chars, tone, kind: 'dot', layers: [] });
 
 const speaker = 'M3.6 9.3h3.2L12 5v14l-5.2-4.3H3.6z';
@@ -134,33 +134,18 @@ function squircle(c, cx, cy, r, power = 4.6) {
   c.closePath();
 }
 const gradient = (c, x0, y0, x1, y1, stops) => { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach(([at, col]) => g.addColorStop(at, col)); return g; };
-const radial = (c, x, y, r0, r1, stops) => { const g = c.createRadialGradient(x, y, r0, x, y, r1); stops.forEach(([at, col]) => g.addColorStop(at, col)); return g; };
+/** A colour `t` of the way from `a` to `b` (both #rrggbb). */
+const mix = (a, b, t) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`;
 
-function tile(c, [light, main, deep]) {
+function tile(c, [, main, deep]) {
   squircle(c, 256, 256, 250);
-  c.fillStyle = gradient(c, 60, 20, 452, 492, [[0, light], [0.48, main], [1, deep]]); c.fill();
-  c.save(); c.clip();
-  c.fillStyle = radial(c, 120, 60, 0, 380, [[0, 'rgba(255,255,255,.34)'], [1, 'rgba(255,255,255,0)']]); c.fillRect(0, 0, BIG, BIG);
-  // the sheen: a soft glass highlight over the upper half
-  c.beginPath(); c.ellipse(256, -70, 420, 300, 0, 0, Math.PI * 2);
-  c.fillStyle = gradient(c, 0, 0, 0, 240, [[0, 'rgba(255,255,255,.26)'], [1, 'rgba(255,255,255,.04)']]); c.fill();
-  c.restore();
-  // the rim: lit from above
-  squircle(c, 256, 256, 243);
-  c.lineWidth = 12; c.strokeStyle = gradient(c, 0, 6, 0, 506, [[0, 'rgba(255,255,255,.75)'], [0.42, 'rgba(255,255,255,.10)'], [1, 'rgba(255,255,255,.30)']]); c.stroke();
+  // an even colour, only a little deeper towards one corner: no glare, no highlights
+  c.fillStyle = gradient(c, 60, 20, 452, 492, [[0, main], [1, mix(main, deep, 0.35)]]); c.fill();
 }
 
-/** A glass bead for the colour dots. */
-function bead(c, [light, main, deep]) {
-  c.save();
-  c.shadowColor = main; c.shadowBlur = 56;
-  c.beginPath(); c.arc(256, 256, 176, 0, Math.PI * 2); c.fillStyle = main; c.fill();
-  c.restore();
-  c.beginPath(); c.arc(256, 256, 176, 0, Math.PI * 2);
-  c.fillStyle = radial(c, 200, 178, 10, 290, [[0, light], [0.5, main], [1, deep]]); c.fill();
-  c.lineWidth = 9; c.strokeStyle = 'rgba(255,255,255,.34)'; c.stroke();
-  c.beginPath(); c.ellipse(214, 168, 76, 44, -0.6, 0, Math.PI * 2);
-  c.fillStyle = gradient(c, 190, 130, 240, 220, [[0, 'rgba(255,255,255,.85)'], [1, 'rgba(255,255,255,0)']]); c.fill();
+/** A colour dot: a plain disc. */
+function bead(c, [, main]) {
+  c.beginPath(); c.arc(256, 256, 188, 0, Math.PI * 2); c.fillStyle = main; c.fill();
 }
 
 /** The glyph on its own layer, so holes show the tile behind and the whole shape casts one shadow. */
@@ -176,8 +161,6 @@ function glyph(layers) {
     if (op === 's' || op === 'cuts') { c.lineWidth = w; c.stroke(p); } else c.fill(p);
   }
   c.setTransform(1, 0, 0, 1, 0, 0);
-  c.globalCompositeOperation = 'source-atop'; // a faint shading towards the bottom gives the glyph some body
-  c.fillStyle = gradient(c, 0, 90, 0, 430, [[0, 'rgba(255,255,255,0)'], [1, 'rgba(120,110,190,.16)']]); c.fillRect(0, 0, BIG, BIG);
   return cv;
 }
 

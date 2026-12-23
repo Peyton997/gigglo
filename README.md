@@ -171,7 +171,7 @@ People can add Gigglo to their own Discord account ("Add to my apps") and use a 
 
 ## Emojis
 
-Gigglo has its own emoji set, Prism (60 glossy gradient tiles with white glyphs: ✅ ❌ ⚠ ℹ 🔒 🛡 🎵 🏆 …). At startup `emoji.mjs` uploads the PNGs in `emoji/` as the bot's *application emojis* (named `g2_<name>`, nothing to set up, they work in every server and in DMs) and from then on message text shows them instead of the plain unicode emojis.
+Gigglo has its own emoji set, Prism (60 flat colour tiles with white glyphs: ✅ ❌ ⚠ ℹ 🔒 🛡 🎵 🏆 …). At startup `emoji.mjs` uploads the PNGs in `emoji/` as the bot's *application emojis* (named `g2_<name>`, nothing to set up, they work in every server and in DMs) and from then on message text shows them instead of the plain unicode emojis.
 
 - Only message text is changed (content, embed title/description/fields, text displays); buttons, menus, footers and author lines keep unicode because custom emojis do not render there.
 - If anything fails (rate limit, offline) the unicode emojis simply stay. `GG_EMOJI=0` switches the whole thing off.
