@@ -128,6 +128,11 @@ export function createStudio({ G, store, draw = drawRoleBanner, baseUrl = public
     try { await renderBanner(guild, p); } catch (e) { logError('banner', e?.message || e); return ''; } // drawn before Discord asks for it
     return `${baseUrl}/rolecard/${p.id}/${p.rev}.png`;
   }
+  /** The automatic banner for a panel that is still being edited (website preview). */
+  async function previewBanner(guild, data, name) {
+    const usable = await usableRoles(guild, { data });
+    return draw({ title: data.title || name || 'Roles', server: guild.name, roles: [...usable.values()], accent: data.accent, lang: studioLang(await langOf(guild.id)) });
+  }
   const thumbUrl = (guild, p) => (p.data.thumb === 'server' ? guild.iconURL?.({ extension: 'png', size: 256 }) || '' : p.data.thumb === 'url' ? p.data.thumbUrl : '');
   async function render(guild, p, extra = {}) {
     const lang = await langOf(guild.id);
@@ -519,7 +524,7 @@ export function createStudio({ G, store, draw = drawRoleBanner, baseUrl = public
 
   return {
     onInteraction, command, web, fromSetup,
-    api: { fromSetup, listPanels, guildPanel, create, save, change, publish, remove, setRoles, usableRoles, existingRoles, canGrantAll, render, bannerUrl },
+    api: { fromSetup, listPanels, guildPanel, create, quick, save, change, publish, remove, setRoles, usableRoles, existingRoles, canGrantAll, render, bannerUrl, previewBanner },
   };
 }
 

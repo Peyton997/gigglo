@@ -4,6 +4,7 @@
 // helpers in __setupHooks, so a module only shows up when its feature is really running. Extra modules can be added through
 // globalThis.__dashModules[id] = { ... }.
 import { SNOWFLAKE } from './dashboard-core.mjs';
+import { rolePanelsModule } from './dashboard-roles.mjs';
 
 export const L = (en, tr) => ({ en, tr });
 
@@ -430,7 +431,7 @@ export function aiModule(H) {
 /** All modules that exist right now (feature hooks are looked up at call time, so late-loading features still appear). */
 export function buildModules({ G, hooks = () => globalThis.__dashHooks || {} }) {
   const H = () => hooks() || {};
-  const list = [settingsModule(G), securityModule(H), modModule(H), ticketModule(G, H), voiceModule(G, H), aiModule(H)];
+  const list = [settingsModule(G), securityModule(H), modModule(H), ticketModule(G, H), voiceModule(G, H), aiModule(H), rolePanelsModule(H, { L, UserError })];
   const extra = () => Object.values(globalThis.__dashModules || {}).filter((m) => m && typeof m === 'object');
   return { all: () => [...list, ...extra()], byId: (id) => [...list, ...extra()].find((m) => m.id === id) || null };
 }

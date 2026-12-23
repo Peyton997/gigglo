@@ -102,6 +102,7 @@
     'yes': ['Yes', 'Evet'],
     'no': ['No', 'Hayır'],
     'now': ['just now', 'az önce'],
+    'dirty.custom': ['Unsaved changes', 'Kaydedilmemiş değişiklikler'],
   };
   GI18n.add('tr', { 'd.title': 'Panel | Gigglo' });
   const t = (key, vars) => {
@@ -156,7 +157,10 @@
     ov: null, view: null, viewState: 'loading', viewErr: null,
     base: nullo(), draft: nullo(), errors: nullo(), insts: [], collapsed: nullo(), saving: false,
   };
-  const isDirty = () => Object.keys(S.draft).length > 0 && S.view?.access === 'edit';
+  // A module with its own editor (view.custom) keeps track of its changes itself.
+  const custom = () => (S.screen.name === 'guild' && S.viewState === 'ok' && S.view?.custom === 'roles' ? window.GRoles : null);
+  const pending = () => (custom() ? custom().changes() : Object.keys(S.draft).length);
+  const isDirty = () => pending() > 0 && S.view?.access === 'edit';
   const guildInfo = () => S.ov?.guild || S.me?.guilds?.find((x) => x.id === S.gid) || null;
   const goodHash = () => (/^#\/g\/\d{17,20}(\/[a-z][a-z0-9-]*)?$/.test(location.hash) ? location.hash : '');
   const loginHref = () => `/login?next=${encodeURIComponent(`/dashboard${goodHash()}`)}`;
@@ -260,6 +264,7 @@
   /* ------------------------------------------------------------------ router */
   function resetForm() {
     S.view = null; S.viewState = 'loading'; S.viewErr = null;
+    window.GRoles?.reset();
     S.base = nullo(); S.draft = nullo(); S.errors = nullo(); S.insts = [];
   }
   async function route() {
@@ -313,7 +318,7 @@
       const ok = await confirmBox({ title: t('leave.title'), text: t('leave.text'), ok: t('leave.ok'), cancel: t('leave.stay'), danger: true });
       guarding = false;
       if (!ok) return;
-      S.draft = nullo();
+      S.draft = nullo(); window.GRoles?.reset();
       go(target);
       return;
     }
@@ -411,7 +416,7 @@
     side.append(h('div', { class: 'sn-sep' }), h('a', { class: 'sn-item', href: '#/' }, icon('server'), h('span', { class: 'grow' }, t('nav.servers'))));
     return side;
   }
-  function guildScreen() { return h('div', { class: 'shell' }, buildSide(), h('main', { class: 'main', id: 'main', tabindex: '-1' }, mainContent())); }
+  function guildScreen() { return h('div', { class: 'shell' }, buildSide(), h('main', { class: S.mid && S.view?.custom ? 'main wide' : 'main', id: 'main', tabindex: '-1' }, mainContent())); }
   function errorView(e) {
     return h('div', { class: 'stack' }, notice('err', errText(e?.code)), h('button', { class: 'btn btn-ghost', type: 'button', onclick: route }, icon('refresh-cw', 16), t('retry')));
   }
@@ -688,6 +693,12 @@
       h('div', { class: 'view-head' }, h('span', { class: 'tile' }, icon(v.icon || meta.icon || 'settings', 26)), h('div', {}, h('h1', {}, pick(v.title)), h('p', {}, pick(v.desc)))));
     if (!v.available) { root.append(notice('warn', v.reason ? pick(v.reason) : t('unavail'))); return root; }
     if (v.access !== 'edit') root.append(notice('info', t('ro.notice')));
+    if (v.custom === 'roles' && window.GRoles) {
+      root.append(window.GRoles.mount({
+        gid: S.gid, api, t, errText, icon, confirm: confirmBox, channels: () => S.ov.channels, guild: () => S.ov?.guild, changed: updateSavebar,
+      }));
+      return root;
+    }
     for (const s of v.sections) root.append(buildSection(s));
     if (v.actions?.length && v.access === 'edit') root.append(h('h2', { class: 'grp' }, t('actions')), h('div', { class: 'actions' }, v.actions.map(buildAction)));
     return root;
@@ -735,7 +746,7 @@
 
   /* ---- save bar */
   function updateSavebar() {
-    const n = Object.keys(S.draft).length;
+    const n = pending();
     const show = n > 0 && S.screen.name === 'guild' && S.viewState === 'ok' && S.view?.access === 'edit';
     document.body.classList.toggle('has-savebar', show);
     let bar = $('savebar');
@@ -748,7 +759,7 @@
       document.body.append(bar);
     }
     bar.setAttribute('aria-label', t('save'));
-    $('savemsg').textContent = t(n === 1 ? 'dirty.one' : 'dirty.many', { n });
+    $('savemsg').textContent = custom() ? t('dirty.custom') : t(n === 1 ? 'dirty.one' : 'dirty.many', { n });
     $('save-discard').textContent = t('discard');
     $('save-discard').disabled = S.saving;
     const go = $('save-go');
@@ -756,6 +767,7 @@
     go.disabled = S.saving;
   }
   function discard() {
+    if (custom()) { custom().discard(); return; }
     S.draft = nullo(); S.errors = nullo();
     for (const i of S.insts) { if (!i.f.readOnly) i.write(S.base[i.key]); i.setDirty(false); i.setError(null); }
     updateSavebar();
@@ -789,6 +801,7 @@
   }
   async function save() {
     if (S.saving || !isDirty()) return;
+    if (custom()) { S.saving = true; updateSavebar(); try { if (await custom().save()) refreshOverview(); } finally { S.saving = false; updateSavebar(); } return; }
     const local = localErrors();
     if (local) { showErrors(local); toast(t('fix'), 'err'); return; }
     S.saving = true; updateSavebar();
