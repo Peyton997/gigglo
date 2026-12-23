@@ -72,7 +72,7 @@ const CATEGORIES = [
   {
     id: 'music', emoji: '🎵', name: L('Music', 'Müzik', 'Musiqi'),
     desc: L('Play songs in your voice channel.', 'Ses kanalında şarkı çal.', 'Səs kanalında mahnı oxut.'),
-    cmds: ['play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'loop', 'volume', 'disconnect'],
+    cmds: ['play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'loop', 'volume'],
   },
   {
     id: 'protect', emoji: '🛡️', name: L('Protection', 'Koruma', 'Qoruma'),

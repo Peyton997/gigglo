@@ -46,7 +46,7 @@ Tests for the new voice modules: `bun test test/voice-ext.test.mjs`.
 
 
 ### Music
-`/play <song name or Audius link>`, `/skip /pause /resume /stop /disconnect /nowplaying /queue /volume /loop` (also with the prefix). Search, links, cover art and the audio itself come from [Audius](https://audius.co) (free, no key). Spotify and YouTube are not used any more: Spotify gives no audio and needs an owner with Premium, and YouTube blocks the hosting provider's IP.
+`/play <song name or Audius link>`, `/skip /pause /resume /stop /nowplaying /queue /volume /loop` (also with the prefix; `disconnect`, `dc` and `leave` are text aliases of stop). Search, links, cover art and the audio itself come from [Audius](https://audius.co) (free, no key). Spotify and YouTube are not used any more: Spotify gives no audio and needs an owner with Premium, and YouTube blocks the hosting provider's IP.
 - Audius has mostly independent music (electronic, hip-hop, remixes). Big label pop is mostly missing, so some songs will not be found. A song name plays the best match (a result with every word of the query is preferred); an audius.co track or playlist link plays exactly that.
 - **Control panel**: the now-playing message has buttons (pause/resume, skip, shuffle, loop, stop, volume -/+, queue). Only people in the bot's voice channel can use them; only the newest panel stays live.
 - **Pick menu**: `/play <name>` lists the matches from both sources in a select menu (60 s, only the person who searched can choose). Turn it off with the `music_pick` setting to play the best match at once.

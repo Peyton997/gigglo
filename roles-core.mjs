@@ -138,10 +138,10 @@ export function pgStore(sql) {
     async list(guildId) { return (await sql`SELECT * FROM role_panels WHERE guild_id = ${guildId} ORDER BY created_at`).map(fromRow); },
     async get(id) { return fromRow((await sql`SELECT * FROM role_panels WHERE id = ${id}`)[0]) || null; },
     async insert(p) {
-      await sql`INSERT INTO role_panels (id, guild_id, name, data, channel_id, message_id) VALUES (${p.id}, ${p.guildId}, ${p.name}, ${JSON.stringify(p.data)}::jsonb, ${p.channelId}, ${p.messageId}) ON CONFLICT (id) DO NOTHING`;
+      await sql`INSERT INTO role_panels (id, guild_id, name, data, channel_id, message_id) VALUES (${p.id}, ${p.guildId}, ${p.name}, ${p.data}::jsonb, ${p.channelId}, ${p.messageId}) ON CONFLICT (id) DO NOTHING`;
     },
     async save(p) {
-      await sql`UPDATE role_panels SET name = ${p.name}, data = ${JSON.stringify(p.data)}::jsonb, channel_id = ${p.channelId}, message_id = ${p.messageId}, rev = ${p.rev}, updated_at = now() WHERE id = ${p.id}`;
+      await sql`UPDATE role_panels SET name = ${p.name}, data = ${p.data}::jsonb, channel_id = ${p.channelId}, message_id = ${p.messageId}, rev = ${p.rev}, updated_at = now() WHERE id = ${p.id}`;
     },
     async remove(id) { await sql`DELETE FROM role_panels WHERE id = ${id}`; },
     async used(id) { await sql`UPDATE role_panels SET uses = uses + 1 WHERE id = ${id}`; },

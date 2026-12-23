@@ -653,17 +653,10 @@ const f = (e) => V({ enabledKey: "music_enabled", ...e });
   }),
   f({
     data: new p().setName("stop").setDescription("Stop the music, clear the queue and leave"),
+    aliases: ["disconnect", "dc", "leave"],
     async execute(e) {
       const t = await w(e, !1);
       if (t) return (t.destroy(), e.reply(await r(e.guildId, "mu_stopped")));
-    },
-  }),
-  f({
-    data: new p().setName("disconnect").setDescription("Leave the voice channel"),
-    aliases: ["dc", "leave"],
-    async execute(e) {
-      const t = await w(e, !1);
-      if (t) return (t.destroy(), e.reply(await r(e.guildId, "mu_left")));
     },
   }),
   f({
