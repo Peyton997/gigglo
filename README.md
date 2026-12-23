@@ -171,11 +171,11 @@ People can add Gigglo to their own Discord account ("Add to my apps") and use a 
 
 ## Emojis
 
-Gigglo has its own Noir-style emoji set (60 icons: ✅ ❌ ⚠ ℹ 🔒 🛡 🎵 🏆 …) so it does not look like every other bot. At startup `emoji.mjs` uploads the PNGs in `emoji/` as the bot's *application emojis* (named `gg_<name>`, nothing to set up, they work in every server and in DMs) and from then on message text shows them instead of the plain unicode emojis.
+Gigglo has its own emoji set, Prism (60 glossy gradient tiles with white glyphs: ✅ ❌ ⚠ ℹ 🔒 🛡 🎵 🏆 …). At startup `emoji.mjs` uploads the PNGs in `emoji/` as the bot's *application emojis* (named `g2_<name>`, nothing to set up, they work in every server and in DMs) and from then on message text shows them instead of the plain unicode emojis.
 
 - Only message text is changed (content, embed title/description/fields, text displays); buttons, menus, footers and author lines keep unicode because custom emojis do not render there.
 - If anything fails (rate limit, offline) the unicode emojis simply stay. `GG_EMOJI=0` switches the whole thing off.
-- Change the art in `emoji-art.mjs`, run `bun run emoji:build` (add a path to also get a preview sheet), delete the old emoji of that name in the Developer Portal (Emojis tab) and redeploy.
+- Change the art in `emoji-art.mjs`, run `bun run emoji:build` (add a path to also get a preview sheet), and give `PREFIX` in `emoji.mjs` a new value (or delete the changed emoji in the Developer Portal, Emojis tab), then redeploy. The earlier `gg_` set stays uploaded so old messages still show it.
 
 
 ### Emoji packs (`emoji-packs.mjs`)
