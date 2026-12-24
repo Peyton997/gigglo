@@ -5,13 +5,13 @@ import { CHAR_TO_KEY, emojify, ids, install, patchBody, sync } from '../emoji.mj
 
 const dir = new URL('../emoji/', import.meta.url).pathname;
 const idMap = (...keys) => new Map(keys.map((k, n) => [k, String(100000000000000000n + BigInt(n))]));
-const tag = (k, m) => `<:gg_${k}:${m.get(k)}>`;
+const tag = (k, m) => `<:g2_${k}:${m.get(k)}>`;
 
 describe('the icon set', () => {
   test('every icon has a 128px PNG, a valid emoji name and unique unicode characters', async () => {
     const seen = new Set();
     for (const icon of ICONS) {
-      expect(`gg_${icon.key}`).toMatch(/^[A-Za-z0-9_]{2,32}$/);
+      expect(`g2_${icon.key}`).toMatch(/^[A-Za-z0-9_]{2,32}$/);
       const bytes = await Bun.file(dir + icon.key + '.png').bytes();
       expect([...bytes.slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]); // PNG
       expect(new DataView(bytes.buffer, bytes.byteOffset).getUint32(16)).toBe(128); // width
@@ -32,7 +32,7 @@ describe('emojify', () => {
   });
   test('stays unicode when the text would pass the length limit', () => {
     expect(emojify('✅'.repeat(100), m, 200)).toBe('✅'.repeat(100));
-    expect(emojify('✅'.repeat(5), m, 200)).toContain('<:gg_check:');
+    expect(emojify('✅'.repeat(5), m, 200)).toContain('<:g2_check:');
   });
   test('non-strings pass through', () => { expect(emojify(undefined, m)).toBeUndefined(); expect(emojify(5, m)).toBe(5); });
   test('CHAR_TO_KEY has the common ones', () => { for (const c of ['✅', '❌', '⚠', 'ℹ', '🔒', '💥', '🎵']) expect(CHAR_TO_KEY.has(c)).toBe(true); });
@@ -87,16 +87,16 @@ describe('sync + install', () => {
   };
   test('uploads only what is missing and remembers every id', async () => {
     ids.clear();
-    const c = fakeClient([{ name: 'gg_check', id: '42' }]);
+    const c = fakeClient([{ name: 'g2_check', id: '42' }]);
     await sync(c, { log: () => {} });
     expect(c.created.length).toBe(ICONS.length - 1);
-    expect(c.created.every((x) => x.name.startsWith('gg_') && x.size > 100)).toBe(true);
+    expect(c.created.every((x) => x.name.startsWith('g2_') && x.size > 100)).toBe(true);
     expect(ids.get('check')).toBe('42');
     expect(ids.size).toBe(ICONS.length);
   });
   test('one failed upload leaves just that icon as unicode', async () => {
     ids.clear();
-    await sync(fakeClient([], 'gg_lock'), { log: () => {} });
+    await sync(fakeClient([], 'g2_lock'), { log: () => {} });
     expect(ids.has('lock')).toBe(false);
     expect(ids.size).toBe(ICONS.length - 1);
   });
@@ -107,8 +107,8 @@ describe('sync + install', () => {
     expect(ids.size).toBe(ICONS.length);
     const target = { client: { options: { jsonTransformer: (x) => x } } };
     const p = MessagePayload.create(target, { content: '✅ hi', embeds: [{ description: '❌ no', footer: { text: '✅' } }] }).resolveBody();
-    expect(p.body.content).toMatch(/^<:gg_check:\d+> hi$/);
-    expect(p.body.embeds[0].description).toMatch(/^<:gg_cross:\d+> no$/);
+    expect(p.body.content).toMatch(/^<:g2_check:\d+> hi$/);
+    expect(p.body.embeds[0].description).toMatch(/^<:g2_cross:\d+> no$/);
     expect(p.body.embeds[0].footer.text).toBe('✅');
   });
 });

@@ -1,5 +1,5 @@
-// Custom emoji for every server. The Noir-style set (emoji-art.mjs, PNGs in emoji/) is uploaded once as the bot's own
-// *application emojis* (named gg_<key>; they work in every server and in DMs without anything being set up), and
+// Custom emoji for every server. The Prism set (emoji-art.mjs, PNGs in emoji/) is uploaded once as the bot's own
+// *application emojis* (named g2_<key>; they work in every server and in DMs without anything being set up), and
 // outgoing messages then show them instead of the plain unicode emojis.
 //
 //   * Only message text is changed (content, embed title/description/fields, text displays). Buttons, select menus,
@@ -10,7 +10,8 @@
 import { Events, MessagePayload } from 'discord.js';
 import { ICONS } from './emoji-art.mjs';
 
-export const PREFIX = 'gg_';
+// A new look gets a new prefix: the set is then uploaded on its own, and messages sent earlier keep the old emojis.
+export const PREFIX = 'g2_';
 const VS16 = '️';
 
 /** unicode emoji (without the variation selector) -> icon key */

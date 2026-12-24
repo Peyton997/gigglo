@@ -1,119 +1,183 @@
-// Gigglo emoji set, Noir style: a dark disc with a hairline ring and a flat, single-colour glyph (status icons are
-// the reverse: a solid coloured disc with a dark glyph). Everything is drawn from the SVG paths below on a 24x24 grid,
-// so the PNGs in emoji/ can be rebuilt any time:  bun run emoji:build
+// Gigglo emoji set "Prism": a flat colour tile (squircle) with a solid white glyph that casts a soft shadow. No glare or highlights.
+// The colour of a tile says what the icon is about. Everything is drawn from the shapes below on a 24x24 grid, so the
+// PNGs in emoji/ can be rebuilt any time:  bun run emoji:build
 // `chars` are the unicode emojis this icon replaces in the bot's messages (see emoji.mjs).
 import { createCanvas, Path2D } from '@napi-rs/canvas';
 
-export const PALETTE = {
-  disc: '#131317', ring: '#2A2A2F', ink: '#F4F4F0', dark: '#0A0A0B',
-  green: '#3DDC84', red: '#FF5A5F', amber: '#FFB547', blue: '#5AA9FF', gold: '#F5C451', orange: '#FF8A3D',
-  violet: '#A78BFA', pink: '#FF7AB6', teal: '#2DD4BF', grey: '#9A9AA3',
-};
-const P = PALETTE;
-
-const star = (n, outer, inner, cx = 12, cy = 12.5, rot = -Math.PI / 2) => {
-  let d = '';
-  for (let i = 0; i < n * 2; i++) {
-    const r = i % 2 ? inner : outer, a = rot + (i * Math.PI) / n;
-    d += `${i ? 'L' : 'M'}${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
-  }
-  return d + 'Z';
+/** name -> [light (not drawn), main, deep] */
+export const TONES = {
+  violet: ['#B79CFF', '#7C4DFF', '#47199F'],
+  emerald: ['#6BF5BC', '#12BE83', '#05694C'],
+  amber: ['#FFD86B', '#F79F0E', '#B2540A'],
+  rose: ['#FF8A9C', '#F4365A', '#9C0F36'],
+  sky: ['#86D9FF', '#2D8BFF', '#1B3DB0'],
+  gold: ['#FFE69A', '#EDB012', '#94620A'],
+  pink: ['#FFA8DA', '#EF4B9F', '#A0185F'],
+  teal: ['#72F5E2', '#12B7A8', '#0B5F63'],
+  orange: ['#FFBC74', '#FA7316', '#A32F0D'],
+  slate: ['#A9B3C9', '#5F6983', '#2A3045'],
 };
 
-// kind: 'status' = solid disc + dark glyph; 'line' (default) = dark disc + coloured strokes; 'dot' = a colour dot
+/* ------------------------------------------------------------------ shapes (SVG path data on the 24 grid) */
+const n = (v) => +v.toFixed(2);
+const circ = (x, y, r) => `M${n(x - r)} ${y}a${r} ${r} 0 1 0 ${n(2 * r)} 0a${r} ${r} 0 1 0 ${n(-2 * r)} 0z`;
+const rr = (x, y, w, h, r) => `M${n(x + r)} ${y}h${n(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${n(h - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${r}h${n(-(w - 2 * r))}a${r} ${r} 0 0 1 ${-r} ${-r}v${n(-(h - 2 * r))}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+const star = (points, outer, inner, cx = 12, cy = 12, rot = -Math.PI / 2) => Array.from({ length: points * 2 }, (_, i) => {
+  const r = i % 2 ? inner : outer, a = rot + (i * Math.PI) / points;
+  return `${i ? 'L' : 'M'}${n(cx + r * Math.cos(a))} ${n(cy + r * Math.sin(a))}`;
+}).join('') + 'Z';
+const cog = (teeth, outer, inner) => {
+  const at = (r, a) => `${n(12 + r * Math.cos(a))} ${n(12 + r * Math.sin(a))}`;
+  const step = (Math.PI * 2) / teeth;
+  return Array.from({ length: teeth }, (_, i) => {
+    const a = i * step - Math.PI / 2;
+    return `${i ? 'L' : 'M'}${at(inner, a - step * 0.34)}L${at(outer, a - step * 0.19)}L${at(outer, a + step * 0.19)}L${at(inner, a + step * 0.34)}`;
+  }).join('') + 'Z';
+};
+
+/* ------------------------------------------------------------------ layers
+ * f: white shape   s: white line (width)   soft: see-through white   cut: hole in the glyph   cuts: cut line (width) */
+const f = (d) => ({ op: 'f', d });
+const s = (d, w = 2.4) => ({ op: 's', d, w });
+const soft = (d) => ({ op: 'soft', d });
+const cut = (d) => ({ op: 'cut', d });
+const cuts = (d, w = 1.8) => ({ op: 'cuts', d, w });
+
+const icon = (key, chars, tone, ...layers) => ({ key, chars, tone, layers });
+/** a colour dot: a disc instead of a tile */
+const dot = (key, chars, tone) => ({ key, chars, tone, kind: 'dot', layers: [] });
+
+const speaker = 'M3.6 9.3h3.2L12 5v14l-5.2-4.3H3.6z';
+const lockBody = [f(rr(4.6, 10.4, 14.8, 11, 3.2)), cut(circ(12, 14.9, 1.9)), cut(rr(11.1, 15.2, 1.8, 3.6, 0.9))];
+const four = (cx, cy, r) => { const k = r * 0.13; return `M${cx} ${n(cy - r)}C${n(cx + k)} ${n(cy - 3 * k)} ${n(cx + 3 * k)} ${n(cy - k)} ${n(cx + r)} ${cy}C${n(cx + 3 * k)} ${n(cy + k)} ${n(cx + k)} ${n(cy + 3 * k)} ${cx} ${n(cy + r)}C${n(cx - k)} ${n(cy + 3 * k)} ${n(cx - 3 * k)} ${n(cy + k)} ${n(cx - r)} ${cy}C${n(cx - 3 * k)} ${n(cy - k)} ${n(cx - k)} ${n(cy - 3 * k)} ${cx} ${n(cy - r)}z`; };
+
 export const ICONS = [
   // --- status
-  { key: 'check', chars: ['✅', '☑'], color: P.green, kind: 'status', paths: ['M7 12.5l3.5 3.5L17.5 8.5'] },
-  { key: 'cross', chars: ['❌'], color: P.red, kind: 'status', paths: ['M8 8l8 8M16 8l-8 8'] },
-  { key: 'warn', chars: ['⚠'], color: P.amber, kind: 'status', paths: ['M12 7v6.5', 'M12 16.8v.2'] },
-  { key: 'info', chars: ['ℹ'], color: P.blue, kind: 'status', paths: ['M12 11v5.5', 'M12 7.8v.2'] },
-  { key: 'ban', chars: ['🚫', '⛔'], color: P.red, kind: 'status', paths: ['M12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M7.4 16.6L16.6 7.4'] },
-  { key: 'halt', chars: ['🛑'], color: P.red, kind: 'status', paths: ['M9 5.5h6L18.5 9v6L15 18.5H9L5.5 15V9z'] },
-  { key: 'dot_green', chars: ['🟢'], color: P.green, kind: 'dot' },
-  { key: 'dot_yellow', chars: ['🟡'], color: P.amber, kind: 'dot' },
-  { key: 'dot_red', chars: ['🔴'], color: P.red, kind: 'dot' },
-  { key: 'dot_blue', chars: ['🔵'], color: P.blue, kind: 'dot' },
-  { key: 'plus', chars: ['➕'], color: P.green, kind: 'status', paths: ['M12 7v10M7 12h10'] },
-  { key: 'minus', chars: ['➖'], color: P.red, kind: 'status', paths: ['M7 12h10'] },
+  icon('check', ['✅', '☑'], 'emerald', s('M5 12.6l4.6 4.6L19.2 7.6', 3.6)),
+  icon('cross', ['❌'], 'rose', s('M6.6 6.6l10.8 10.8M17.4 6.6L6.6 17.4', 3.6)),
+  icon('warn', ['⚠'], 'amber', f('M10.2 4c.8-1.4 2.8-1.4 3.6 0l7.9 13.7c.8 1.4-.2 3.1-1.8 3.1H4.1c-1.6 0-2.6-1.7-1.8-3.1z'), cut(rr(10.7, 8.2, 2.6, 6.8, 1.3)), cut(circ(12, 17.6, 1.55))),
+  icon('info', ['ℹ'], 'sky', f(circ(12, 5.4, 2.3)), f(rr(9.9, 9.4, 4.2, 11.4, 2.1))),
+  icon('ban', ['🚫', '⛔'], 'rose', s(circ(12, 12, 8.2), 3), s('M6.4 6.4l11.2 11.2', 3)),
+  icon('halt', ['🛑'], 'rose', f('M8.3 2.8h7.4l5.5 5.5v7.4l-5.5 5.5H8.3l-5.5-5.5V8.3z'), cut(rr(6.8, 10.5, 10.4, 3, 1.5))),
+  dot('dot_green', ['🟢'], 'emerald'),
+  dot('dot_yellow', ['🟡'], 'amber'),
+  dot('dot_red', ['🔴'], 'rose'),
+  dot('dot_blue', ['🔵'], 'sky'),
+  icon('plus', ['➕'], 'emerald', s('M12 4.8v14.4M4.8 12h14.4', 3.8)),
+  icon('minus', ['➖'], 'rose', s('M5 12h14', 4)),
   // --- security / moderation
-  { key: 'lock', chars: ['🔒', '🔐'], color: P.gold, paths: ['M7 11h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z', 'M8.5 11V8a3.5 3.5 0 0 1 7 0v3', 'M12 14.5v2'] },
-  { key: 'unlock', chars: ['🔓'], color: P.gold, paths: ['M7 11h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z', 'M8.5 11V8a3.5 3.5 0 0 1 6.8-1.2', 'M12 14.5v2'] },
-  { key: 'shield', chars: ['🛡'], color: P.blue, paths: ['M12 3.5l7 3v5c0 4.3-2.9 7.7-7 9.5-4.1-1.8-7-5.2-7-9.5v-5z', 'M9 12l2.2 2.2L15.2 10'] },
-  { key: 'siren', chars: ['🚨'], color: P.red, paths: ['M7 19v-6a5 5 0 0 1 10 0v6', 'M5 19h14', 'M12 3.5v2', 'M4.8 7l1.5 1.5', 'M19.2 7l-1.5 1.5'] },
-  { key: 'key', chars: ['🔑'], color: P.gold, paths: ['M4 15.5a4 4 0 1 0 8 0 4 4 0 1 0-8 0z', 'M11 12.5L20 3.5', 'M17 6.5l2.5 2.5', 'M14.5 9l2 2'] },
-  { key: 'eye', chars: ['👁'], color: P.grey, paths: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M12 9.2a2.8 2.8 0 1 0 .01 0z'] },
-  { key: 'bug', chars: ['🐛'], color: P.green, paths: ['M9 8.5a3 3.5 0 0 1 6 0v6a3 3.5 0 0 1-6 0z', 'M9 11.5H5', 'M15 11.5h4', 'M9.2 15.5L6.5 17.5', 'M14.8 15.5l2.7 2', 'M9.5 6L7.5 4', 'M14.5 6l2-2'] },
+  icon('lock', ['🔒', '🔐'], 'gold', s('M7.8 11V8a4.2 4.2 0 0 1 8.4 0v3', 2.6), ...lockBody),
+  icon('unlock', ['🔓'], 'gold', s('M7.8 11V7.2a4.2 4.2 0 0 1 8.2-1.3', 2.6), ...lockBody),
+  icon('shield', ['🛡'], 'violet', f('M12 2.4l8.2 3.2v5.8c0 5-3.4 8.7-8.2 10.4-4.8-1.7-8.2-5.4-8.2-10.4V5.6z'), cuts('M8 11.9l2.8 2.8 5.2-5.4', 2.6)),
+  icon('siren', ['🚨'], 'rose', f('M6.4 17v-5.2a5.6 5.6 0 0 1 11.2 0V17z'), f(rr(4, 17.6, 16, 3.8, 1.6)), s('M12 2.6v1.6M4.2 5.6l1.5 1.4M19.8 5.6L18.3 7', 2.2), cuts('M9.1 12a2.9 2.9 0 0 1 2.9-2.9', 1.7)),
+  icon('key', ['🔑'], 'gold', s(circ(8, 15.6, 4.1), 3), s('M11.2 12.4L20 3.6M16.6 7l3 3M14 9.6l2 2', 2.8)),
+  icon('eye', ['👁'], 'slate', f('M1.8 12S5.4 4.8 12 4.8 22.2 12 22.2 12 18.6 19.2 12 19.2 1.8 12 1.8 12z'), cut(circ(12, 12, 4.4)), f(circ(12, 12, 2.6))),
+  icon('bug', ['🐛'], 'emerald', f('M7.4 11.2a4.6 4.6 0 0 1 9.2 0v4.2a4.6 4.6 0 0 1-9.2 0z'), f('M8.8 6.4a3.2 3.2 0 0 1 6.4 0z'), s('M7.4 12.2H3.8M16.6 12.2h3.6M8 16.8l-3 2.6M16 16.8l3 2.6M8 9.2L5.4 6.6M16 9.2l2.6-2.6', 2), cuts('M12 10.8v8.6', 1.4)),
   // --- time
-  { key: 'hourglass', chars: ['⏳', '⌛'], color: P.amber, paths: ['M7 4h10', 'M7 20h10', 'M8 4v3.5a4 4 0 0 0 1.6 3.2L12 12l-2.4 1.3A4 4 0 0 0 8 16.5V20', 'M16 4v3.5a4 4 0 0 1-1.6 3.2L12 12l2.4 1.3A4 4 0 0 1 16 16.5V20'] },
-  { key: 'alarm', chars: ['⏰'], color: P.amber, paths: ['M12 6.5a7 7 0 1 0 .01 0z', 'M12 9.5v3.5l2.2 1.4', 'M4.5 5.5l2.8-2', 'M19.5 5.5l-2.8-2'] },
-  { key: 'stopwatch', chars: ['⏱'], color: P.amber, paths: ['M12 7.5a6.5 6.5 0 1 0 .01 0z', 'M12 10.5v3.2l2 1.2', 'M10 3.5h4', 'M12 3.5v1.5'] },
+  icon('hourglass', ['⏳', '⌛'], 'amber', soft('M6.8 4h10.4v2.4c0 2.4-1.5 3.9-3.3 5.6 1.8 1.7 3.3 3.2 3.3 5.6V20H6.8v-2.4c0-2.4 1.5-3.9 3.3-5.6-1.8-1.7-3.3-3.2-3.3-5.6z'), f('M8.6 7.4h6.8c-.5 1.7-2 2.8-3.4 4.1-1.4-1.3-2.9-2.4-3.4-4.1z'), f('M8.4 19.4c.4-2.3 2-3.3 3.6-3.9 1.6.6 3.2 1.6 3.6 3.9z'), s('M5.6 3.4h12.8M5.6 20.6h12.8', 2.8)),
+  icon('alarm', ['⏰'], 'amber', f(circ(12, 13.2, 8.2)), cuts('M12 8.8v4.6l3 1.9', 2.2), s('M3.4 6.2L7 3.2M20.6 6.2L17 3.2', 2.8)),
+  icon('stopwatch', ['⏱'], 'amber', f(circ(12, 13.6, 7.9)), f(rr(9.2, 1.9, 5.6, 2.8, 1.1)), s('M12 4v2.4M18.2 7.2l1.6-1.6', 2.2), cuts('M12 13.8l3.4-3.4', 2.4), cut(circ(12, 13.8, 1.7))),
   // --- fun / rewards
-  { key: 'boom', chars: ['💥'], color: P.orange, draw: (c) => { c.stroke(new Path2D(star(9, 9.5, 5))); } },
-  { key: 'rocket', chars: ['🚀'], color: P.blue, paths: ['M12 3c3 2.4 4.5 5.8 4.5 10l-2 3h-5l-2-3c0-4.2 1.5-7.6 4.5-10z', 'M12 10.5a1.3 1.3 0 1 0 .01 0z', 'M9.5 16l-3 3', 'M14.5 16l3 3', 'M12 18.5v2.5'] },
-  { key: 'party', chars: ['🎉'], color: P.pink, paths: ['M4.5 20l4-11.5 7.5 7.5z', 'M13 5.5v2', 'M17.5 9.5h2', 'M16.5 4.5l1 1', 'M19 14.5l1.2 1'] },
-  { key: 'trophy', chars: ['🏆'], color: P.gold, paths: ['M8 4h8v5a4 4 0 0 1-8 0z', 'M8 6H5v1a3 3 0 0 0 3 3', 'M16 6h3v1a3 3 0 0 1-3 3', 'M12 13v4', 'M9 20h6', 'M10 17h4'] },
-  { key: 'sparkles', chars: ['✨'], color: P.gold, paths: ['M11 3.5c.6 4.5 1.6 5.5 6 6-4.4.6-5.4 1.5-6 6-.6-4.5-1.6-5.4-6-6 4.4-.5 5.4-1.5 6-6z', 'M18.5 15.5v4', 'M16.5 17.5h4'] },
-  { key: 'gift', chars: ['🎁'], color: P.pink, paths: ['M4 10h16v3.5H4z', 'M5.5 13.5V20h13v-6.5', 'M12 10v10', 'M12 10C9 9.5 7.5 8.5 7.5 7s2.5-2 4.5 3c2-5 4.5-4 4.5-3s-1.5 2.5-4.5 3'] },
-  { key: 'crown', chars: ['👑'], color: P.gold, paths: ['M4 17.5L3 8l5 3.8L12 5l4 6.8L21 8l-1 9.5z', 'M5 20.5h14'] },
-  { key: 'star', chars: ['⭐', '🌟'], color: P.gold, draw: (c) => { c.stroke(new Path2D(star(5, 9, 4))); } },
-  { key: 'fire', chars: ['🔥'], color: P.orange, paths: ['M12 3c1 3.6 5.5 5.6 5.5 10.6a5.5 5.5 0 0 1-11 0c0-2 1-3.6 2.1-4.6.1 2 1 3 2.1 3C10 8.7 10 6 12 3z'] },
-  { key: 'bolt', chars: ['⚡'], color: P.amber, paths: ['M13 3L5.5 13H11l-1 8L18.5 11H13z'] },
-  { key: 'bomb', chars: ['💣'], color: P.grey, paths: ['M10.5 8.5a6 6 0 1 0 .01 0z', 'M14.8 8.2L17 6', 'M17 6l1.5.2L19 4.5', 'M19.5 7.5h1.5', 'M17.5 3.5v-1'] },
-  { key: 'gem', chars: ['💎'], color: P.blue, paths: ['M6.5 4.5h11l4 5L12 20.5 2.5 9.5z', 'M2.5 9.5h19', 'M9.5 4.5L8 9.5l4 11', 'M14.5 4.5l1.5 5-4 11'] },
-  { key: 'coin', chars: ['💰'], color: P.gold, paths: ['M12 4a8 8 0 1 0 .01 0z', 'M12 7v10', 'M14.6 9.6c-.5-.9-1.5-1.4-2.6-1.4-1.5 0-2.6.8-2.6 2s1.1 1.7 2.6 2 2.6.8 2.6 2-1.1 2-2.6 2c-1.1 0-2.1-.5-2.6-1.4'] },
-  { key: 'ticket', chars: ['🎫'], color: P.violet, paths: ['M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z', 'M14 6.5v1.5', 'M14 11v2', 'M14 16v1.5'] },
-  { key: 'robot', chars: ['🤖'], color: P.teal, paths: ['M6.5 8.5h11a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z', 'M12 8.5V5.5', 'M12 4.2v.1', 'M9.5 12.5v1.5', 'M14.5 12.5v1.5', 'M9.5 16.5h5', 'M3.5 12v3.5', 'M20.5 12v3.5'] },
+  icon('boom', ['💥'], 'orange', f(star(10, 10.6, 6, 12, 12, -1.4)), cut(star(10, 5.4, 3, 12, 12, -1.1)), f(circ(12, 12, 1.9))),
+  icon('rocket', ['🚀'], 'sky', f('M12 1.8c3.7 2.5 5.4 6.3 5.4 10.6L15.6 16H8.4l-1.8-3.6C6.6 8.1 8.3 4.3 12 1.8z'), cut(circ(12, 9.2, 2.3)), f('M6.6 11.6l-3 3.4v4l4.2-2.5zM17.4 11.6l3 3.4v4l-4.2-2.5z'), soft('M9.3 17.4h5.4L12 22.8z')),
+  icon('party', ['🎉'], 'pink', f('M2.8 21.2L7.6 8.2l8.2 8.2z'), cuts('M5.8 13.2l5 5M9 10.4l4.8 4.8', 1.2), s('M13.4 3.2c1.2 1.4 1.2 2.8 0 4.2M17 11c1.4-1.2 2.8-1.2 4.2 0M17.2 6.8l2.6-2.6', 2.1), f(circ(8.6, 3.8, 1.4)), f(circ(20.4, 16.4, 1.4))),
+  icon('trophy', ['🏆'], 'gold', f('M6.8 3h10.4v6.2a5.2 5.2 0 0 1-10.4 0z'), s('M7 5.6H4.2v1.2a3.8 3.8 0 0 0 3.6 3.8M17 5.6h2.8v1.2a3.8 3.8 0 0 1-3.6 3.8', 2.1), f(rr(10.7, 13.6, 2.6, 4.6, 0.6)), f(rr(6.8, 17.6, 10.4, 3.6, 1.4)), cut(star(5, 2.9, 1.3, 12, 8.2))),
+  icon('sparkles', ['✨'], 'violet', f(four(10, 11.4, 8.8)), f(four(18.6, 18, 4.2)), f(circ(19.2, 4.8, 1.8))),
+  icon('gift', ['🎁'], 'pink', f(rr(3, 8, 18, 4.6, 1.4)), f(rr(4.6, 13.4, 14.8, 8, 1.8)), cut(rr(10.7, 8, 2.6, 13.4, 0.1)), s('M12 7.4C8.8 7.2 6.9 6 6.9 4.6S9.6 1.8 12 7.4c2.4-5.6 5.1-4.2 5.1-2.8s-1.9 2.6-5.1 2.8z', 2)),
+  icon('crown', ['👑'], 'gold', f('M3.4 16.8L2.4 7.4l5.4 3.8L12 4.4l4.2 6.8 5.4-3.8-1 9.4z'), f(rr(3.4, 18.4, 17.2, 3, 1.4)), f(circ(2.6, 6.8, 1.6)), f(circ(12, 3.8, 1.8)), f(circ(21.4, 6.8, 1.6))),
+  icon('star', ['⭐', '🌟'], 'gold', f(star(5, 10, 4.8, 12, 12.6)), s(star(5, 10, 4.8, 12, 12.6), 1.6)),
+  icon('fire', ['🔥'], 'orange', f('M11.8 1.8c1.4 4.4 7.3 6.8 7.3 12.9a7.1 7.1 0 0 1-14.2 0c0-2.6 1.2-4.6 2.6-5.9.1 2.4 1.200 3.6 2.500 3.6-.8-4.1-.5-7.7 1.8-10.6z'), cut('M12.2 12.6c.5 2.3 3.1 3.3 3.1 5.6a3.1 3.1 0 0 1-6.2 0c0-2.200 2.600-3.200 3.100-5.6z')),
+  icon('bolt', ['⚡'], 'amber', f('M14 1.6L4.2 13.6h6.2L9.4 22.4l10.4-13h-6.4z')),
+  icon('bomb', ['💣'], 'slate', f(circ(10.4, 14.2, 7.4)), f('M13 7l2-2 4 4-2 2z'), s('M17.200 6.800c.8-1.700 2-2.400 3.400-1.800', 1.8), f(four(20.8, 2.9, 2.6)), cuts('M6.4 13.4a4.200 4.200 0 0 1 3.200-3.200', 1.7)),
+  icon('gem', ['💎'], 'sky', f('M6.4 3.8h11.200L22.400 9.6 12 21.600 1.600 9.600z'), cuts('M1.600 9.600h20.800M8.4 9.600L12 21M15.600 9.600L12 21M8.4 9.600L10 3.800M15.600 9.600L14 3.800', 1.1)),
+  icon('coin', ['💰'], 'gold', f(circ(12, 12, 9.8)), cuts('M14.900 9c-.6-1.1-1.600-1.700-2.900-1.700-1.700 0-2.900.9-2.900 2.300 0 3.100 5.900 1.700 5.900 4.800 0 1.400-1.300 2.400-3 2.400-1.400 0-2.500-.6-3.100-1.800M12 5v14', 2)),
+  icon('ticket', ['🎫'], 'violet', f('M2.400 7.800a2.600 2.600 0 0 1 2.600-2.600h14a2.600 2.600 0 0 1 2.600 2.600v1.800a2.400 2.400 0 0 0 0 4.800v1.800a2.600 2.600 0 0 1-2.600 2.600H5a2.600 2.600 0 0 1-2.600-2.600v-1.800a2.400 2.400 0 0 0 0-4.800z'), cuts('M14.8 7.400v1.6M14.800 11.200v1.6M14.800 15v1.600', 1.7), cut(star(5, 3, 1.400, 9, 12.100))),
+  icon('robot', ['🤖'], 'teal', f(rr(4.400, 7.800, 15.200, 12.800, 4.200)), s('M12 8V4.400', 2.200), f(circ(12, 3.600, 1.900)), f(rr(1.400, 11.400, 2, 5.400, 1)), f(rr(20.600, 11.400, 2, 5.400, 1)), cut(circ(8.900, 12.900, 1.900)), cut(circ(15.100, 12.900, 1.900)), cut(rr(8.800, 16.400, 6.400, 1.800, 0.900))),
   // --- music
-  { key: 'note', chars: ['🎵'], color: P.violet, paths: ['M9 17.5V6l10-2v11.5', 'M6 17.5a3 3 0 1 0 6 0 3 3 0 0 0-6 0z', 'M16 15.5a3 3 0 1 0 6 0 3 3 0 0 0-6 0z'] },
-  { key: 'headphones', chars: ['🎧'], color: P.violet, paths: ['M4 15v-3a8 8 0 0 1 16 0v3', 'M4 15h3v5H5.5A1.5 1.5 0 0 1 4 18.5z', 'M20 15h-3v5h1.5a1.5 1.5 0 0 0 1.5-1.5z'] },
-  { key: 'volume', chars: ['🔊'], color: P.violet, paths: ['M4 10v4h4l5 4V6l-5 4z', 'M16 9.2a4 4 0 0 1 0 5.6', 'M18.6 6.6a8 8 0 0 1 0 10.8'] },
-  { key: 'mute', chars: ['🔇'], color: P.grey, paths: ['M4 10v4h4l5 4V6l-5 4z', 'M16.5 9.5l5 5', 'M21.5 9.5l-5 5'] },
-  { key: 'mic', chars: ['🎙'], color: P.violet, paths: ['M9.5 4.5a2.5 2.5 0 0 1 5 0v6a2.5 2.5 0 0 1-5 0z', 'M6 11a6 6 0 0 0 12 0', 'M12 17v3.5', 'M9 20.5h6'] },
-  { key: 'stop', chars: ['⏹'], color: P.red, fill: true, paths: ['M7.5 7.5h9v9h-9z'] },
-  { key: 'pause', chars: ['⏸'], color: P.ink, fill: true, paths: ['M8 6.5h2.8v11H8z', 'M13.2 6.5H16v11h-2.8z'] },
-  { key: 'skip', chars: ['⏭'], color: P.ink, fill: true, paths: ['M6.5 6.5l8 5.5-8 5.5z', 'M16.5 6.5h2.2v11h-2.2z'] },
-  { key: 'shuffle', chars: ['🔀'], color: P.ink, paths: ['M3.5 7h3c5 0 5 10 10 10h3', 'M3.5 17h3c1.4 0 2.4-.8 3.3-2', 'M13.5 9c.9-1.2 1.9-2 3.3-2h3', 'M17.5 4l3 3-3 3', 'M17.5 14l3 3-3 3'] },
-  { key: 'loop', chars: ['🔁'], color: P.ink, paths: ['M4 11V9a3 3 0 0 1 3-3h12', 'M16 3l3 3-3 3', 'M20 13v2a3 3 0 0 1-3 3H5', 'M8 21l-3-3 3-3'] },
+  icon('note', ['🎵'], 'violet', f(circ(6.600, 18, 3.400)), f(circ(17.200, 15.800, 3.400)), s('M9 17.800V6.600M19.600 15.600V4.400', 2.200), f('M7.900 4.800l12.800-2.800v4.200L7.900 9z')),
+  icon('headphones', ['🎧'], 'violet', s('M4.200 15v-3a7.800 7.800 0 0 1 15.600 0v3', 2.800), f(rr(2.400, 13, 6, 8.400, 2.600)), f(rr(15.600, 13, 6, 8.400, 2.600))),
+  icon('volume', ['🔊'], 'violet', f(speaker), s(speaker, 1.500), s('M15.400 8.800a4.400 4.400 0 0 1 0 6.400M18.400 6a8.400 8.400 0 0 1 0 12', 2.300)),
+  icon('mute', ['🔇'], 'slate', f(speaker), s(speaker, 1.500), s('M15.400 9.200l5.600 5.600M21 9.200l-5.600 5.600', 2.500)),
+  icon('mic', ['🎙'], 'violet', f(rr(8.400, 2, 7.200, 12.800, 3.600)), s('M5.200 11a6.800 6.800 0 0 0 13.600 0M12 18v3M8.200 21.400h7.600', 2.300)),
+  icon('stop', ['⏹'], 'rose', f(rr(5.600, 5.600, 12.800, 12.800, 3))),
+  icon('pause', ['⏸'], 'violet', f(rr(5.800, 4.800, 4.600, 14.400, 1.700)), f(rr(13.600, 4.800, 4.600, 14.400, 1.700))),
+  icon('skip', ['⏭'], 'violet', f('M5.200 6l9 6-9 6z'), s('M5.200 6l9 6-9 6z', 2.200), f(rr(16.200, 4.800, 3.400, 14.400, 1.400))),
+  icon('shuffle', ['🔀'], 'violet', s('M2.800 7h3c5.200 0 5.600 10 10.800 10h3.600M2.800 17h3c1.700 0 3-1.1 4-2.7M13.800 9.400C14.800 7.900 15.900 7 17 7h3', 2.400), s('M17.600 3.800L21 7l-3.400 3.200M17.600 13.800L21 17l-3.400 3.200', 2.400)),
+  icon('loop', ['🔁'], 'violet', s('M4 11.200V9.800A3.800 3.800 0 0 1 7.800 6H19M16.200 2.800L19.600 6l-3.4 3.200M20 12.800v1.4a3.800 3.800 0 0 1-3.800 3.8H5M7.800 14.800L4.400 18l3.400 3.2', 2.500)),
   // --- everyday
-  { key: 'search', chars: ['🔎', '🔍'], color: P.blue, paths: ['M10.5 4a6.5 6.5 0 1 0 .01 0z', 'M15.3 15.3L20 20'] },
-  { key: 'memo', chars: ['📝'], color: P.ink, paths: ['M7 3.5h7.5L19 8v12.5H7z', 'M14.5 3.5V8H19', 'M10 12.5h6', 'M10 16.5h6'] },
-  { key: 'pencil', chars: ['✏'], color: P.ink, paths: ['M5 19l.9-4L16.5 4.4a2 2 0 0 1 2.8 2.8L8.7 17.8z', 'M14.5 6.5l3 3'] },
-  { key: 'list', chars: ['📜', '📋'], color: P.ink, paths: ['M5 7h14', 'M5 12h14', 'M5 17h9'] },
-  { key: 'chart', chars: ['📊'], color: P.blue, paths: ['M6 20v-8', 'M12 20V5', 'M18 20v-5'] },
-  { key: 'home', chars: ['🏠'], color: P.ink, paths: ['M4 11l8-7 8 7', 'M6 9.6V20h12V9.6', 'M10 20v-5.5h4V20'] },
-  { key: 'link', chars: ['🔗'], color: P.blue, paths: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'] },
-  { key: 'gear', chars: ['⚙'], color: P.grey, draw: (c) => { c.stroke(new Path2D(star(8, 8.6, 6.4, 12, 12, -Math.PI / 8))); c.stroke(new Path2D('M12 9.2a2.8 2.8 0 1 0 .01 0z')); } },
-  { key: 'pin', chars: ['📌'], color: P.red, paths: ['M9 3.5h6l-.8 5 3 3.5H6.8l3-3.5z', 'M12 12v8.5'] },
-  { key: 'folder', chars: ['📁', '📂'], color: P.amber, paths: ['M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5V17.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z'] },
-  { key: 'clip', chars: ['📎'], color: P.grey, paths: ['M18.5 11.5l-6.2 6.2a4 4 0 0 1-5.7-5.7l7-7a2.7 2.7 0 0 1 3.8 3.8l-7 7a1.3 1.3 0 0 1-1.9-1.9l6.3-6.3'] },
-  { key: 'users', chars: ['👥', '👤'], color: P.teal, paths: ['M5.8 8.5a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0z', 'M3.5 19.5c.4-3 2.6-4.7 5.5-4.7s5.1 1.7 5.5 4.7', 'M15.5 5.4a3.2 3.2 0 0 1 0 6', 'M17 14.9c1.9.5 3.2 2 3.5 4.6'] },
-  { key: 'broom', chars: ['🧹'], color: P.amber, paths: ['M19 3.5L11.5 11', 'M8.5 10.5l5 5-2.6 4.5c-3 .2-6.4-1.5-7.4-3.5z', 'M7.5 15.5l2.5 2.5'] },
+  icon('search', ['🔎', '🔍'], 'sky', soft(circ(10.400, 10.400, 6.200)), s(circ(10.400, 10.400, 6.400), 2.800), s('M15.400 15.400L20 20', 3.800), cuts('M7.400 10a3.200 3.200 0 0 1 2.600-2.600', 1.500)),
+  icon('memo', ['📝'], 'violet', f('M6 2.400h8.800L20.600 8.200V19a2.600 2.600 0 0 1-2.6 2.600H6A2.600 2.600 0 0 1 3.400 19V5A2.600 2.600 0 0 1 6 2.400z'), cuts('M7.600 12.200h8.800M7.600 16.200h6M7.600 8.200h3.400', 1.900)),
+  icon('pencil', ['✏'], 'amber', f('M3 21l1.3-5.600L15.500 4.2a2.4 2.400 0 0 1 3.400 0l.9.9a2.4 2.400 0 0 1 0 3.4L8.600 19.7z'), cuts('M13.600 6.100l4.300 4.300M4.600 15.600l3.8 3.800', 1.400)),
+  icon('list', ['📜', '📋'], 'violet', s('M9.400 6h11M9.400 12h11M9.400 18h7', 2.800), f(circ(4.300, 6, 1.900)), f(circ(4.300, 12, 1.900)), f(circ(4.300, 18, 1.900))),
+  icon('chart', ['📊'], 'sky', f(rr(3.200, 11.400, 4.600, 10, 1.800)), f(rr(9.700, 2.800, 4.600, 18.600, 1.800)), f(rr(16.200, 7.600, 4.600, 13.800, 1.800))),
+  icon('home', ['🏠'], 'violet', f('M10.700 2.800a2 2 0 0 1 2.600 0l7.6 6.500a2 2 0 0 1 .7 1.500V19.4a2 2 0 0 1-2 2H4.400a2 2 0 0 1-2-2v-8.6a2 2 0 0 1 .7-1.500z'), cut(rr(9.400, 13.600, 5.200, 7.8, 1.400))),
+  icon('link', ['🔗'], 'sky', s('M10 14a4.200 4.200 0 0 0 5.900 0l3.2-3.2a4.200 4.200 0 0 0-5.900-5.900l-1.1 1.1M14 10a4.200 4.200 0 0 0-5.900 0l-3.2 3.2a4.200 4.200 0 0 0 5.900 5.9l1.100-1.1', 2.900)),
+  icon('gear', ['⚙'], 'slate', f(cog(8, 10.600, 7.800)), s(cog(8, 10.200, 7.800), 1), cut(circ(12, 12, 3.600))),
+  icon('pin', ['📌'], 'rose', f('M8 2.400h8a1.200 1.200 0 0 1 0 2.400h-.6l.6 5.600 3 3.200c.5.600.1 1.6-.7 1.6H5.700c-.8 0-1.200-1-.7-1.6l3-3.2.6-5.600H8a1.200 1.200 0 0 1 0-2.400z'), s('M12 16v5.600', 2.400)),
+  icon('folder', ['📁', '📂'], 'amber', soft('M2.600 6.400a2.400 2.400 0 0 1 2.4-2.4h4.200l2.4 2.400H19a2.400 2.400 0 0 1 2.4 2.4V11H2.600z'), f(rr(2.600, 9, 18.800, 11.600, 2.600))),
+  icon('clip', ['📎'], 'slate', s('M19.400 11.400l-6.8 6.800a4.400 4.400 0 0 1-6.200-6.2l7.5-7.5a2.900 2.900 0 0 1 4.100 4.100l-7.4 7.4a1.400 1.400 0 0 1-2-2l6.700-6.7', 2.400)),
+  icon('users', ['👥', '👤'], 'teal', soft(circ(16.800, 8.200, 3.200)), soft('M15.400 13.400c3.900-.4 7 2.2 7 6.200h-4.8c-.1-2.6-.9-4.700-2.2-6.200z'), f(circ(9, 7.600, 4.200)), f('M2 20.800c0-4.4 3.100-7 7-7s7 2.600 7 7z')),
+  icon('broom', ['🧹'], 'amber', s('M20.600 3.400l-7.400 7.400', 2.800), f('M9.200 8.200l6.6 6.6-3 6.800c-4.2.4-9.2-1.8-10.4-4.8z'), cuts('M6.600 15.400l3.2 3.2M9.600 13.200l3 3', 1.300)),
 ];
 
 export const SIZE = 128;
+const BIG = 512; // drawn four times larger and scaled down, so the edges stay crisp
+
+/** A squircle (rounder and softer than a rounded rectangle). */
+function squircle(c, cx, cy, r, power = 4.6) {
+  c.beginPath();
+  for (let i = 0; i <= 360; i++) {
+    const a = (i * Math.PI) / 180, co = Math.cos(a), si = Math.sin(a);
+    const x = cx + r * Math.sign(co) * Math.abs(co) ** (2 / power), y = cy + r * Math.sign(si) * Math.abs(si) ** (2 / power);
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  }
+  c.closePath();
+}
+const gradient = (c, x0, y0, x1, y1, stops) => { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach(([at, col]) => g.addColorStop(at, col)); return g; };
+/** A colour `t` of the way from `a` to `b` (both #rrggbb). */
+const mix = (a, b, t) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`;
+
+function tile(c, [, main, deep]) {
+  squircle(c, 256, 256, 250);
+  // an even colour, only a little deeper towards one corner: no glare, no highlights
+  c.fillStyle = gradient(c, 60, 20, 452, 492, [[0, main], [1, mix(main, deep, 0.35)]]); c.fill();
+}
+
+/** A colour dot: a plain disc. */
+function bead(c, [, main]) {
+  c.beginPath(); c.arc(256, 256, 188, 0, Math.PI * 2); c.fillStyle = main; c.fill();
+}
+
+/** The glyph on its own layer, so holes show the tile behind and the whole shape casts one shadow. */
+function glyph(layers) {
+  const cv = createCanvas(BIG, BIG), c = cv.getContext('2d');
+  const unit = 14.4; // 24 grid -> a 346px box in the middle
+  c.translate(256 - 12 * unit, 256 - 12 * unit); c.scale(unit, unit);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  for (const { op, d, w } of layers) {
+    const p = new Path2D(d);
+    c.globalCompositeOperation = op === 'cut' || op === 'cuts' ? 'destination-out' : 'source-over';
+    c.fillStyle = c.strokeStyle = op === 'soft' ? 'rgba(255,255,255,.46)' : '#fff';
+    if (op === 's' || op === 'cuts') { c.lineWidth = w; c.stroke(p); } else c.fill(p);
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  return cv;
+}
 
 /** Draw one icon and return its PNG bytes (128x128, transparent corners). */
-export function render(icon) {
-  const cv = createCanvas(SIZE, SIZE), c = cv.getContext('2d');
-  const status = icon.kind === 'status';
-  c.beginPath(); c.arc(64, 64, 61, 0, Math.PI * 2);
-  c.fillStyle = status ? icon.color : P.disc; c.fill();
-  c.lineWidth = 3; c.strokeStyle = status ? icon.color : P.ring; c.stroke();
-  if (icon.kind === 'dot') {
-    c.beginPath(); c.arc(64, 64, 30, 0, Math.PI * 2); c.fillStyle = icon.color; c.fill();
-    c.beginPath(); c.arc(64, 64, 30, 0, Math.PI * 2); c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.22)'; c.stroke();
-    return cv.toBuffer('image/png');
+export function render(ic) {
+  const big = createCanvas(BIG, BIG), c = big.getContext('2d');
+  const tone = TONES[ic.tone];
+  if (ic.kind === 'dot') bead(c, tone);
+  else {
+    tile(c, tone);
+    c.save();
+    c.shadowColor = `${tone[2]}D0`; c.shadowBlur = 30; c.shadowOffsetY = 16;
+    c.drawImage(glyph(ic.layers), 0, 0);
+    c.restore();
   }
-  c.save();
-  c.translate(28, 28); c.scale(3, 3); // 24-unit grid -> a 72px box in the middle
-  c.lineWidth = status ? 2.4 : 1.9; c.lineCap = 'round'; c.lineJoin = 'round';
-  c.strokeStyle = status ? P.dark : icon.color; c.fillStyle = icon.color;
-  if (icon.draw) icon.draw(c);
-  for (const d of icon.paths || []) {
-    const p = new Path2D(d);
-    icon.fill ? c.fill(p) : c.stroke(p);
-    icon.fill && c.stroke(p);
-  }
-  c.restore();
-  return cv.toBuffer('image/png');
+  const out = createCanvas(SIZE, SIZE), o = out.getContext('2d');
+  o.imageSmoothingEnabled = true; o.imageSmoothingQuality = 'high';
+  o.drawImage(big, 0, 0, SIZE, SIZE);
+  return out.toBuffer('image/png');
 }

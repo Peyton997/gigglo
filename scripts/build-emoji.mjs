@@ -8,16 +8,18 @@ console.log('wrote', ICONS.length, 'emojis to', dir);
 
 const sheet = process.argv[2];
 if (sheet) {
-  const cols = 10, cell = 140, rows = Math.ceil(ICONS.length / cols);
-  const cv = createCanvas(cols * cell, rows * cell), c = cv.getContext('2d');
-  const half = cols * cell / 2;
-  for (const [x0, bg] of [[0, '#313338'], [half, '#f2f3f5']]) { c.fillStyle = bg; c.fillRect(x0, 0, half, rows * cell); }
-  // one sheet, dark theme on the left half of the grid and light theme on the right half
+  // every icon large on Discord's dark background, then all of them at message size on dark and on light
+  const cols = 8, cell = 150, rows = Math.ceil(ICONS.length / cols), per = 20, small = Math.ceil(ICONS.length / per) * 36 + 20;
+  const cv = createCanvas(cols * cell, rows * cell + small * 2), c = cv.getContext('2d');
+  c.fillStyle = '#313338'; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = '#f2f3f5'; c.fillRect(0, rows * cell + small, cv.width, small);
+  c.textAlign = 'center'; c.font = '14px sans-serif';
   for (const [i, icon] of ICONS.entries()) {
     const img = await loadImage(dir + icon.key + '.png');
-    const col = i % cols, row = Math.floor(i / cols);
-    c.fillStyle = col < cols / 2 ? '#313338' : '#f2f3f5'; c.fillRect(col * cell, row * cell, cell, cell);
-    c.drawImage(img, col * cell + 6, row * cell + 6, 128, 128);
+    const x = (i % cols) * cell, y = Math.floor(i / cols) * cell;
+    c.drawImage(img, x + 23, y + 14, 104, 104);
+    c.fillStyle = '#b5bac1'; c.fillText(icon.key, x + cell / 2, y + 140);
+    for (const top of [rows * cell, rows * cell + small]) c.drawImage(img, 120 + (i % per) * 48, top + 10 + Math.floor(i / per) * 36, 28, 28);
   }
   await Bun.write(sheet, cv.toBuffer('image/png'));
 }
